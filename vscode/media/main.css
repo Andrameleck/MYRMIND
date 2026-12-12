@@ -193,8 +193,8 @@ nav button { font-family: var(--title); font-weight: 600; font-size: .74em; lett
 .composer textarea { font-size: 13.5px; }
 .empty { font-size: .95em; }
 
-/* ---- Team tab: one card per team, one row per agent, quotas as cards ---- */
-#team .scroll { padding: 16px; }
+/* ---- Stats tab: one card per team, one row per agent, quotas as cards ---- */
+#stats .scroll { padding: 16px; }
 .team { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; margin-bottom: 14px; }
 .team > header { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px 10px; border-bottom: 1px solid var(--line); background: linear-gradient(90deg, var(--gold-soft), transparent 70%); }
 .team .title { flex: 1; min-width: 0; }
@@ -419,3 +419,20 @@ body.vscode-light .mark .inkline { stroke: var(--ink); }
 #messages .msg.orchestrator, #messages .bubble.lead, #bubbles .bubble.lead { background: rgba(70, 130, 220, .14); border: 1px solid rgba(90, 150, 235, .55); }
 #messages .msg.orchestrator { padding: 4px 12px; border-radius: 4px 14px 14px 14px; }
 .bubble.lead .author { color: #6ea8fe; }
+
+#summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; margin-bottom: 14px; }
+.figure { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 10px; }
+.figure b { display: block; font: 600 16px var(--mono); color: var(--gold); }
+.figure span { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); }
+.labels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.label { font: 11px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
+.label.warn { border-color: var(--vscode-errorForeground, #f48771); color: var(--vscode-errorForeground, #f48771); }
+.figures table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.figures th, .figures td { padding: 5px 6px; text-align: right; }
+.figures { overflow-x: auto; }
+.figures th:first-child, .figures td:first-child { text-align: left; }
+.figures th { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+.entry { border-bottom: 1px solid var(--line); padding: 7px 2px; }
+.entry .line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.entry .task { font-size: 12px; overflow-wrap: anywhere; }
+.entry .numbers { font: 11.5px var(--mono); margin-top: 2px; }

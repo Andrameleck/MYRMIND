@@ -49,7 +49,7 @@ class Session {
     const steer = `${events}.steer`
     fs.writeFileSync(steer, '', { mode: 0o600 })
     this.steerFile = steer
-    const request = { title: text.slice(0, 120), at: Date.now(), agents: [], threads: [] }
+    const request = { title: text.slice(0, 120), at: Date.now(), mode: loaded.orchestrator?.mode ?? 'hive', agents: [], threads: [] }
     this.state.requests.push(request)
     this.state.messages.push({ who: 'user', text })
     const patch = name => ['--patch', path.join(this.root, 'dsh', name)]
@@ -262,4 +262,33 @@ class Session {
   }
 }
 
-module.exports = { Session }
+// The usage log of a project summed by mode. "cached" comes on top of "in" (see journal).
+let read = {}
+function projectUsage(cwd) {
+  const file = path.join(cwd, '.scratch', 'usage.jsonl')
+  let mtime
+  try { mtime = fs.statSync(file).mtimeMs } catch { return [] }
+  if (read.file === file && read.mtime === mtime) return read.modes
+  const modes = new Map()
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    let e
+    try { e = JSON.parse(line) } catch { continue }
+    const m = modes.get(e.mode) ?? { mode: e.mode, at: new Set(), tokens: 0, cached: 0, warnings: 0 }
+    m.at.add(e.at)
+    m.tokens += (e.in || 0) + (e.cached || 0) + (e.out || 0)
+    m.cached += e.cached || 0
+    m.warnings += e.warnings || 0
+    modes.set(e.mode, m)
+  }
+  read = { file, mtime, modes: [...modes.values()].map(({ at, ...m }) => ({ ...m, messages: at.size })) }
+  return read.modes
+}
+
+// The latest lines of the usage log, newest first.
+function usageLines(cwd, count = 200) {
+  try {
+    return fs.readFileSync(path.join(cwd, '.scratch', 'usage.jsonl'), 'utf8').split('\n').flatMap(line => { try { return [JSON.parse(line)] } catch { return [] } }).slice(-count).reverse()
+  } catch { return [] }
+}
+
+module.exports = { Session, projectUsage, usageLines }

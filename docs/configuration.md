@@ -144,7 +144,7 @@ it for the orchestrator and every agent; the mapping to each client is in
 **Orchestrator**: you pick its level under the message box; the list follows the model.
 
 **Agents**: the orchestrator picks a level with the model: `low` for mechanical work, `medium` by default, `high` for hard
-problems (prompt, `lib/config.js:195`). It shows next to the model in the **Team** tab and on the forum. Each model gets
+problems (prompt, `lib/config.js:195`). It shows next to the model in the **Stats** tab and on the forum. Each model gets
 three delegation tools (`agent_x__low`, `agent_x`, `agent_x__high`), which lengthens the orchestrator's tool list.
 
 | Provider | Where the levels come from |
@@ -152,7 +152,7 @@ three delegation tools (`agent_x__low`, `agent_x`, `agent_x__high`), which lengt
 | Codex | listed by the client for each model |
 | Claude Code | listed by the client, the same for all models |
 | Anthropic and Gemini APIs | built into the protocol |
-| Other APIs and local servers | detected: two tiny requests per model, once (**Refresh** in the Team tab asks again) |
+| Other APIs and local servers | detected: two tiny requests per model, once (**Refresh** in the Stats tab asks again) |
 
 If detection is wrong, set `"reasoning": "yes"` or `"no"`. From the command line (`scripts/dsh.sh`) nothing is detected: set
 `"yes"`. A model without levels runs with its own default (`lib/efforts.js`, `lib/config.js:84-92`).

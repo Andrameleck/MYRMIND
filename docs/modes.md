@@ -303,7 +303,7 @@ A team member is warned the same way (code: `forum/usage.mjs`, `startUsage` and 
 
 ### Usage log
 
-In every mode, the extension appends to `.scratch/usage.jsonl` in the project, after each of your messages, one line per agent with a known consumption: date, mode, agent, model, reasoning level, task, status, input, cache reads, output, duration and number of warnings (code: `journal` in `vscode/session.js`). `in` leaves out cache reads, given in `cached`; they are not separated for the orchestrator. Runs from `scripts/dsh.sh` are not logged.
+In every mode, the extension appends to `.scratch/usage.jsonl` in the project, after each of your messages, one line per agent with a known consumption: date, mode, agent, model, reasoning level, task, status, input, cache reads, output, duration and number of warnings (code: `journal` in `vscode/session.js`). The **Stats** tab sums it by mode, and its **Usage log** button lists the latest 200 lines. `in` leaves out cache reads, given in `cached`; they are not separated for the orchestrator. Runs from `scripts/dsh.sh` are not logged.
 
 ### Tokens and permissions in Hive
 

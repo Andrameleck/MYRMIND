@@ -112,7 +112,7 @@ document.querySelectorAll('nav button').forEach(button => {
     document.querySelectorAll('nav button, section').forEach(n => n.classList.remove('on'))
     button.classList.add('on')
     $(button.dataset.tab).classList.add('on')
-    if (button.dataset.tab === 'team' && !state.quotas && !state.loadingQuotas) vscode.postMessage({ type: 'quotas' })
+    if (button.dataset.tab === 'stats' && !state.quotas && !state.loadingQuotas) vscode.postMessage({ type: 'quotas' })
   }
 })
 
@@ -358,16 +358,30 @@ const short = n => n < 1000 ? `${n}` : n < 1e6 ? `${(n / 1000).toLocaleString('e
 const total = list => list.reduce((t, u) => ({ in: t.in + u.in, cached: t.cached + (u.cached ?? 0), out: t.out + u.out }), { in: 0, cached: 0, out: 0 })
 const spent = u => `${short(u.in + u.out)} tokens (${short(u.in)} read${u.cached ? `, ${short(u.cached)} of them cached` : ''} · ${short(u.out)} written)`
 const sum = u => u.in + u.out
+// What an agent is doing, told from the last command or file access it reported.
+const DOING = [[/hive_check/, 'checking'], [/hive_done/, 'delivering'], [/(hive|forum)_(wait|listen|next)/, 'waiting for work'], [/(hive|forum)_/, 'talking'],
+  [/^(read|grep|glob|list|ls)/i, 'reading'], [/^(write|edit|apply|file)/i, 'editing'], [/(bash|shell|exec|command)/i, 'running a command'], [/(search|fetch|web)/i, 'searching']]
+function doing(name) {
+  const last = (state.session?.messages ?? []).findLast(m => m.who === 'tool' && m.author === name)
+  return last ? DOING.find(([pattern]) => pattern.test(last.name))?.[1] ?? 'working' : null
+}
+// Warnings sent to an agent that spent much on its task (forum/usage.mjs).
+const warningsOf = name => (state.session?.messages ?? []).filter(m => m.who === 'agent' && m.to === name && /^⚠️ .* tokens (on|sur) /.test(m.text)).length
+const label = (text, kind = '') => el('span', { className: `label ${kind}`, textContent: text })
+
 function memberRow(a, name, usage, teamSpent) {
   const asleep = a.status === 'running' && (state.threads ?? []).some(t => t.waiting?.includes(name))
   const status = asleep ? 'waiting' : a.status
-  const role = a.grade ? [a.role, GRADES[a.grade] ?? a.grade].filter(Boolean).join(' · ') : state.config?.orchestrator?.mode === 'hive' ? 'Hive agent' : 'Single agent'
+  const role = a.grade ? [a.role, GRADES[a.grade] ?? a.grade].filter(Boolean).join(' · ') : a.duty || a.task || ''
+  const now = status === 'running' ? doing(name) : null
+  const warned = warningsOf(name)
   const used = usage.length ? sum(total(usage)) : 0
   return el('div', { className: 'member', title: a.duty || a.task }, avatar(name),
     el('div', { className: 'who' },
       el('div', { className: 'line' }, el('b', { textContent: name }), tag(a.id), effortTag(a.effort)),
       el('div', { className: 'dim role', textContent: role }),
       a.personality ? el('div', { className: 'dim role', textContent: `🎭 ${a.personality}` }) : null,
+      now || warned ? el('div', { className: 'labels' }, now ? label(now) : null, warned ? label(`over budget${warned > 1 ? ` ×${warned}` : ''}`, 'warn') : null) : null,
       el('progress', { className: 'share', max: Math.max(teamSpent, 1), value: used })),
     el('div', { className: 'stat' }, el('span', { className: `badge ${BADGES[status] ?? 'failed'}`, textContent: status }),
       el('div', { className: 'num', textContent: usage.length ? short(used) : '—', title: usage.length ? spent(total(usage)) : 'tokens not measured' })))
@@ -388,12 +402,12 @@ function renderTeam() {
     const members = [...r.agents, ...planned]
     if (!members.length) continue
     // One card per team; sub-agent and solo runs of the conversation share a single "Delegation" card.
-    const key = r.squadThread ?? 'delegation'
+    const key = r.squadThread ?? (r.mode === 'hive' ? 'hive' : 'delegation')
     const team = teams.get(key) ?? { missions: [], usage: {}, orchestrator: [] }
     teams.delete(key) // most recently active last
     teams.set(key, team)
-    team.name = r.squad ?? team.name
-    if (!r.squadThread) team.delegation = true
+    team.name = r.squad ?? (r.mode === 'hive' ? 'Hive' : team.name)
+    if (!r.squadThread) team.unled = true
     team.missions.push(r.title)
     team.members = r.squadThread ? members : [...(team.members ?? []), ...members] // a team: its current composition; delegation: every run
     for (const a of r.agents) (team.usage[a.name ?? a.id] ??= []).push(...Object.values(a.usage ?? {}))
@@ -407,7 +421,7 @@ function renderTeam() {
         el('div', { className: 'title' }, el('h3', { textContent: t.name ?? 'Delegation' }),
           el('div', { className: 'dim mission', textContent: t.missions.length > 1 ? `${t.missions.length} missions · latest: ${t.missions.at(-1)}` : t.missions[0] })),
         all ? el('div', { className: 'chip', title: spent(total([...Object.values(t.usage).flat(), lead])) }, el('b', { textContent: short(all) }), el('span', { textContent: 'tokens' })) : null),
-      t.delegation ? null : el('div', { className: 'dim', textContent: 'Led by the orchestrator' }),
+      t.unled ? null : el('div', { className: 'dim', textContent: 'Led by the orchestrator' }),
       // One row per named agent: copies of a model are separate agents.
       ...[...Map.groupBy(t.members, a => a.name ?? a.id).entries()].map(([name, runs]) => {
         const a = runs.find(c => c.status === 'running') ?? runs.at(-1)
@@ -415,6 +429,57 @@ function renderTeam() {
       }),
       lead.in + lead.out ? el('footer', { className: 'dim', textContent: `of which orchestrator: ${short(sum(lead))} tokens` }) : null)
   }) : [el('p', { className: 'dim empty', textContent: 'No agent launched yet.' })]))
+}
+
+// A small table: a title, the column names, then the rows.
+const table = (title, columns, rows) => rows.length ? el('article', { className: 'team figures' },
+  el('header', {}, el('div', { className: 'title' }, el('h3', { textContent: title }))),
+  el('table', {}, el('tr', {}, ...columns.map(c => el('th', { textContent: c }))),
+    ...rows.map(row => el('tr', {}, ...row.map(c => el('td', { textContent: c })))))) : null
+
+function renderStats() {
+  const requests = state.session?.requests ?? []
+  const agents = requests.flatMap(r => r.agents)
+  const models = new Map()
+  const add = (id, usage) => {
+    const name = modelTag(id) ?? id
+    const m = models.get(name) ?? { agents: 0, list: [] }
+    m.agents++
+    m.list.push(...usage)
+    models.set(name, m)
+  }
+  for (const a of agents) if (Object.keys(a.usage ?? {}).length) add(a.id, Object.values(a.usage))
+  const lead = total(requests.map(r => r.tokens).filter(Boolean))
+  const workers = total(agents.flatMap(a => Object.values(a.usage ?? {})))
+  const warned = (state.session?.messages ?? []).filter(m => m.who === 'agent' && /^⚠️ .* tokens (on|sur) /.test(m.text)).length
+  const figure = (value, name, title = '') => el('div', { className: 'figure', title }, el('b', { textContent: value }), el('span', { textContent: name }))
+  $('summary').replaceChildren(
+    figure(short(sum(lead) + sum(workers)), 'tokens', 'This conversation'),
+    figure(short(sum(lead)), 'orchestrator', spent(lead)),
+    figure(short(sum(workers)), 'agents', spent(workers)),
+    figure(workers.in ? `${Math.round(100 * workers.cached / workers.in)} %` : '—', 'cached', 'Share of what the agents read that came from the cache'),
+    figure(`${warned}`, 'warnings', 'Agents told they spent much on their task'))
+  $('byModel').replaceChildren(...[table('By model', ['Model', 'Agents', 'Tokens', 'Cached'], [...models].map(([name, m]) => [name, `${m.agents}`, short(sum(total(m.list))), short(total(m.list).cached)]))].filter(Boolean))
+  $('projectStats').replaceChildren(...[table('This project, all conversations', ['Mode', 'Messages', 'Tokens', 'Cached', 'Warnings'],
+    (state.projectUsage ?? []).map(m => [MODES[m.mode] ?? m.mode, `${m.messages}`, short(m.tokens), short(m.cached), `${m.warnings}`]))].filter(Boolean))
+}
+const MODES = { hive: 'Hive', squad: 'Team', subagents: 'Delegation', agent: 'Solo' }
+
+// The detailed log: asked for when opened, and again when a message is over.
+$('logBtn').onclick = () => {
+  const open = $('usageLog').hidden
+  $('usageLog').hidden = !open
+  $('logFile').hidden = !open
+  $('logBtn').setAttribute('aria-expanded', `${open}`)
+  if (open) vscode.postMessage({ type: 'usageLog' })
+}
+$('logFile').onclick = () => vscode.postMessage({ type: 'openUsageLog' })
+function renderLog(lines) {
+  $('usageLog').replaceChildren(...(lines.length ? lines.map(l => el('div', { className: 'entry' },
+    el('div', { className: 'line' }, el('b', { textContent: l.agent }), l.model ? label(l.model) : null, label(MODES[l.mode] ?? l.mode), l.warnings ? label(`over budget ×${l.warnings}`, 'warn') : null),
+    el('div', { className: 'dim task', textContent: l.task ?? '' }),
+    el('div', { className: 'numbers', textContent: [when(l.at), `in ${short(l.in ?? 0)}`, l.cached === null ? null : `cached ${short(l.cached ?? 0)}`, `out ${short(l.out ?? 0)}`, l.seconds === null || l.seconds === undefined ? null : `${l.seconds} s`].filter(Boolean).join(' · ') })))
+    : [el('p', { className: 'dim', textContent: 'Nothing logged yet: a line is added after each message.' })]))
 }
 
 // History: the running conversation first, then archived ones (consult, resume, delete).
@@ -771,14 +836,18 @@ window.addEventListener('message', ({ data }) => {
   }
   if (data.type === 'restore') { if (!$('input').value) { $('input').value = data.text; grow() } return }
   if (data.type === 'forumPosted') return ($('reply').value = '') // kept if the post failed
+  if (data.type === 'usageLog') return renderLog(data.lines)
   if (data.type === 'historyView') return showHistory(data.index, data.state)
   if (data.type !== 'state') return
   document.body.classList.remove('needs-setup')
   $('setup').hidden = true
+  const finished = state.busy && !data.busy
   state = data
+  if (finished && !$('usageLog').hidden) vscode.postMessage({ type: 'usageLog' })
   renderChat()
   renderPicker()
   renderTeam()
+  renderStats()
   renderQuota()
   renderHistory()
   renderForum()

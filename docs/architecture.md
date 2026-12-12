@@ -94,7 +94,7 @@ The format follows Matt Pocock's `to-spec` and `to-tickets` skills. Sources: `fo
 
 - **Recorded** (code): per agent, input tokens (cached ones included), cached tokens and output tokens, read from Claude
   `assistant` and `result` events and Codex `thread/tokenUsage/updated`; per orchestrator request, input and output. Counts
-  appear in the **Team** tab and stay in the extension's conversation history: there is no export
+  appear in the **Stats** tab and stay in the conversation history; each agent's totals are also appended to `.scratch/usage.jsonl`
   (`plugins/dsh-agent-status/meter.js`, `index.js:29-96`).
 - **Not recorded**: money, reasoning tokens as a separate count, task success.
 - **Cache is counted in input**: input includes cache reads and writes, so a total hides the split. Compare fresh input,

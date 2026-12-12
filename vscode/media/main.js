@@ -395,6 +395,7 @@ function teamSpent(t) {
 // One card per team: relaunches on the same thread update it.
 function renderTeam() {
   const teams = new Map()
+  const requests0 = state.session?.requests?.[0]?.title
   for (const r of state.session?.requests ?? []) {
     // The team exists as soon as forum_team answers: members not launched yet show as "planned".
     const planned = (r.team ?? []).filter(m => m.name && !r.agents.some(a => (a.name ?? a.id) === m.name))
@@ -408,7 +409,8 @@ function renderTeam() {
     teams.set(key, team)
     team.name = r.squad ?? (r.mode === 'hive' ? 'Hive' : team.name)
     if (!r.squadThread) team.unled = true
-    team.missions.push(r.title)
+    if (!/^\d+\. .*→/.test(r.title)) team.missions.push(r.title)
+    else if (!team.missions.length) team.missions.push(requests0 ?? r.title)
     team.members = r.squadThread ? members : [...(team.members ?? []), ...members] // a team: its current composition; delegation: every run
     for (const a of r.agents) (team.usage[a.name ?? a.id] ??= []).push(...Object.values(a.usage ?? {}))
     if (r.tokens) team.orchestrator.push(r.tokens)
@@ -421,7 +423,7 @@ function renderTeam() {
         el('div', { className: 'title' }, el('h3', { textContent: t.name ?? 'Delegation' }),
           el('div', { className: 'dim mission', textContent: t.missions.length > 1 ? `${t.missions.length} missions · latest: ${t.missions.at(-1)}` : t.missions[0] })),
         all ? el('div', { className: 'chip', title: spent(total([...Object.values(t.usage).flat(), lead])) }, el('b', { textContent: short(all) }), el('span', { textContent: 'tokens' })) : null),
-      t.unled ? null : el('div', { className: 'dim', textContent: 'Led by the orchestrator' }),
+      t.unled ? null : el('div', { className: 'dim led', textContent: 'Led by the orchestrator' }),
       // One row per named agent: copies of a model are separate agents.
       ...[...Map.groupBy(t.members, a => a.name ?? a.id).entries()].map(([name, runs]) => {
         const a = runs.find(c => c.status === 'running') ?? runs.at(-1)
@@ -452,9 +454,9 @@ function renderStats() {
   const lead = total(requests.map(r => r.tokens).filter(Boolean))
   const workers = total(agents.flatMap(a => Object.values(a.usage ?? {})))
   const warned = (state.session?.messages ?? []).filter(m => m.who === 'agent' && /^⚠️ .* tokens (on|sur) /.test(m.text)).length
-  const figure = (value, name, title = '') => el('div', { className: 'figure', title }, el('b', { textContent: value }), el('span', { textContent: name }))
+  const figure = (value, name, title = '', kind = '') => el('div', { className: `figure ${kind}`, title }, el('b', { textContent: value }), el('span', { textContent: name }))
   $('summary').replaceChildren(
-    figure(short(sum(lead) + sum(workers)), 'tokens', 'This conversation'),
+    figure(short(sum(lead) + sum(workers)), 'tokens in this conversation', '', 'main'),
     figure(short(sum(lead)), 'orchestrator', spent(lead)),
     figure(short(sum(workers)), 'agents', spent(workers)),
     figure(workers.in ? `${Math.round(100 * workers.cached / workers.in)} %` : '—', 'cached', 'Share of what the agents read that came from the cache'),
@@ -560,7 +562,7 @@ function renderQuota() {
     el('div', { className: 'gauge', title: q.error ?? (q.local ?? q.plan ?? '') },
       el('div', { className: 'name', textContent: q.id }),
       el('div', { className: 'tubes' }, ...(q.windows ?? []).map(tube),
-        q.windows ? null : el('div', { className: 'dim state', textContent: q.api ? localState(q.id) : '⚠' }))))))
+        q.windows ? null : el('div', { className: 'dim state', textContent: q.api ? localState(q.id) : '⚠ unavailable' }))))))
 }
 
 let wikiOn = false, wikiFor = null

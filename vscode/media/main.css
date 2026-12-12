@@ -420,15 +420,22 @@ body.vscode-light .mark .inkline { stroke: var(--ink); }
 #messages .msg.orchestrator { padding: 4px 12px; border-radius: 4px 14px 14px 14px; }
 .bubble.lead .author { color: #6ea8fe; }
 
-#summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; margin-bottom: 14px; }
-.figure { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 10px; }
-.figure b { display: block; font: 600 16px var(--mono); color: var(--gold); }
-.figure span { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); }
+#summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.figure { min-width: 0; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 10px; }
+.figure b { display: block; font: 600 15px var(--mono); color: var(--ink); white-space: nowrap; }
+.figure span { display: block; font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.figure.main { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; border-color: var(--gold); padding: 10px 14px; }
+.figure.main b { font-size: 24px; color: var(--gold); }
+@media (max-width: 380px) { #summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.team > .led { padding: 8px 14px 0; font-size: 12px; }
 .labels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .label { font: 11px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
 .label.warn { border-color: var(--vscode-errorForeground, #f48771); color: var(--vscode-errorForeground, #f48771); }
 .figures table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.figures th, .figures td { padding: 5px 6px; text-align: right; }
+.figures th, .figures td { padding: 6px; text-align: right; white-space: nowrap; }
+.figures th:first-child, .figures td:first-child { padding-left: 14px; }
+.figures th:last-child, .figures td:last-child { padding-right: 14px; }
+.figures tr + tr td { border-top: 1px solid var(--line); }
 .figures { overflow-x: auto; }
 .figures th:first-child, .figures td:first-child { text-align: left; }
 .figures th { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }

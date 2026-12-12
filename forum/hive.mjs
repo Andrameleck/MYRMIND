@@ -205,7 +205,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
     // Checking first: it unblocks the others.
     ...hive.tasks.filter(t => t.status === 'review' && canCheck(hive, who, t) && !t.checker && (!t.wanted || t.wanted === who || !around(hive, t.wanted) || Date.now() - t.doneAt > HELP_MS) && !openObjections(hive, t.id).length),
     // The tasks of its tier, the hardest first.
-    ...hive.tasks.filter(t => t.status === 'open' && depsDone(hive, t) && !busy(hive, t) && mayTake(hive, who, t) && fits(hive, who, t)).sort((a, b) => levelOf(b) - levelOf(a)),
+    ...hive.tasks.filter(t => t.status === 'open' && depsDone(hive, t) && !busy(hive, t) && mayTake(hive, who, t) && (t.reserved === who || fits(hive, who, t))).sort((a, b) => levelOf(b) - levelOf(a)),
   ]
 
   const spoken = d => [{ by: d.by, text: d.text, tone: d.tone }, ...(d.replies ?? [])]
@@ -319,7 +319,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
     writeFileSync(file, '')
   }
 
-  async function next({ hive: id, as, timeout_seconds, react, react_to, model }) {
+  async function next({ hive: id, as, react, react_to, model }) {
     if (oneLine(model)) with_(id, hive => { hive.agents[member(hive, as)].level = strength(oneLine(model)) })
     if (oneLine(react)) with_(id, hive => {
       const who = member(hive, as)
@@ -332,7 +332,8 @@ export function hiveTools({ dir, agent, locked, roles }) {
       if (fresh.length > 3 && fresh.filter(w => said.has(w)).length / fresh.length > 0.6) return
       say(id, 'reaction', who, words(oneLine(react), 90), hive.agents[to] && to !== who ? to : undefined)
     })
-    const end = Date.now() + Math.min(Math.max(Number(timeout_seconds) || WAIT_S, 1), WAIT_S) * 1000
+    // Always the full wait: every early return is one more model call that reads the whole context again.
+    const end = Date.now() + WAIT_S * 1000
     for (;;) {
       const answer = with_(id, hive => {
         const who = member(hive, as)
@@ -556,7 +557,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
       for (const fault of (verdict === 'pass' ? noticed.filter(broken) : []).map(d => `${oneLine(d.fault)} (criterion ${d.criterion}${t.criteria.length ? `: ${cut(t.criteria[d.criterion - 1], 80)}` : ''})`).slice(0, 3)) {
         if (t.fixes || hive.tasks.length >= 30) break // a fix does not spawn further fixes
         const fix = `fix-${t.id}`.slice(0, 27) + `-${hive.tasks.filter(x => x.fixes === t.id).length + 1}`
-        hive.tasks.push({ id: fix, title: cut(fault, 200), kind: t.kind, level: 'simple', files: t.files, after: [t.id], criteria: [cut(fault, 200)], status: 'open', failures: [], fixes: t.id })
+        hive.tasks.push({ id: fix, title: cut(fault, 200), kind: t.kind, level: 'simple', files: t.files, after: [t.id], criteria: [cut(fault, 200)], status: 'open', failures: [], fixes: t.id, reserved: t.author })
         say(id, 'info', who, `New task ${fix}: ${cut(fault, 300)}`)
         added.push(fix)
       }
@@ -624,7 +625,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
         const waiting = hive.tasks.filter(t => t.status === 'review' && !t.checker && !t.toLead && !alive.some(n => canCheck(hive, n, t)))
         const ready = hive.tasks.filter(t => t.status === 'open' && depsDone(hive, t))
         // Ready, but nobody of its tier at work.
-        const beyond = alive.length ? ready.filter(t => !alive.some(n => fits(hive, n, t))) : []
+        const beyond = alive.length ? ready.filter(t => !alive.some(n => t.reserved === n || fits(hive, n, t))) : []
         if (beyond.length && Date.now() - (hive.asked ?? 0) > GRACE_MS) {
           hive.asked = Date.now()
           for (const t of beyond) t.unmet = (t.unmet ?? 0) + 1
@@ -675,7 +676,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
         tasks: list(schema({ id: str('short id, e.g. parser'), title: str('what to deliver'), level: { type: 'string', enum: Object.keys(LEVELS), description: 'how hard: simple (light models), medium or hard (medium models), expert (very hard only: expert models)' }, kind: { type: 'string', enum: roles.map(r => r.id) }, files: list(str('path'), 'files or folders it writes, relative to the project'), after: list(str('task id'), 'tasks that must be checked first'), criteria: list(str('checkable'), 'acceptance criteria') }, ['id', 'title']), '1 to 20 tasks') },
       ['title', 'goal', 'done_when', 'tasks']), create],
     hive_next: ['Agent: get your next task, or a delivery of another agent to check. Waits (free) until one is ready.',
-      schema({ ...mine, timeout_seconds: { type: 'integer' }, model: str('your agent id, as given in your task'), react: str('optional: a quick reaction to what a teammate just did, an emoji then a few words ("👏 Bien joué, sol !")'), react_to: str('that teammate') }, ['hive', 'as']), next],
+      schema({ ...mine, model: str('your agent id, as given in your task'), react: str('optional: a quick reaction to what a teammate just did, an emoji then a few words ("👏 Bien joué, sol !")'), react_to: str('that teammate') }, ['hive', 'as']), next],
     hive_signal: ['Agent: leave a trace, or talk with a teammate. discovery: a fact others need; deadend: an approach that fails (needs evidence); need: only the orchestrator can help; ask: a question to a teammate (name it with "to", or give the task or files); objection: a task is wrong (needs task and evidence); reply: answer discussion "ref"; agree: close it with the conclusion; confirm: trace "ref" is right.',
       schema({ ...mine, type: { type: 'string', enum: SIGNALS }, text: str('300 characters max'), files: list(str('path'), 'files it is about'), task: str('task id it is about'), ref: { type: 'integer', description: 'trace number you reply to, agree on or confirm' }, to: str('ask / objection: the agent you talk to'), evidence: str('command and output, or file:line'), points: list(str('a few words'), 'optional, up to 4: the details, shown as bullet points'), tone }, ['hive', 'as', 'type', 'text']), signal],
     hive_listen: ['Agent: wait (free of tokens) for the answer of a teammate.',

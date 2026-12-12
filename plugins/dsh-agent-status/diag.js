@@ -1,6 +1,6 @@
 // Why an agent consumes what it does: how its context grows, what its tool calls are for, and what fills the context
 // (the longest tool outputs, the files read). Built from the stream the meter already reads: no model call.
-const KINDS = [['waiting', /(hive_next|hive_listen|forum_wait)$/], ['checking', /hive_check$/], ['talking', /(hive_|forum_)\w+$/]]
+const KINDS = [['tasks', /hive_next$/], ['waiting', /(hive_listen|forum_wait)$/], ['checking', /hive_check$/], ['talking', /(hive_|forum_)\w+$/]]
 const FILE = /(?:^|[\s"'=])((?:[\w.@-]+\/)*[\w.@-]+\.(?:md|txt|js|mjs|cjs|ts|tsx|jsx|json|py|r|R|cpp|c|h|rs|go|java|css|html|ya?ml|toml|sh))(?=$|[\s"';:|)])/g
 const READS = /^(Read|Bash)$/
 const TOP = 3
@@ -11,7 +11,7 @@ const length = value => typeof value === 'string' ? value.length
 
 export function diagnosis() {
   const open = new Map()
-  const calls = { working: 0, checking: 0, talking: 0, waiting: 0 }
+  const calls = { working: 0, tasks: 0, checking: 0, talking: 0, waiting: 0 }
   const files = new Map()
   let outputs = []
   let first = 0, last = 0, peak = 0
@@ -49,6 +49,7 @@ export function diagnosis() {
 // reported once it is over, with the size of what its tools brought back into the context.
 export function actions(report) {
   let current
+  let written = 0 // output already attributed to calls
   const tool = (id, name, input) => {
     if (!current || !name || current.tools.some(t => t.id === id)) return
     let args = input
@@ -57,7 +58,12 @@ export function actions(report) {
   }
   const result = (id, output) => { const t = current?.tools.find(x => x.id === id); if (t) t.chars = length(output) }
   const flush = () => {
-    if (current?.usage) report({ tools: current.tools.map(({ id, ...t }) => t), ...current.usage })
+    if (current?.usage) {
+      // Claude gives the output of a call before it is written: what the reply holds is the better floor.
+      const out = Math.max(current.usage.out, Math.round((current.chars ?? 0) / 4))
+      written += out
+      report({ tools: current.tools.map(({ id, ...t }) => t), ...current.usage, out })
+    }
     current = undefined
   }
   return line => {
@@ -68,10 +74,24 @@ export function actions(report) {
       if (current?.id !== e.message.id) { flush(); current = { id: e.message.id, tools: [] } }
       const u = e.message.usage
       current.usage = { in: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), cached: u.cache_read_input_tokens ?? 0, out: u.output_tokens ?? 0 }
-      for (const b of blocks) if (b.type === 'tool_use') tool(b.id, b.name, b.input)
+      for (const b of blocks) {
+        if (b.type === 'tool_use') tool(b.id, b.name, b.input)
+        const key = b.id ?? b.type
+        ;(current.parts ??= new Map()).set(key, (b.text ?? b.thinking ?? JSON.stringify(b.input ?? '')).length)
+      }
+      current.chars = [...(current.parts ?? [])].reduce((n, [, size]) => n + size, 0)
     }
     if (e?.type === 'user') for (const b of blocks) if (b.type === 'tool_result') result(b.tool_use_id, b.content)
-    if (e?.type === 'result') flush()
+    if (e?.type === 'result') {
+      flush()
+      // The exact total comes at the end: what no call accounted for gets its own line.
+      const models = Object.values(e.modelUsage ?? {})
+      const total = models.length ? models.reduce((n, m) => n + (m.outputTokens ?? 0), 0) : e.usage?.output_tokens ?? 0
+      if (total > written) {
+        report({ tools: [{ name: 'written text', what: '(not attributed to one call)', chars: 0 }], in: 0, cached: 0, out: total - written })
+        written = total
+      }
+    }
     const item = e?.params?.item
     if (item?.id && ['commandExecution', 'fileChange', 'mcpToolCall'].includes(item.type)) {
       current ??= { tools: [] }

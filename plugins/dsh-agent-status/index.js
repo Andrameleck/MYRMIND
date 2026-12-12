@@ -83,7 +83,7 @@ export function apply(ctx) {
         spec = { ...spec, argv: [...spec.argv, '--tools', ...tools, ...dirs.flatMap(d => ['--add-dir', d])] }
       }
       else {
-        if (hive) spec = { ...spec, argv: [...spec.argv, '-c', `mcp_servers.forum.command=${JSON.stringify(process.execPath)}`, '-c', `mcp_servers.forum.args=${JSON.stringify([hive])}`, '-c', 'mcp_servers.forum.env.FORUM_AGENT="codex"'] }
+        if (hive) spec = { ...spec, argv: [...spec.argv, '-c', `mcp_servers.forum.command=${JSON.stringify(process.execPath)}`, '-c', `mcp_servers.forum.args=${JSON.stringify([hive])}`, '-c', 'mcp_servers.forum.env.FORUM_AGENT="codex"', '-c', 'mcp_servers.forum.tool_timeout_sec=600'] }
         if (spec.env.HARNESS_CODEX_SANDBOX) spec = { ...spec, argv: [...spec.argv, '-c', `sandbox_mode=${JSON.stringify(spec.env.HARNESS_CODEX_SANDBOX)}`] }
         if (dirs.length) spec = { ...spec, argv: [...spec.argv, '-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(dirs)}`] }
       }

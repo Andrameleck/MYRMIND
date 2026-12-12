@@ -237,7 +237,7 @@ flowchart TB
 | Review allocation: an expert task goes to tier 2 or 3; for a non-expert task, a non-expert reviewer must be no more than one tier below the task (and at least tier 1). This is relaxed for undeclared models or after two unmet-tier requests; direct `hive_check` does not enforce a tier | code | `forum/hive.mjs:197-200` |
 | The checker may be the same model as the author | code | `forum/hive.mjs:201` |
 | A `pass` is refused while an objection on the task is open | code | `forum/hive.mjs:573` |
-| A `pass` may list `defects`: a fault tied to a numbered criterion becomes up to 3 `fix-*` tasks (a fix does not spawn fixes); anything else goes to `ideas`, shown to you at the end and never built | code | `forum/hive.mjs:584-598` |
+| A `pass` may list `defects`: a fault tied to a numbered criterion becomes up to 3 `fix-*` tasks (a fix does not spawn fixes), kept for the author of the task while they are around; anything else goes to `ideas`, shown to you at the end and never built | code | `forum/hive.mjs:584-598` |
 | A claim silent for 900 s (`HIVE_LEASE_S`) returns to `open` with a dead-end trace; any call of the owner or edit of the task's files renews it | code | `forum/hive.mjs:14,139,148-153,178` |
 | Ticket criteria are ticked by the server when the task is `done` | code | `forum/hive.mjs:115` |
 | Rejection twice: the orchestrator is told (`FAILING`) | code | `forum/hive.mjs:645-646` |
@@ -307,7 +307,7 @@ For each Claude and Codex agent, the meter also records the input of its first a
 
 ### Action log
 
-The extension also writes `.scratch/actions.jsonl` as agents work: one line per model call, with the agent, what it did, its weighted cost, its input, cache reads and output, and the estimated size of what its tools returned (code: `actions` in `plugins/dsh-agent-status/diag.js`, `logAction` in `vscode/session.js`). The log icon next to the settings shows the latest 300 and copies them all. Claude reports the output of a call while it is being written, so it may be underestimated. Agents reached through an API are not logged.
+The extension also writes `.scratch/actions.jsonl` as agents work: one line per model call, with the agent, what it did, its weighted cost, its input, cache reads and output, and the estimated size of what its tools returned (code: `actions` in `plugins/dsh-agent-status/diag.js`, `logAction` in `vscode/session.js`). The log icon next to the settings shows the latest 300 and copies them all. Claude reports the output of a call before it is written: it is estimated from the reply, and what remains of the exact total appears as a `written text` line when the agent ends. Agents reached through an API are not logged.
 
 ### Usage log
 

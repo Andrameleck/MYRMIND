@@ -1,0 +1,11 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #05060d; color: #b8f6ff; font-family: "Courier New", monospace; }
+body { display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, #0d1030 0%, #05060d 70%); }
+main { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 8px; }
+canvas { width: min(100%, calc((100vh - 60px) * 4 / 3)); aspect-ratio: 4 / 3; height: auto; background: #05060d;
+  border: 2px solid #00f0ff; border-radius: 4px; cursor: none; outline: none;
+  box-shadow: 0 0 18px #00f0ff88, 0 0 60px #ff2bd633; }
+#help { margin: 10px 0 0; font-size: 13px; color: #9fdde8; text-align: center; max-width: 800px; }
+@media (prefers-reduced-motion: reduce) { canvas { box-shadow: 0 0 8px #00f0ff55; } }

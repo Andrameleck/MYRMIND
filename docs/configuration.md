@@ -1,36 +1,98 @@
 # Configuration
 
-Everything lives in `config/providers.json`, editable from the ⚙ tab. `node lib/config.js` regenerates the dsh files
-(`scripts/dsh.sh` and the extension do it for you).
+Everything lives in `config/providers.json` (local, never published), editable in the ⚙ tab. `node lib/config.js`
+regenerates the dsh files; `scripts/dsh.sh` and the extension run it for you. Behaviour tied to each setting is in
+[modes.md](modes.md) and [architecture.md](architecture.md).
 
 ## Providers
 
-| Type | Fields | Example |
-|---|---|---|
-| `claude` | `configDir` | `~/.claude-work` |
-| `codex` | `configDir` | `~/.codex` |
-| `openai` (any API) | `baseURL`, `apiKeyEnv`, `api` | a hosted API, a local server |
+A provider is an account or a server.
 
-See [providers.md](providers.md).
+| `type` | Access | Authentication | Fields |
+|---|---|---|---|
+| `claude` | subscription, through the official Claude Code client | sign-in of the client in an account folder | `configDir` (for example `~/.claude-work`) |
+| `codex` | subscription, through the official Codex client | same | `configDir` (`~/.codex`, `~/.codex-<name>`) |
+| `openai` | any API over HTTP: OpenAI, Anthropic, Gemini, Mistral, DeepSeek, Groq, xAI, OpenRouter, Together, Ollama, LM Studio, vLLM, llama.cpp, Open WebUI | environment variable holding the key | `baseURL`, `apiKeyEnv`, `api` |
+
+`openai` is a historical name: it means any API, not only OpenAI's (`lib/config.js:22-24`). A subscription whose client is
+neither `claude` nor `codex` needs its own adapter (see `plugins/dsh-llm-claude-cli`); use the service's API if it has one.
+
+API fields:
+
+| Field | Role |
+|---|---|
+| `api` | protocol: `openai-completions` (default), `openai-responses`, `anthropic-messages`, `google-generative-ai` |
+| `baseURL` | address of the API |
+| `apiKeyEnv` | the **name** of the environment variable holding the key, never the key. Empty for a server without key |
+
+In the ⚙ tab, paste the key: it is saved in `~/.config/curia/keys.env` (mode 600), or add `NAME=key` lines by hand. The
+**Type** list fills protocol, address and variable name from `lib/presets.json` (usual values, check them with your
+provider). A provider's models are then fetched from its server, 25 added at most per request (`vscode/media/main.js:611`).
+The former `~/.config/agent-harness/keys.env` is still read when the new file does not exist (`lib/keys.js:8-9`).
+
+**Availability** (`lib/health.js`): free servers speaking `openai-completions` get a one-token probe (result kept 30
+minutes); a silent server gets no task. Paid APIs and other protocols are assumed available, since probing would cost money.
+**Quota gauges** exist only for Claude and Codex subscriptions (`lib/quota.js`). A paid API is billed by use.
 
 ## Models
 
-Each entry: `id`, `provider`, `model`, `cost` (`free` / `low` / `medium` / `high`), `short` (prefix of the agent name),
-`strengths`, `weaknesses`, `tasks`, `parallel`, `contextWindow`. The orchestrator reads these entries to choose: free
-policy asks it to try free models first and to keep `high` ones as experts.
+Each entry:
 
-## Orchestrator
+| Field | Role |
+|---|---|
+| `id`, `provider`, `model` | catalogue id, provider id, identifier at the provider |
+| `short` | prefix of agent names (`sol`, then `sol_1`, `sol_2` for several) |
+| `cost` | `free`, `low`, `medium`, `high`: how sparingly the orchestrator should use it; in Hive also gives the tier (low: light, medium: medium, high: expert) |
+| `tier` | Hive only: `light`, `medium` or `expert`, overrides the tier from `cost`. A free or local model is medium from about 100 billion parameters (guessed from its name and profile), light below |
+| `strengths`, `weaknesses`, `tasks` | free text the orchestrator reads to choose; be concrete |
+| `parallel` | how many copies may run at once (a server that handles one request at a time) |
+| `contextWindow` | default 128,000 for a paid model, 32,768 for a free one |
+| `worker: false` | the model cannot be an agent (it can still be the orchestrator) |
+| `disabled` | the model is ignored |
+| `reasoning` | on a provider or model: `"yes"` or `"no"` overrides level detection |
 
-`orchestrator.agent`, `orchestrator.effort` (its [reasoning level](#reasoning-levels)) and
-`orchestrator.mode`. The Team mode policy is editable in the ⚙ tab and saved in `dsh/orchestrator.md`;
-`dsh/orchestrator.default.md` is the default. Delegation and Solo use fixed instructions.
+Models you cannot launch do not reach the orchestrator's "Workers" list. In the ⚙ tab, tick the models agents may use; an
+unticked model gets no delegation tool and the forum refuses it in a team (`lib/config.js:69-71`, `forum/server.mjs:438-440`).
+Tiers are written to `config/tiers.json` (`lib/config.js:72-76,214`).
+
+## Orchestrator and modes
+
+`orchestrator.agent` (a model id), `orchestrator.effort` (its [reasoning level](#reasoning-levels)) and `orchestrator.mode`:
+
+| `mode` | Name | Instructions |
+|---|---|---|
+| `hive` (default) | Hive | `dsh/hive.md` |
+| `squad` | Team | `dsh/orchestrator.md`, editable in the ⚙ tab (default `dsh/orchestrator.default.md`); **Default version** restores it |
+| `subagents` | Delegation | `dsh/subagents.md` |
+| `agent` | Solo | `dsh/agent.md` |
+
+The generated file `dsh/orchestrator.generated.md` appends the "Workers" list and the quotas to the mode's instructions
+(`lib/config.js:224-230`). Team style (`style`: `normal`, `office`, `grail`) only affects Team mode.
+
+Hive environment variables (defaults suit normal use): `HIVE_AGENT_BUDGET` (700000; an orchestrator-supplied value is
+raised to at least `HIVE_MIN_BUDGET`, 500000), `HIVE_MAX_AGENTS` (6, advice only), `HIVE_LEASE_S` (900), `HIVE_MAX_TALK` (6),
+`HIVE_WAIT_S` (540). Team: `FORUM_DEBATE_LIMIT` (8), `FORUM_MAX_CHARS` (600), `FORUM_MAX_ENTRIES` (60), `FORUM_WAIT_S`
+(540), `FORUM_MAX_REACTIONS` (4).
+
+### Your own rules (Team mode)
+
+The Team policy is plain text; add rules in the ⚙ tab, for example:
+
+```markdown
+## Project rules
+
+- Teams of 3 members at most.
+- A model from another provider reviews every change to the public API.
+- Never call opus without asking me first.
+- A task is done only when `npm test` passes.
+```
+
+They are instructions to the orchestrator, not limits enforced by code ([architecture.md](architecture.md#enforced-or-asked)).
 
 ## Complete example
 
-One subscription to lead, a second one for variety, a hosted API and a local model. Keep only what you have: a single
-provider with a single model is enough to start.
-
-`config/providers.json`:
+One subscription to lead, a second for variety, a hosted API and a local model. Keep only what you have: one provider and
+one model are enough to start. Model names change: use those your provider offers.
 
 ```json
 {
@@ -42,123 +104,69 @@ provider with a single model is enough to start.
     { "id": "ollama", "type": "openai", "baseURL": "http://localhost:11434/v1" }
   ],
   "models": [
-    {
-      "id": "claude-sonnet", "provider": "claude", "model": "claude-sonnet-5-5", "short": "sonnet",
-      "cost": "medium",
-      "strengths": "fast and reliable",
-      "tasks": "team lead, design, code, debugging, review"
-    },
-    {
-      "id": "claude-opus", "provider": "claude", "model": "claude-opus-5-5", "short": "opus",
-      "cost": "high",
-      "strengths": "complex architecture, scientific writing",
-      "weaknesses": "costly: expert on demand only",
-      "tasks": "hard design the team cannot settle"
-    },
-    {
-      "id": "codex-sol", "provider": "codex", "model": "gpt-6.1-sol", "short": "sol",
-      "cost": "medium",
-      "strengths": "technical documentation, planning, math",
-      "tasks": "implementation, documentation, review"
-    },
-    {
-      "id": "mistral-large", "provider": "mistral", "model": "mistral-large-latest", "short": "mistral",
-      "cost": "low",
-      "tasks": "bounded implementation parts, tests"
-    },
-    {
-      "id": "qwen-local", "provider": "ollama", "model": "qwen3-coder:30b", "short": "qwen",
-      "cost": "free",
-      "weaknesses": "slow; check its output",
-      "tasks": "exploration, summaries, repetitive edits",
-      "parallel": 1,
-      "contextWindow": 32768
-    }
+    { "id": "claude-sonnet", "provider": "claude", "model": "claude-sonnet-5-5", "short": "sonnet", "cost": "medium",
+      "strengths": "fast and reliable", "tasks": "team lead, design, code, debugging, review" },
+    { "id": "claude-opus", "provider": "claude", "model": "claude-opus-5-5", "short": "opus", "cost": "high",
+      "strengths": "complex architecture, scientific writing", "weaknesses": "costly: expert on demand only",
+      "tasks": "hard design the team cannot settle" },
+    { "id": "codex-sol", "provider": "codex", "model": "gpt-6.1-sol", "short": "sol", "cost": "medium",
+      "strengths": "technical documentation, planning, math", "tasks": "implementation, documentation, review" },
+    { "id": "mistral-large", "provider": "mistral", "model": "mistral-large-latest", "short": "mistral", "cost": "low",
+      "tasks": "bounded implementation parts, tests" },
+    { "id": "qwen-local", "provider": "ollama", "model": "qwen3-coder:30b", "short": "qwen", "cost": "free",
+      "weaknesses": "slow; check its output", "tasks": "exploration, summaries, repetitive edits",
+      "parallel": 1, "contextWindow": 32768 }
   ]
 }
 ```
 
-| Setting | Meaning |
-|---|---|
-| `orchestrator.agent` | the `id` of the model that directs the work |
-| `orchestrator.mode` | `hive` (default), `squad` (Team), `subagents` (Delegation) or `agent` (Solo) |
-| `tier` | on a model, for Hive mode: `light`, `medium` or `expert`; otherwise deduced from `cost` ([details](forum.md#who-takes-what)) |
-| `apiKeyEnv` | the **name** of the variable holding the key, never the key itself. In the ⚙ tab you paste the key and MYRMIND saves it; by hand, put `MISTRAL_API_KEY=…` in `~/.config/curia/keys.env` |
-| `cost` | how sparingly the orchestrator should use the model |
-| `strengths`, `weaknesses`, `tasks` | free text the orchestrator reads to choose who does what: be concrete |
-| `parallel` | how many copies may run at once (useful for a local server) |
+A single model served by an OpenAI-compatible API works the same way:
 
-Model names change: use the ones your provider offers.
-
-### Adding your own rules
-
-The policy is plain text. In the ⚙ tab, add your rules to it, for example:
-
-```markdown
-## Project rules
-
-- Teams of 3 members at most.
-- A model from another provider reviews every change to the public API.
-- Documentation goes to sol.
-- Never call opus without asking me first.
-- A task is done only when `npm test` passes.
+```json
+{
+  "orchestrator": { "agent": "my-model", "effort": "medium", "mode": "squad" },
+  "providers": [{ "id": "my-api", "type": "openai", "api": "openai-completions", "baseURL": "https://my-api.example/v1", "apiKeyEnv": "MY_API_KEY" }],
+  "models": [{ "id": "my-model", "provider": "my-api", "model": "model-name", "cost": "medium", "short": "model" }]
+}
 ```
 
-These rules are instructions given to the orchestrator, not limits [enforced by the code](architecture.md#enforced-or-asked).
-They apply to Team mode only.
+No brand or subscription is required: one declared model is enough for every mode, and the `claude` and `codex` clients are
+only needed for such providers.
 
 ## Permissions
 
-The selector under the message box says what the orchestrator **and** every agent may do without you
-(`"permissions"` in `config/providers.json`).
-
-| Level | Orchestrator and API agents | Claude agents | Codex agents |
-|---|---|---|---|
-| **Project only** (`project`, default) | write in the project and the folders you allowed (dsh sandbox) | `acceptEdits`: edit files; other actions are refused unless their own settings allow them | `never` ask, sandbox pinned to `workspace-write` |
-| **Approve for me** (`auto`) | same as above | `auto`: Claude Code's automatic review | `approve-for-me`: Codex's automatic review, in `workspace-write` |
-| **Full access** (`full`) | no sandbox | `bypassPermissions` | approvals and sandbox bypassed |
-
-No level asks you about each command: the agents run unattended, so what is not allowed is refused. The one question
-you get is before they write in a folder outside the project that your message mentions. Full access asks for a
-confirmation and applies to all projects until you change it.
-
-## Models the agents may use
-
-In the ⚙ tab, tick the models the orchestrator may build agents from (`"worker": false` on a model in
-`config/providers.json` unticks it). An unticked model gets no delegation tool and the forum refuses it in a team. It
-can still be chosen as the orchestrator, in the Chat tab.
+`"permissions"` in `config/providers.json`: `project` (default), `auto` or `full`. The selector under the message box sets
+it for the orchestrator and every agent; the mapping to each client is in
+[architecture.md](architecture.md#security-and-permissions).
 
 ## Reasoning levels
 
-**The orchestrator**: you pick its level under the message box. The list follows the model.
+**Orchestrator**: you pick its level under the message box; the list follows the model.
 
-**Its agents**: the orchestrator chooses the level of each one together with its model: `low` for mechanical work,
-`medium` by default, `high` for hard problems. It is shown next to the model, in the **Team** tab and on the forum.
-Technically, each model gets three delegation tools (`agent_x__low`, `agent_x`, `agent_x__high`), which makes the
-orchestrator's tool list longer.
+**Agents**: the orchestrator picks a level with the model: `low` for mechanical work, `medium` by default, `high` for hard
+problems (prompt, `lib/config.js:195`). It shows next to the model in the **Team** tab and on the forum. Each model gets
+three delegation tools (`agent_x__low`, `agent_x`, `agent_x__high`), which lengthens the orchestrator's tool list.
 
 | Provider | Where the levels come from |
 |---|---|
 | Codex | listed by the client for each model |
 | Claude Code | listed by the client, the same for all models |
 | Anthropic and Gemini APIs | built into the protocol |
-| Other APIs and local servers | detected: MYRMIND sends two tiny requests per model, once (**Refresh** in the Team tab asks again) |
+| Other APIs and local servers | detected: two tiny requests per model, once (**Refresh** in the Team tab asks again) |
 
-If the detection is wrong, set **Reasoning level** to Yes or No on the provider in the ⚙ tab
-(`"reasoning": "yes"` or `"no"`). A model without it simply runs with its own default. From the command line only
-(`scripts/dsh.sh`), nothing is detected: set it to `"yes"`.
+If detection is wrong, set `"reasoning": "yes"` or `"no"`. From the command line (`scripts/dsh.sh`) nothing is detected: set
+`"yes"`. A model without levels runs with its own default (`lib/efforts.js`, `lib/config.js:84-92`).
 
 ## Questions before the work
 
-In all modes, the policy asks the orchestrator to load the `grilling` skill when a substantial request leaves
-decisions open: one round of at most 5 numbered questions, each with a recommended answer, then a short restatement of
-the task. To skip it, say so in your message (“go ahead without asking”), or edit the *Framing the task first* section
-of the Team policy. If you saved your own policy before this was added, use **Default version** to get it.
+In all modes the policy asks the orchestrator to load the skill `grilling` when a substantial request leaves decisions open:
+one round of at most 5 numbered questions, each with a recommended answer, then a short restatement of the task. The
+extension shows them as a form. To skip it, say "go ahead without asking" or edit the *Framing the task first* section of
+the Team policy. These are prompts, not code.
 
 ## Your own skills
 
-A skill is a folder containing a `SKILL.md` file: a name, a one-line description that tells agents when to use it, then
-instructions.
+A skill is a folder with a `SKILL.md`: a name, a one-line description telling agents when to use it, then instructions.
 
 ```markdown
 ---
@@ -169,33 +177,29 @@ description: Write release notes from the commits since the last tag. Use when a
 Group changes into Added, Changed and Fixed. One line each, written for users, not developers.
 ```
 
-In the ⚙ tab, **Add a skill** copies the folder to `~/.config/curia/skills/` and links it into every account and the
-orchestrator. The folder name (lowercase, digits, dashes) is the skill's name; yours replaces an included skill of the
-same name. Add it again to update it. After adding a new account, use **Install skills and forum**.
-
-Agents act on what a skill says, with their usual rights on your files: only add skills you have read.
-
-## The four modes
-
-| Mode | How it works | Policy |
-|---|---|---|
-| **Hive** (`hive`, default) | agents claim tasks from a shared graph, help and check each other ([details](forum.md#hive-mode)) | `dsh/hive.md` |
-| **Team** (`squad`) | the orchestrator builds teams of agents that discuss on the forum and share a spec and tickets | `dsh/orchestrator.md` (editable) |
-| **Delegation** (`subagents`) | the orchestrator splits the goal into independent tasks and hands them, in parallel, to sub-agents it picks; no discussion, team, forum or tickets; it integrates and checks the results | `dsh/subagents.md` |
-| **Solo** (`agent`) | the orchestrator works alone with its own tools; no sub-agent | `dsh/agent.md` |
-
-See the comparison in the [README](../README.md#the-four-modes). In Delegation mode the forum server exposes no tool
-to workers (`FORUM_OFF`), so they do not pay for tool descriptions they never use.
-
-Hive settings, as environment variables (defaults are fine for normal use): `HIVE_AGENT_BUDGET` (700000 tokens before you are asked whether to continue), `HIVE_MAX_AGENTS` (6).
+**Add a skill** in the ⚙ tab copies the folder to `~/.config/curia/skills/` and links it into every account and the
+orchestrator. The folder name (lowercase, digits, dashes) is the skill's name; yours replaces a bundled skill of the same
+name. After adding an account, use **Install skills and forum**. The 27 bundled skills are
+[Matt Pocock's](https://github.com/mattpocock/skills) (MIT; MYRMIND is not affiliated with their author). Agents act on a
+skill with their usual rights on your files: add only skills you have read.
 
 ## Commenting while it works
 
-The message box stays active during a turn: a comment reaches the orchestrator before its next step, without
-interrupting the current model call or tool. The `plugins/dsh-steer` plugin reads it from the `HARNESS_STEER` file.
-A comment that arrives after the last step is lost.
+The message box stays active during a turn. A comment reaches the orchestrator before its next step, without interrupting the
+current model call or tool (`plugins/dsh-steer`, file `HARNESS_STEER`). A comment sent after the last step is lost.
 
 ## Names
 
-A single agent of a model is called after it (`sol`); several are numbered (`luna_1`, `luna_2`). Team names are random,
-from 80s and 90s pop culture.
+A single agent of a model takes its `short` name (`sol`); several are numbered (`luna_1`, `luna_2`). Team names are random,
+from 80s and 90s pop culture (`forum/server.mjs:30`).
+
+## Importing from Zoo Code or Roo Code
+
+```
+node scripts/import-zoo.js export.json           # preview
+node scripts/import-zoo.js export.json --apply   # merge into config/providers.json
+```
+
+The `settings.json` export (`providerProfiles.apiConfigs`) is read profile by profile; each provider becomes a MYRMIND
+preset with its address, model and context size when given. Keys in the export are ignored: the script prints the variable
+to set. Providers with no equivalent (Bedrock, Vertex, VS Code LM, OAuth) are listed as skipped.

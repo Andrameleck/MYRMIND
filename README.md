@@ -1,289 +1,120 @@
 <p align="center"><img src="docs/logo.svg" width="128" alt="MYRMIND"></p>
 <h1 align="center">MYRMIND</h1>
-<p align="center"><i>A colony of AI agents: they coordinate through the traces they leave, with as few tokens as possible.</i></p>
+<p align="center"><i>Exploring how AI agents work better together.</i></p>
 
-MYRMIND (from *myrmex*, ant in Greek, and *mind*) takes its inspiration from **stigmergy**: ants organise
-by leaving traces in their environment that guide the others. In its default mode, **Hive**, agents do the same: they
-take tasks by themselves, leave traces (deliveries, findings, dead ends, objections) and check each other's work.
-An orchestrator frames the work and settles disputes.
+MYRMIND is an open-source, experimental **multi-agent orchestration framework** for VS Code. It runs and compares four
+organisations of AI agents (Solo, Delegation, Team, Hive) built from the models you declare: subscriptions, paid or free
+APIs, local servers. The organisation of the agents, their communication and the allocation of resources are treated as
+variables to study, not as settled good practice.
 
-MYRMIND is an open-source **multi-agent orchestrator** with a VS Code extension. It works with **the models you
-declare**: subscriptions, paid or free APIs, local servers.
+> **Status.** Experimental engineering project. No controlled benchmark has compared the modes in quality or cost, so no
+> mode is known to be better than another. The published research is mixed ([science.md](docs/science.md)); the
+> measurement protocol is in [benchmark.md](docs/benchmark.md).
 
-**Design goal: get the most out of every token**, that is, reach a sound and verified result with as few tokens as
-possible. It is a goal the design aims at, not a measured result: [MYRMIND has no benchmark yet](docs/benchmark.md).
+The name comes from *myrmex* (ant) and *mind*. The visual identity follows the Hive mode, which is inspired by stigmergy.
 
 <p align="center"><img src="docs/agent.svg" width="48" alt="agent at work"></p>
 
-## What is it for?
-
-A single model that reviews its own work can be unreliable, and using a strong model for every chore is expensive.
-MYRMIND explores one answer: **a colony that organises itself around the work**.
-
-- **A second opinion.** In a hive, every delivery is checked by an agent other than its author.
-- **A model per task.** Simple tasks go to light models, expert models are kept for very hard ones.
-- **Help when needed.** An agent whose task is too big asks for help, and a suited agent is recruited.
-- **No more agents than needed.** The orchestrator decides their number from the tasks that can advance together.
-
-## How a hive works
-
-```mermaid
-%%{init: {"themeVariables": {"fontSize": "12px"}, "flowchart": {"nodeSpacing": 20, "rankSpacing": 30, "padding": 6}}}%%
-flowchart LR
-  YOU(["👤 You"]) == "goal, approval" ==> O{{"🧠 Orchestrator"}}
-  O == "task graph" ==> H[("🐜 Hive<br/>tasks · traces")]
-
-  subgraph COLONY["Colony"]
-    A("🛠️ Agent · light model")
-    B("🛠️ Agent · medium model")
-    C("🛠️ Agent · expert model,<br/>very hard tasks only")
-  end
-
-  H <== "claim · deliver · check" ==> COLONY
-  H -. "dispute, need, help, end" .-> O
-  O == result ==> YOU
-
-  classDef you fill:#f59e0b,stroke:#b45309,color:#1f1300
-  classDef boss fill:#7c3aed,stroke:#4c1d95,color:#fff
-  classDef agent fill:#2563eb,stroke:#1e3a8a,color:#fff
-  classDef memory fill:#0d9488,stroke:#115e59,color:#fff
-  class YOU you
-  class O boss
-  class A,B,C agent
-  class H memory
-  style COLONY fill:#3b82f61a,stroke:#3b82f6,stroke-dasharray:6 4
-```
-
-The life of a task:
-
-```mermaid
-%%{init: {"themeVariables": {"fontSize": "12px"}}}%%
-flowchart LR
-  R("📋 Ready") -- claimed --> W("🛠️ At work")
-  W -- delivered --> V("🔍 Checked by<br/>another agent")
-  V -- pass --> D("✅ Done")
-  V -- fail --> R
-  W -- "too big" --> S("🙋 Help: sub-tasks")
-  S -- "their results" --> W
-  D -- unlocks --> N("📋 Next tasks")
-```
-
-1. The orchestrator asks you a few questions, then shows its plan: tasks, difficulty, number of agents. Nothing starts
-   before you approve it.
-2. Agents claim the tasks that are ready. Each delivery is checked by another agent.
-3. They talk in the chat, with the tone each one chooses, and you see the command each is running.
-4. You can write at any time. Past its token budget, a window asks whether to continue or wrap up.
-
-| Mechanism | What it does | Research term |
-|---|---|---|
-| Task graph | agents claim what is ready; a task waits for those it depends on | self-organised task allocation |
-| Traces | file edits, findings, dead ends and objections reach those they concern | stigmergy |
-| Cross-check | nobody validates their own work | independent verification |
-| Model tiers | the difficulty of a task decides which models may take it | model selection by rules and an LLM |
-| Spec, tickets and lessons | the state of the work, in Markdown, in your project | shared external memory |
-| Waiting | an idle agent is blocked until something concerns it | event-driven activation |
-
-The research behind it, and its limits: [docs/science.md](docs/science.md#hive-mode-coordinating-through-traces).
-Details: [docs/forum.md](docs/forum.md#hive-mode). What the code **enforces** and what it only **asks** of the models:
-[docs/architecture.md](docs/architecture.md#enforced-or-asked).
-
-## “Why not just use dsh?”
-
-You can. MYRMIND is built on [dsh (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness), an excellent
-open-source agent runtime (MIT licence) that already runs models, edits files, sandboxes commands, launches
-sub-agents and offers agent teams with a shared task board. MYRMIND does not replace any of that. It is a **layer of
-method on top**: who should do what, how agents challenge each other, and what it costs.
-
-```mermaid
-%%{init: {"themeVariables": {"fontSize": "12px"}, "flowchart": {"nodeSpacing": 20, "rankSpacing": 25, "padding": 6}}}%%
-flowchart TB
-  MYRMIND("✨ <b>MYRMIND</b>, the method<br/>hive · tickets · cross-checks · token tracking · VS Code")
-  DSH("⚙️ <b>dsh</b>, the engine<br/>agent loop · tools · sandbox · sub-agents")
-  MODELS(["🤖 Models: subscriptions · APIs · local servers"])
-  MYRMIND --> DSH --> MODELS
-
-  classDef method fill:#7c3aed,stroke:#4c1d95,color:#fff
-  classDef engine fill:#2563eb,stroke:#1e3a8a,color:#fff
-  classDef models fill:#0d9488,stroke:#115e59,color:#fff
-  class MYRMIND method
-  class DSH engine
-  class MODELS models
-```
-
-| You want… | dsh alone | MYRMIND |
-|---|---|---|
-| Run an agent that edits code in a sandbox | yes | yes (through dsh) |
-| Delegate to sub-agents | yes | yes |
-| Run a team with a shared task board | yes (agent teams, off by default) | hives and teams, with traces, a spec and tickets instead |
-| Have every delivery checked by another agent | not built in | Hive mode |
-| Have the model chosen for each task from cost and described skills | you configure and decide | the orchestrator does it, following a policy you can edit |
-| Have agents exchange **typed** messages (proposal, objection, decision) that you can read and join | not built in | forum |
-| Require a team to mix providers (or say why not), cap debates | not built in | forum server |
-| Hand decisions and dead ends from one team to the next | not built in | spec, tickets and lessons |
-| See tokens per agent and subscription quotas in VS Code | not built in | yes |
-| Set it up | command line, web interface, configuration files | VS Code extension |
-
-If you are comfortable configuring dsh and need none of the rest, use dsh directly.
-
-## “Isn't this useless?”
-
-- **For a small task, yes.** Use Solo mode, or just your usual assistant. Starting a hive costs tokens for nothing.
-- **“Several agents just burn tokens.”** They can: one published system used about 15 times more tokens than a chat
-  ([source](docs/science.md#evidence-against)). That is why debates are capped, a waiting agent makes no model call,
-  and the policy sends bulk work to cheap models.
-- **“Does it really give better results?”** For MYRMIND specifically, **we have not measured it yet**. Published work
-  suggests when it may help; [here is how to test it](docs/benchmark.md).
-
 ## The four modes
 
-**Hive** is the default. You can pick another next to the model and the effort under the message box.
+You choose the mode under the message box. **Hive is the default setting**, which says nothing about its performance.
 
-| | **Hive** (default) | **Team** | **Delegation** | **Solo** |
+| | **Solo** | **Delegation** | **Team** | **Hive** |
 |---|---|---|---|---|
-| **Who works** | agents that take tasks by themselves | members with roles and files | agents, each on its own task | the orchestrator, alone |
-| **Agents** | as many as the tasks need, 6 at work at most | 2 to 8 members | several in parallel | none |
-| **They talk to each other** | yes, when something concerns them | yes, on a forum | no | — |
-| **Who checks** | another agent, for each delivery | members and the orchestrator | the orchestrator | itself |
-| **Shared memory** | traces, spec, tickets, lessons | forum, spec, tickets | none | — |
-| **Role of the orchestrator** | frames, launches, answers calls | assigns, leads, settles | splits, launches, checks | does the work |
+| In short | one agent does the work | independent tasks run in parallel | members with roles talk on a forum | agents pull tasks from a shared graph and check each other |
+| Allocation | none | orchestrator splits and picks models | orchestrator assigns roles and files | server hands out ready tasks by model tier |
+| Communication | none | orchestrator ↔ agent | direct forum messages | traces in a shared state, short talks |
+| Shared memory | none | none | thread, spec, tickets, lessons | state, traces, spec, tickets, lessons |
+| Independent check | none | orchestrator (asked) | asked | different declared agent name (enforced) |
 
-- **Hive**: a goal to build, made of tasks that depend on each other. It costs several times the tokens of one agent.
-- **Team**: you want roles fixed in advance and open debates.
-- **Delegation**: **independent** pieces that need no shared decision.
-- **Solo**: a simple or well-bounded task.
+How each mode works, with diagrams and the source line of each rule: [docs/modes.md](docs/modes.md). Which rules the code
+enforces and which it only asks of the models: [docs/architecture.md](docs/architecture.md#enforced-or-asked).
 
-## The forum (Team mode)
+## MYRMIND and dsh
 
-In **Team** mode, agents do not go through the orchestrator to talk: they write to each other **directly** on a forum,
-and you can follow the conversation in the chat and join it.
+MYRMIND is a layer on [dsh (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness), an MIT-licensed agent
+runtime that runs models, edits files, sandboxes commands, launches sub-agents and offers agent teams. dsh does not need
+MYRMIND; if you are happy to configure dsh and need none of the following, use dsh directly.
 
-- **Readable threads.** Each discussion is a Markdown file in `<project>/.forum` that you can open, edit or keep with
-  the project. The messages appear in the **Chat** tab as they come.
-- **Typed messages.** Each message has a type (question, answer, proposal, objection, decision, blocked, resolved…)
-  and can address one member. The protocol asks for short debates: a proposal, objections, then the orchestrator decides.
-- **Bounded.** Messages are limited to 600 characters. After 8 debate messages without a decision the orchestrator is
-  asked to settle it; after 12 the server refuses more until someone decides.
-- **Supervision without hovering.** The orchestrator is woken by objections, blockers, stalls and new messages. It can
-  rule, praise or correct, and leave small emoji reactions. What only you can decide is brought to you.
-- **Questions to the orchestrator.** A member can ask it to settle an open decision; question and answer stay in the
-  thread and do not count towards the debate limit.
-- **You can join in.** Write while the team works: your message wakes the waiting agents.
-- **Cheap waiting.** A waiting agent makes no model call. Waking up does cost one, with its context.
-- **Readable at a glance.** The orchestrator’s messages are blue, and file paths open the file when clicked.
-- **The Office** (optional). Give each agent a personality and read your team bicker about the bug.
-
-Details: [docs/forum.md](docs/forum.md).
-
-## Spec and tickets: the team's shared memory
-
-Re-reading a whole conversation at every step costs many tokens. So each team works from files in the format of
-[Matt Pocock's skills](https://github.com/mattpocock/skills) (`to-spec`, `to-tickets`), in `<project>/.scratch/<team>/`:
-
-- **`spec.md`**: the goal, the done criterion, the team, the interfaces others rely on and the decisions taken.
-- **`issues/01-….md`**, one ticket per member: what to build, who does it, which tickets block it, its status and its
-  acceptance criteria to tick.
-
-The forum server writes them from the team you approved, records each decision and closes a ticket when its owner
-delivers, **without any model call**. Members tick their criteria and note dead ends. Ticks are not verified.
-Details: [docs/forum.md](docs/forum.md#spec-and-tickets).
-
-## It asks before it guesses
-
-- **Before the work**: when a substantial request leaves real decisions open, the orchestrator asks you a few numbered
-  questions, each with a recommended answer. Reply “ok” to accept them all. Small or clear tasks start at once.
-- **In Hive mode**, the questions and your approval of the plan come before any launch.
-- **During the work** (Team and Hive modes): a member facing an open decision asks the orchestrator on the forum, which answers
-  there, or asks you first when only you can decide. In Delegation mode, sub-agents return their questions with their
-  report.
-
-These are instructions given to the models, not something the code can force.
-
-## Agent skills
-
-The skills the agents follow are **not ours**: they are [Matt Pocock's skills](https://github.com/mattpocock/skills)
-(MIT licence), working methods for software engineering such as `tdd`, `diagnosing-bugs`, `code-review`,
-`codebase-design` and `grilling` (the one behind the questions above). MYRMIND includes the 27 he publishes (not his
-beta or rarely used ones) and gives the same set to every agent, whatever its provider. It is not affiliated with their
-author.
-
-**Your own skills**: in the ⚙ tab, “Add a skill” takes any folder containing a `SKILL.md` file; the tab also shows how
-many skills the agents have ([details](docs/configuration.md#your-own-skills)).
+| MYRMIND adds | Status |
+|---|---|
+| Choice of organisation per mission | code (four modes) |
+| Model chosen per task from declared profiles | prompt for Delegation and Team, code for Hive tiers |
+| Typed messages, debate limits, mixed-provider rule | code (forum server) |
+| Spec, tickets and lessons handed from one team to the next | code writes the files, prompt asks agents to use them |
+| A different declared agent name checks every delivery | code, Hive only |
+| Tokens per agent and subscription quotas in VS Code | code |
+| Setup as a VS Code extension | code |
 
 ## Installation
 
-**From the VS Code Marketplace**: install [Node.js](https://nodejs.org) ≥ 20 and dsh
-(`npm install -g @deepseek-ai/dsh@0.2.2-rc.5`), then search for **MYRMIND** in the Extensions view and click Install.
-
-**From this repository**: you need Node.js ≥ 20, git and VS Code, plus the official client of each subscription you use
-(none for APIs).
+Marketplace: install [Node.js](https://nodejs.org) ≥ 20 and dsh (`npm install -g @deepseek-ai/dsh@0.2.2-rc.5`), then
+install **MYRMIND** from the Extensions view. From the repository:
 
 ```bash
-node lib/starter.js               # empty configuration: add your providers in the ⚙ tab
+node lib/starter.js               # empty configuration: add providers in the ⚙ tab
 npm install
-scripts/setup-profile.sh          # engine profiles and runtimes
+scripts/setup-profile.sh          # dsh profiles and runtimes
 scripts/install-agent-tools.sh    # skills and forum server, per account
 scripts/install-extension.sh      # packages and installs the extension, then reload VS Code
 ```
 
-Details: [docs/installation.md](docs/installation.md). To set up the orchestrator and your models:
-[a complete example](docs/configuration.md#complete-example).
+Details and requirements: [docs/installation.md](docs/installation.md). Providers and models:
+[docs/configuration.md](docs/configuration.md).
 
 ## Usage
 
-Open a project folder in VS Code, then click the **MYRMIND** icon in the activity bar or run “MYRMIND: Open”. Tabs:
-**Chat** (with the orchestrator and the agents), **Team** (agents, tokens, quotas), **⚙** (policy, providers, models,
-skills).
-Conversations are kept in a history and can be resumed; the **Team** tab shows tokens per agent and per team
-(orchestrator included) and account quotas when they exist.
-From the command line: `scripts/dsh.sh` from your project.
+Open a project folder, then click the **MYRMIND** icon or run "MYRMIND: Open". Tabs: **Chat** (orchestrator and agents),
+**Team** (agents, tokens, quotas), **⚙** (policy, providers, models, skills). Conversations are kept in a history and
+can be resumed; a resumed conversation gets its messages back, not its agents. You can write while agents work: the
+comment is read before the orchestrator's next step, and a comment sent after the last step is lost. From the command
+line, run `scripts/dsh.sh` in your project.
 
-**Commenting while it works**: the message box stays active while the orchestrator runs. Your comment is read before
-its next step, without interrupting the current model call or tool. A comment sent after the last step is lost.
+Before a substantial task with open decisions, the orchestrator is instructed to ask up to five numbered questions with a
+recommended answer; in Hive and Team mode it is also instructed to show its plan or team for approval. These are
+instructions, not code ([architecture.md](docs/architecture.md#enforced-or-asked)).
+
+The agents follow [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT; 27 bundled, not affiliated), plus yours
+([configuration.md](docs/configuration.md#your-own-skills)).
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [docs/science.md](docs/science.md) | research for and against, vocabulary, related work |
-| [docs/benchmark.md](docs/benchmark.md) | how to measure whether it works: protocol, metrics, what is missing |
-| [docs/roadmap.md](docs/roadmap.md) | proposed changes, not implemented: benefits, limits, costs |
-| [docs/installation.md](docs/installation.md) | from the Marketplace or the repository, accounts, keys |
-| [docs/architecture.md](docs/architecture.md) | layers, components, what is enforced, security and sandbox |
-| [docs/providers.md](docs/providers.md) | subscriptions, paid or free APIs, local servers |
-| [docs/configuration.md](docs/configuration.md) | providers, models, orchestrator policy |
-| [docs/forum.md](docs/forum.md) | threads, team rules, waiting, replacements, spec and tickets, Hive mode |
-| [docs/tokens.md](docs/tokens.md) | efficiency strategy, measurement, quotas |
+| [docs/modes.md](docs/modes.md) | the four modes: objective, operation, code or prompt status of each rule, five diagrams |
+| [docs/architecture.md](docs/architecture.md) | layers, components, enforced or asked, memory files, tokens, permissions, limits |
+| [docs/configuration.md](docs/configuration.md) | providers, models, orchestrator, reasoning levels, skills |
+| [docs/installation.md](docs/installation.md) | Marketplace and repository install, accounts, historical identifiers |
+| [docs/science.md](docs/science.md) | research for and against, links to MYRMIND's mechanisms, references |
+| [docs/benchmark.md](docs/benchmark.md) | hypotheses, protocol, confounders, available results |
+| [docs/roadmap.md](docs/roadmap.md) | proposed changes, not implemented |
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `config/providers.json` | single source: providers, model catalogue, orchestrator (local, not in git) |
-| `lib/` | configuration generation, provider presets, quotas, server health, keys, skills |
-| `dsh/` | orchestrator policy and dsh patches (some files are generated) |
-| `forum/` | the forum's MCP server (`server.mjs`), Hive mode (`hive.mjs`) and agent tones (`traits.mjs`) |
-| `plugins/` | orchestrator adapter, token metering, mid-turn comments, test plugin |
-| `vscode/` | the VS Code extension (interface, session, first-launch setup) |
+| `config/providers.json` | single source: providers, models, orchestrator (local, not in git) |
+| `lib/` | configuration generation, presets, quotas, health, keys, skills |
+| `dsh/` | orchestrator policies and dsh patches (some files generated) |
+| `forum/` | forum MCP server (`server.mjs`), Hive (`hive.mjs`), roles, styles, tones |
+| `plugins/` | orchestrator adapter, token metering, mid-turn comments, test model |
+| `vscode/` | the extension (interface, session, first-launch setup) |
 | `scripts/` | installation, launch, packaging, tests |
 
 ## Known limits
 
-- **No measured benefit yet**, neither on quality nor on tokens.
-- Much of the organisation is **instruction, not code**: cross-provider review, cheapest model first, checking the
-  result and the orchestrator's authority over decisions depend on the models following the policy
-  ([details](docs/architecture.md#enforced-or-asked)).
-- Agents share one working folder. File ownership is checked when the team is created, not when files are written.
-- An agent runs once per task; a debate is a series of messages on a thread.
-- A subscription orchestrator sends the whole history again at every step (no token streaming, no images).
-- Tested on Linux; macOS and Windows support is new.
-- Subscription credentials are never extracted or copied; API keys stay outside the repository (`~/.config/curia/keys.env`).
+- No measured benefit, on quality or tokens.
+- Much of the organisation is prompt, not code ([architecture.md](docs/architecture.md#enforced-or-asked)).
+- Agents share one working folder; file ownership is checked when a team is created, not when files are written.
+- Only Solo has an automated test (one mission against a fake model, on three systems); Delegation, Team and Hive are not covered.
+- A subscription orchestrator resends its whole history at every step (no token streaming, no images).
+- Tested on Linux; macOS and Windows support is recent.
+- Credentials of subscriptions are never extracted or copied; API keys stay outside the repository (`~/.config/curia/keys.env`).
 
 ## Licence
 
-Copyright (C) 2026 Andrameleck. MYRMIND is free software under the **GNU AGPL v3**: see [LICENSE](LICENSE).
-If you modify MYRMIND and make it available to users, including over a network, you must give them the modified source
-under the same licence.
+Copyright (C) 2026 Andrameleck. MYRMIND is free software under the **GNU AGPL v3**: see [LICENSE](LICENSE). If you modify it
+and make it available to users, including over a network, you must give them the modified source under the same licence.
 
-Third-party components: [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh) (DeepSeek Harness, MIT);
-[Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT); the Share Tech Mono and Source Serif 4
-fonts under the SIL OFL (see `vscode/media/fonts/OFL.txt`).
+Third-party components: [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh) (MIT); [Matt Pocock's skills](https://github.com/mattpocock/skills)
+(MIT); the Share Tech Mono and Source Serif 4 fonts under the SIL OFL (`vscode/media/fonts/OFL.txt`).

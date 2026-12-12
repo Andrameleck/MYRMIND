@@ -1,7 +1,7 @@
 {
   "name": "curia",
   "displayName": "MYRMIND",
-  "description": "MYRMIND — a colony of AI agents inspired by stigmergy: orchestrator chat, team, token quotas and a readable forum",
+  "description": "MYRMIND — experimental framework to compare organisations of AI agents: Solo, Delegation, Team and Hive",
   "icon": "media/logo.png",
   "categories": ["AI", "Other"],
   "version": "0.3.28",

@@ -101,6 +101,17 @@ class Session {
     this.onChange()
   }
 
+  // One line per model call, written as it happens: what was done and what it cost (weighted as in forum/usage.mjs).
+  logAction(request, agent, model, e) {
+    try {
+      const line = { at: new Date(e.at ?? Date.now()).toISOString(), mode: request.mode, agent, model: model ?? undefined,
+        action: e.tools.map(t => `${t.name} ${t.what}`.trim()).join(' ; ') || 'answer', cost: Math.round(e.in - (e.cached ?? 0) * 0.9 + e.out * 5),
+        in: e.in - (e.cached ?? 0), cached: e.cached, out: e.out, result: Math.round(e.tools.reduce((n, t) => n + (t.chars ?? 0), 0) / 4) }
+      fs.mkdirSync(path.join(this.cwd, '.scratch'), { recursive: true })
+      fs.appendFileSync(path.join(this.cwd, '.scratch', 'actions.jsonl'), `${JSON.stringify(line)}\n`)
+    } catch {}
+  }
+
   // What the message just handled consumed, one line per agent, kept in the project: the counters are lost otherwise.
   // "in" leaves out cache reads, given in "cached" (not separated for the orchestrator).
   journal(request, config) {
@@ -112,15 +123,16 @@ class Session {
       try { return JSON.parse(fs.readFileSync(path.join(this.cwd, '.scratch', id, 'hive.json'), 'utf8')).tasks } catch { return [] }
     })
     const lines = []
-    if (request.tokens) lines.push({ at, mode, agent: 'orchestrator', model: model(config.orchestrator?.agent), task: request.title, in: request.tokens.in, cached: null, out: request.tokens.out, seconds: seconds(request.at, Date.now()) })
+    if (request.tokens) lines.push({ at, mode, agent: 'orchestrator', model: model(config.orchestrator?.agent), task: request.title, calls: request.tokens.calls, in: request.tokens.in, cached: null, out: request.tokens.out, seconds: seconds(request.at, Date.now()) })
     for (const a of request.agents) {
       const used = Object.values(a.usage ?? {})
       if (!used.length) continue
       const sum = key => used.reduce((n, u) => n + (u[key] || 0), 0)
       const done = hives.filter(t => a.name && t.author === a.name).map(t => `${t.id}: ${t.title}`)
       lines.push({ at, mode, agent: a.name ?? a.id, model: model(a.id), effort: a.effort, task: done.join('; ') || a.duty || a.task, status: a.status,
-        in: sum('in') - sum('cached'), cached: sum('cached'), out: sum('out'), seconds: seconds(a.started, a.ended),
-        warnings: this.state.messages.filter(m => m.who === 'agent' && (request.threads ?? []).includes(m.thread) && a.name && m.to === a.name && /^⚠️ .* tokens (on|sur) /.test(m.text)).length })
+        calls: sum('calls'), in: sum('in') - sum('cached'), cached: sum('cached'), out: sum('out'), seconds: seconds(a.started, a.ended),
+        context: used.map(u => u.diag).filter(d => d?.first).map(d => ({ first: d.first, peak: d.peak, calls: d.calls, outputs: d.outputs }))[0],
+        warnings: this.state.messages.filter(m => m.who === 'agent' && (request.threads ?? []).includes(m.thread) && a.name && m.to === a.name && /^⚠️ .* tokens (\(weighted\) on|pondérés sur) /.test(m.text)).length })
     }
     if (!lines.length) return
     fs.mkdirSync(path.join(this.cwd, '.scratch'), { recursive: true })
@@ -167,6 +179,7 @@ class Session {
     if (e.type === 'tool_call') request.activity = activity(e.tool)
     if (e.type === 'tool_result' || e.type === 'text') delete request.activity
     if (e.type === 'session') this.state.sessionId = e.sessionId
+    if (e.type === 'tool_call') (this.pending ??= []).push({ name: e.tool.replace(/^mcp__\w+?__/, ''), what: String(e.input?.command ?? e.input?.file_path ?? e.input?.pattern ?? e.input?.path ?? e.input?.description ?? '').slice(0, 160) })
     if (e.type === 'tool_call' && !/^(mcp__forum__|agent_)/.test(e.tool)) {
       const main = e.input?.command ?? e.input?.file_path ?? e.input?.pattern ?? e.input?.path ?? e.input?.name ?? JSON.stringify(e.input ?? {})
       this.step('orchestrator', e.callId, { name: e.tool, title: String(e.input?.description ?? '').slice(0, 120), input: String(main).slice(0, 600) })
@@ -180,6 +193,9 @@ class Session {
       request.tokens ??= { in: 0, out: 0 }
       request.tokens.in += e.usage.inputTokens || 0
       request.tokens.out += e.usage.outputTokens || 0
+      request.tokens.calls = (request.tokens.calls ?? 0) + 1
+      this.logAction(request, 'orchestrator', null, { at: Date.now(), in: e.usage.inputTokens || 0, cached: null, out: e.usage.outputTokens || 0, tools: this.pending ?? [] })
+      this.pending = []
     }
     if (e.type === 'tool_call') {
       if (e.tool === 'mcp__forum__forum_team') {
@@ -236,6 +252,8 @@ class Session {
     if (e.event === 'tool') {
       const agent = request.agents.find(a => (e.runId ? a.runId === e.runId : a.id === e.agent && (!e.instance || a.name === e.instance)))
       this.step(e.instance ?? agent?.name ?? e.agent ?? agent?.id ?? 'agent', `${e.key}:${e.id}`, { name: e.name, title: e.title, input: e.input })
+    } else if (e.event === 'action') {
+      this.logAction(request, e.instance ?? e.agent, e.agent, e)
     } else if (e.event === 'tool_end') {
       this.stepEnd(`${e.key}:${e.id}`, e.output, e.error)
     } else if (e.event === 'usage') {
@@ -243,7 +261,7 @@ class Session {
       let mine = request.agents.filter(a => (e.runId ? a.runId === e.runId : a.id === e.agent))
       if (e.instance && mine.some(a => a.name === e.instance)) mine = mine.filter(a => a.name === e.instance)
       const agent = mine.find(a => a.usage?.[e.key]) ?? mine.findLast(a => a.status === 'running') ?? mine.at(-1)
-      if (agent) (agent.usage ??= {})[e.key] = { in: e.in, cached: e.cached, out: e.out }
+      if (agent) (agent.usage ??= {})[e.key] = { in: e.in, cached: e.cached, out: e.out, calls: e.calls, diag: e.diag }
     } else if (e.event === 'start') {
       // spawn-backed (local) agents report "spawn": match them with any pending one.
       const agent = request.agents.find(a => !a.runId && a.status === 'requested' && (a.id === e.provider || e.provider === 'spawn'))
@@ -262,33 +280,58 @@ class Session {
   }
 }
 
-// The usage log of a project summed by mode. "cached" comes on top of "in" (see journal).
+// The usage log of a project summed by mode and by model. "cached" comes on top of "in" (see journal).
 let read = {}
 function projectUsage(cwd) {
   const file = path.join(cwd, '.scratch', 'usage.jsonl')
   let mtime
-  try { mtime = fs.statSync(file).mtimeMs } catch { return [] }
-  if (read.file === file && read.mtime === mtime) return read.modes
-  const modes = new Map()
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    let e
-    try { e = JSON.parse(line) } catch { continue }
-    const m = modes.get(e.mode) ?? { mode: e.mode, at: new Set(), tokens: 0, cached: 0, warnings: 0 }
-    m.at.add(e.at)
-    m.tokens += (e.in || 0) + (e.cached || 0) + (e.out || 0)
-    m.cached += e.cached || 0
-    m.warnings += e.warnings || 0
-    modes.set(e.mode, m)
+  try { mtime = fs.statSync(file).mtimeMs } catch { return { modes: [], models: [] } }
+  if (read.file === file && read.mtime === mtime) return read.sums
+  const modes = new Map(), models = new Map()
+  for (const e of usageLines(cwd, Infinity)) {
+    // Weighted as in forum/usage.mjs.
+    const tokens = Math.round((e.in || 0) + (e.cached || 0) * 0.1 + (e.out || 0) * 5)
+    const mode = modes.get(e.mode) ?? { mode: e.mode, at: new Set(), tokens: 0 }
+    mode.at.add(e.at)
+    mode.tokens += tokens
+    modes.set(e.mode, mode)
+    const name = e.model ?? e.agent
+    const model = models.get(name) ?? { model: name, runs: 0, tokens: 0, warnings: 0 }
+    model.runs++
+    model.tokens += tokens
+    model.warnings += e.warnings || 0
+    models.set(name, model)
   }
-  read = { file, mtime, modes: [...modes.values()].map(({ at, ...m }) => ({ ...m, messages: at.size })) }
-  return read.modes
+  read = { file, mtime, sums: { modes: [...modes.values()].map(({ at, ...m }) => ({ ...m, messages: at.size })), models: [...models.values()] } }
+  return read.sums
 }
 
 // The latest lines of the usage log, newest first.
-function usageLines(cwd, count = 200) {
+function usageLines(cwd, count = 200, name = 'usage.jsonl') {
+  // count: Infinity for the whole log.
   try {
-    return fs.readFileSync(path.join(cwd, '.scratch', 'usage.jsonl'), 'utf8').split('\n').flatMap(line => { try { return [JSON.parse(line)] } catch { return [] } }).slice(-count).reverse()
+    return fs.readFileSync(path.join(cwd, '.scratch', name), 'utf8').split('\n').flatMap(line => { try { return [JSON.parse(line)] } catch { return [] } }).slice(-count).reverse()
   } catch { return [] }
 }
 
-module.exports = { Session, projectUsage, usageLines }
+// The whole log as a tab-separated table, to paste in a spreadsheet or a message.
+const COLUMNS = ['at', 'mode', 'agent', 'model', 'cost', 'in', 'cached', 'out', 'result', 'action']
+function usageTable(cwd) {
+  const lines = usageLines(cwd, Infinity, 'actions.jsonl').reverse()
+  return { count: lines.length, text: [COLUMNS, ...lines.map(l => COLUMNS.map(c => String(l[c] ?? '').replace(/\s+/g, ' ')))].map(row => row.join('\t')).join('\n') }
+}
+
+// What happened in a hive, from its state (forum/hive.mjs): its tasks and who checked them, and its traces by type.
+function hiveActivity(cwd, ids) {
+  return Object.fromEntries(ids.flatMap(id => {
+    let hive
+    try { hive = JSON.parse(fs.readFileSync(path.join(cwd, '.scratch', id, 'hive.json'), 'utf8')) } catch { return [] }
+    const traces = {}
+    for (const t of hive.traces) traces[t.type] = (traces[t.type] ?? 0) + 1
+    const tasks = hive.tasks.map(t => ({ id: t.id, title: t.title, level: t.level, status: t.status, author: t.author ?? t.owner,
+      checker: hive.traces.findLast(x => x.type === 'verified' && x.task === t.id)?.by, rejected: t.failures.length }))
+    return [[id, { tasks, traces }]]
+  }))
+}
+
+module.exports = { Session, projectUsage, usageLines, usageTable, hiveActivity }

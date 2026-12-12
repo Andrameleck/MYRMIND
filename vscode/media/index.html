@@ -17,6 +17,7 @@
   <button data-tab="chat" class="on">Chat</button>
   <button data-tab="stats">Stats</button>
   <button data-tab="forum" hidden>Forum</button>
+  <button data-tab="log" class="gear" title="Usage log" aria-label="Usage log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg></button>
   <button data-tab="settings" class="gear" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/><path d="M10.3 2.8h3.4l.5 2.4 1.7.7 2-1.4 2.4 2.4-1.4 2 .7 1.7 2.4.5v3.4l-2.4.5-.7 1.7 1.4 2-2.4 2.4-2-1.4-1.7.7-.5 2.4h-3.4l-.5-2.4-1.7-.7-2 1.4-2.4-2.4 1.4-2-.7-1.7-2.4-.5v-3.4l2.4-.5.7-1.7-1.4-2 2.4-2.4 2 1.4 1.7-.7z"/></svg></button>
 </nav>
 <main>
@@ -52,14 +53,12 @@
 </section>
 <section id="stats"><div class="scroll">
   <div id="summary"></div>
+  <div id="mix"></div>
+  <div id="activity"></div>
   <div id="teams"></div>
-  <div id="byModel"></div>
   <div id="projectStats"></div>
-  <div class="row"><button id="logBtn" class="alt" aria-expanded="false" title="Tokens per agent and per message, kept in .scratch/usage.jsonl">Usage log</button><button id="logFile" class="ghost" hidden>Open the file</button></div>
-  <div id="usageLog" hidden></div>
   <div class="head"><h3>Quotas</h3><span class="dim sub">5 h · week, % used</span><span class="grow"></span><button id="refresh" class="ghost">Refresh</button></div>
   <div id="quotas"></div>
-  <p id="tokens" class="dim"></p>
 </div></section>
 <section id="forum">
   <div id="threads" class="scroll"></div>
@@ -73,6 +72,10 @@
     </div>
   </div>
 </section>
+<section id="log"><div class="scroll">
+  <div class="head"><h3>Actions</h3><select id="logAgent" title="Agent"></select><span class="grow"></span><button id="logFile" class="ghost">Open the file</button><button id="logCopy" class="alt" title="Copy every logged action as a table (tab-separated)">Copy</button></div>
+  <div id="usageLog"></div>
+</div></section>
 <section id="settings"><div class="scroll">
   <h3>Team style</h3>
   <select id="style">

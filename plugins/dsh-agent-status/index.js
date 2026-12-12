@@ -1,4 +1,5 @@
 // Appends subagent start/end and token usage events to $HARNESS_EVENTS (JSON lines) for the UI.
+import { actions } from './diag.js'
 import { appendFileSync } from 'node:fs'
 import { delimiter } from 'node:path'
 import { identify, meter } from './meter.js'
@@ -54,10 +55,11 @@ export function apply(ctx) {
     }
     const u = event.data?.usage
     if (!runId || !u || !/^assistant\/(message|attempt)$/.test(event.type)) return
-    const t = totals.get(runId) ?? { in: 0, cached: 0, out: 0 }
+    const t = totals.get(runId) ?? { in: 0, cached: 0, out: 0, calls: 0 }
     t.in += (u.inputTokens || 0) + (u.cacheReadTokens || 0) + (u.cacheWriteTokens || 0)
     t.cached += u.cacheReadTokens || 0
     t.out += u.outputTokens || 0
+    t.calls++
     totals.set(runId, t)
     append({ event: 'usage', runId, key: runId, ...t })
   })
@@ -93,7 +95,7 @@ export function apply(ctx) {
       const key = `${process.pid}-${Date.now()}-${++count}`
       let instance
       identify(child.stdin, agent, found => { instance ??= found })
-      meter(child.stdout, usage => append({ event: 'usage', agent, instance, key, ...usage }), steps(step => append({ ...step, agent, instance, key })))
+      meter(child.stdout, usage => append({ event: 'usage', agent, instance, key, ...usage }), steps(step => append({ ...step, agent, instance, key })), actions(action => append({ event: 'action', at: Date.now(), agent, instance, ...action })))
     }
     return child
   }

@@ -69,7 +69,7 @@ Tiers are written to `config/tiers.json` (`lib/config.js:72-76,214`).
 The generated file `dsh/orchestrator.generated.md` appends the "Workers" list and the quotas to the mode's instructions
 (`lib/config.js:224-230`). Team style (`style`: `normal`, `office`, `grail`) only affects Team mode.
 
-Hive environment variables (defaults suit normal use): `HIVE_TASK_TOKENS` (700000: tokens a medium task may use before its agent is told; other levels in proportion; also used for Team members),
+Hive environment variables (defaults suit normal use): `HIVE_TASK_TOKENS` (150000: weighted tokens a medium task may use before its agent is told; other levels in proportion; also used for Team members),
 `HIVE_MAX_AGENTS` (6, advice only), `HIVE_LEASE_S` (900), `HIVE_MAX_TALK` (6),
 `HIVE_WAIT_S` (540). Team: `FORUM_DEBATE_LIMIT` (8), `FORUM_MAX_CHARS` (600), `FORUM_MAX_ENTRIES` (60), `FORUM_WAIT_S`
 (540), `FORUM_MAX_REACTIONS` (4).

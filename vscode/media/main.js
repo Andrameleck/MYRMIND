@@ -112,6 +112,7 @@ document.querySelectorAll('nav button').forEach(button => {
     document.querySelectorAll('nav button, section').forEach(n => n.classList.remove('on'))
     button.classList.add('on')
     $(button.dataset.tab).classList.add('on')
+    if (button.dataset.tab === 'log') vscode.postMessage({ type: 'usageLog' })
     if (button.dataset.tab === 'stats' && !state.quotas && !state.loadingQuotas) vscode.postMessage({ type: 'quotas' })
   }
 })
@@ -355,7 +356,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') showPermissi
 
 const BADGES = { planned: '', waiting: '', running: 'running', done: 'done', requested: '', interrupted: 'failed', refused: 'failed', error: 'failed' }
 const short = n => n < 1000 ? `${n}` : n < 1e6 ? `${(n / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })} k` : `${(n / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })} M`
-const total = list => list.reduce((t, u) => ({ in: t.in + u.in, cached: t.cached + (u.cached ?? 0), out: t.out + u.out }), { in: 0, cached: 0, out: 0 })
+const total = list => list.reduce((t, u) => ({ in: t.in + u.in, cached: t.cached + (u.cached ?? 0), out: t.out + u.out, calls: t.calls + (u.calls ?? 0) }), { in: 0, cached: 0, out: 0, calls: 0 })
+// Roughly what tokens cost, in fresh input tokens (same ratios as forum/usage.mjs).
+const cost = u => Math.round(u.in - u.cached * 0.9 + u.out * 5)
 const spent = u => `${short(u.in + u.out)} tokens (${short(u.in)} read${u.cached ? `, ${short(u.cached)} of them cached` : ''} · ${short(u.out)} written)`
 const sum = u => u.in + u.out
 // What an agent is doing, told from the last command or file access it reported.
@@ -366,8 +369,59 @@ function doing(name) {
   return last ? DOING.find(([pattern]) => pattern.test(last.name))?.[1] ?? 'working' : null
 }
 // Warnings sent to an agent that spent much on its task (forum/usage.mjs).
-const warningsOf = name => (state.session?.messages ?? []).filter(m => m.who === 'agent' && m.to === name && /^⚠️ .* tokens (on|sur) /.test(m.text)).length
+const warningsOf = name => (state.session?.messages ?? []).filter(m => m.who === 'agent' && m.to === name && /^⚠️ .* tokens (\(weighted\) on|pondérés sur) /.test(m.text)).length
 const label = (text, kind = '') => el('span', { className: `label ${kind}`, textContent: text })
+
+// An agent may run as several processes: their diagnoses are put together.
+function diagnose(usage) {
+  const list = usage.map(u => u.diag).filter(Boolean)
+  if (!list.length) return null
+  const calls = {}, files = {}
+  for (const d of list) {
+    for (const [kind, n] of Object.entries(d.calls)) calls[kind] = (calls[kind] ?? 0) + n
+    for (const [file, chars] of Object.entries(d.files)) files[file] = (files[file] ?? 0) + chars
+  }
+  return { first: list[0].first, peak: Math.max(...list.map(d => d.peak)), calls, files, outputs: list.flatMap(d => d.outputs).sort((a, b) => b.chars - a.chars).slice(0, 3) }
+}
+// About four characters per token: an estimate.
+const tokensOf = chars => Math.round(chars / 4)
+// Rules of thumb that point at a likely cause, to be checked: the thresholds are chosen, not measured.
+function hints(d) {
+  const all = Object.values(d.calls).reduce((a, b) => a + b, 0)
+  const coordination = (d.calls.talking ?? 0) + (d.calls.waiting ?? 0)
+  const heavy = d.outputs.reduce((n, o) => n + tokensOf(o.chars), 0)
+  return [
+    d.first > 40000 ? `High fixed cost: ${short(d.first)} at the first call. Give the agent less to start with.` : null,
+    d.peak > 60000 && d.peak > 3 * d.first ? `Context grew from ${short(d.first)} to ${short(d.peak)}. Smaller tasks, a fresh agent for each.` : null,
+    heavy > 20000 ? `Large outputs: the ${d.outputs.length} longest hold about ${short(heavy)} tokens. Read excerpts, filter.` : null,
+    all > 5 && coordination / all > 0.4 ? `${coordination} of ${all} tool calls are talking or waiting. Fewer agents or exchanges.` : null,
+  ].filter(Boolean)
+}
+// What each agent row tells about the causes.
+function why(usage) {
+  const d = diagnose(usage)
+  if (!d) return null
+  const found = hints(d)
+  const key = `why:${Object.keys(d.files).join()}:${d.first}`
+  return el('details', { className: 'why', open: unfolded.has(key), ontoggle: e => { e.target.open ? unfolded.add(key) : unfolded.delete(key) } },
+    el('summary', { textContent: found[0] ?? 'Diagnosis: nothing stands out' }),
+    ...found.slice(1).map(text => el('div', { textContent: text })),
+    d.first ? el('div', { className: 'dim', textContent: `context: first call ${short(d.first)}, largest ${short(d.peak)}` }) : null,
+    el('div', { className: 'dim', textContent: `tool calls: ${Object.entries(d.calls).map(([kind, n]) => `${kind} ${n}`).join(', ')}` }),
+    ...d.outputs.map(o => el('div', { className: 'dim', title: o.what, textContent: `≈ ${short(tokensOf(o.chars))} · ${o.name} ${o.what}` })))
+}
+// Files that several agents read: the same exploration paid twice or more.
+function shared(agents) {
+  const files = new Map()
+  for (const a of agents) for (const [file, chars] of Object.entries(diagnose(Object.values(a.usage ?? {}))?.files ?? {})) {
+    const f = files.get(file) ?? { readers: new Set(), chars: 0 }
+    f.readers.add(a.name ?? a.id)
+    f.chars += chars
+    files.set(file, f)
+  }
+  const rows = [...files].filter(([, f]) => f.readers.size > 1).sort((a, b) => b[1].chars - a[1].chars).slice(0, 8)
+  return rows.length ? panel('Files read by several agents', bars(rows.map(([file, f]) => [file, tokensOf(f.chars), `${f.readers.size} agents`]))) : null
+}
 
 function memberRow(a, name, usage, teamSpent) {
   const asleep = a.status === 'running' && (state.threads ?? []).some(t => t.waiting?.includes(name))
@@ -375,21 +429,26 @@ function memberRow(a, name, usage, teamSpent) {
   const role = a.grade ? [a.role, GRADES[a.grade] ?? a.grade].filter(Boolean).join(' · ') : a.duty || a.task || ''
   const now = status === 'running' ? doing(name) : null
   const warned = warningsOf(name)
-  const used = usage.length ? sum(total(usage)) : 0
+  const counted = total(usage)
+  const used = usage.length ? cost(counted) : 0
+  const seconds = a.started && a.ended ? (a.ended - a.started) / 1000 : null
+  const measures = [counted.calls ? `${counted.calls} calls` : null, counted.calls ? `${short(Math.round(counted.in / counted.calls))} context` : null, seconds ? duration(seconds) : null].filter(Boolean).join(' · ')
   return el('div', { className: 'member', title: a.duty || a.task }, avatar(name),
     el('div', { className: 'who' },
       el('div', { className: 'line' }, el('b', { textContent: name }), tag(a.id), effortTag(a.effort)),
       el('div', { className: 'dim role', textContent: role }),
       a.personality ? el('div', { className: 'dim role', textContent: `🎭 ${a.personality}` }) : null,
       now || warned ? el('div', { className: 'labels' }, now ? label(now) : null, warned ? label(`over budget${warned > 1 ? ` ×${warned}` : ''}`, 'warn') : null) : null,
-      el('progress', { className: 'share', max: Math.max(teamSpent, 1), value: used })),
+      measures ? el('div', { className: 'numbers', textContent: measures, title: 'Model calls, mean input per call, duration' }) : null,
+      el('progress', { className: 'share', max: Math.max(teamSpent, 1), value: used }),
+      why(usage)),
     el('div', { className: 'stat' }, el('span', { className: `badge ${BADGES[status] ?? 'failed'}`, textContent: status }),
-      el('div', { className: 'num', textContent: usage.length ? short(used) : '—', title: usage.length ? spent(total(usage)) : 'tokens not measured' })))
+      el('div', { className: 'num', textContent: usage.length ? short(used) : '—', title: usage.length ? `Weighted cost. Raw: ${spent(counted)}` : 'tokens not measured' })))
 }
 
 // Everything spent on the team's missions, including members who left it.
 function teamSpent(t) {
-  return sum(total([...Object.values(t.usage).flat(), total(t.orchestrator)]))
+  return cost(total([...Object.values(t.usage).flat(), total(t.orchestrator)]))
 }
 
 // The first line of a request, without its Markdown marks.
@@ -433,53 +492,86 @@ function renderTeam() {
   }) : [el('p', { className: 'dim empty', textContent: 'No agent launched yet.' })]))
 }
 
-// A small table: a title, the column names, then the rows.
-const table = (title, columns, rows) => rows.length ? el('article', { className: 'team figures' },
-  el('header', {}, el('div', { className: 'title' }, el('h3', { textContent: title }))),
-  el('table', {}, el('tr', {}, ...columns.map(c => el('th', { textContent: c }))),
-    ...rows.map(row => el('tr', {}, ...row.map(c => el('td', { textContent: c })))))) : null
-
 function renderStats() {
   const requests = state.session?.requests ?? []
   const agents = requests.flatMap(r => r.agents)
-  const models = new Map()
-  const add = (id, usage) => {
-    const name = modelTag(id) ?? id
-    const m = models.get(name) ?? { agents: 0, list: [] }
-    m.agents++
-    m.list.push(...usage)
-    models.set(name, m)
-  }
-  for (const a of agents) if (Object.keys(a.usage ?? {}).length) add(a.id, Object.values(a.usage))
   const lead = total(requests.map(r => r.tokens).filter(Boolean))
   const workers = total(agents.flatMap(a => Object.values(a.usage ?? {})))
-  const warned = (state.session?.messages ?? []).filter(m => m.who === 'agent' && /^⚠️ .* tokens (on|sur) /.test(m.text)).length
-  // One line under the total: everything else is detailed below, once.
-  const parts = [`orchestrator ${short(sum(lead))}`, `agents ${short(sum(workers))}`, workers.in ? `${Math.round(100 * workers.cached / workers.in)} % of agent input cached` : null]
-  $('summary').replaceChildren(el('b', { textContent: short(sum(lead) + sum(workers)) }), el('span', { textContent: 'tokens in this conversation' }),
-    el('div', { className: 'dim', textContent: parts.filter(Boolean).join(' · ') }),
-    ...(warned ? [label(`${warned} over budget`, 'warn')] : []))
-  $('byModel').replaceChildren(...[[...models.values()].some(m => m.agents > 1) && table('By model', ['Model', 'Agents', 'Tokens', 'Cached'], [...models].map(([name, m]) => [name, `${m.agents}`, short(sum(total(m.list))), short(total(m.list).cached)]))].filter(Boolean))
-  $('projectStats').replaceChildren(...[table('This project, all conversations', ['Mode', 'Messages', 'Tokens', 'Cached', 'Warnings'],
-    (state.projectUsage ?? []).map(m => [MODES[m.mode] ?? m.mode, `${m.messages}`, short(m.tokens), short(m.cached), `${m.warnings}`]))].filter(Boolean))
+  const warned = (state.session?.messages ?? []).filter(m => m.who === 'agent' && /^⚠️ .* tokens (\(weighted\) on|pondérés sur) /.test(m.text)).length
+  const tile = (value, name, title = '') => el('div', { className: 'figure', title }, el('b', { textContent: value }), el('span', { textContent: name }))
+  const used = total([lead, workers])
+  const tasks = Object.values(state.hives ?? {}).flatMap(h => h.tasks)
+  $('summary').replaceChildren(...(sum(used) ? [
+    tile(short(cost(used)), 'weighted cost', 'In fresh input tokens: a cache read counts 0.1, a written token 5. Approximate. The orchestrator’s cache reads are not separated.'),
+    tile(short(sum(used)), 'raw tokens'),
+    tile(used.in ? `${Math.round(100 * used.cached / used.in)} %` : '—', 'from cache'),
+    ...(tasks.length ? [tile(`${tasks.filter(t => t.status === 'done').length}/${tasks.length}`, 'tasks verified'), tile(short(Math.round(cost(used) / Math.max(tasks.filter(t => t.status === 'done').length, 1))), 'cost per task')] : []),
+    ...(warned ? [tile(`${warned}`, 'over budget')] : [])] : []))
+  $('mix').replaceChildren(...[sum(used) ? panel('Where the cost goes', stack([['cache reads', Math.round(used.cached * 0.1)], ['fresh input', used.in - used.cached], ['written', used.out * 5]])) : null].filter(Boolean))
+  $('activity').replaceChildren(...[...activity(requests), shared(agents)].filter(Boolean))
+  const project = state.projectUsage ?? { modes: [], models: [] }
+  $('projectStats').replaceChildren(...[
+    project.modes.length ? panel('Project, by mode', bars(project.modes.map(m => [MODES[m.mode] ?? m.mode, m.tokens, `${m.messages} msg · ${short(Math.round(m.tokens / m.messages))} each`]))) : null,
+    project.models.length ? panel('Project, by model', bars(project.models.map(m => [m.model, m.tokens, `${m.runs} runs${m.warnings ? ` · ${m.warnings} over budget` : ''}`]))) : null].filter(Boolean))
+}
+// What each organisation did: the point of this view is to see how the agents worked, not only what they cost.
+const count = (n, name) => el('div', { className: 'figure' }, el('b', { textContent: `${n}` }), el('span', { textContent: name }))
+const counts = list => el('div', { className: 'counts' }, ...list.map(([name, n]) => count(n, name)))
+function activity(requests) {
+  const hives = Object.values(state.hives ?? {}).map(({ tasks, traces }) => panel('Hive activity',
+    counts([['claimed and delivered', traces.delivered ?? 0], ['checks passed', traces.verified ?? 0], ['rejected', traces.rejected ?? 0],
+      ['questions', traces.ask ?? 0], ['objections', traces.objection ?? 0], ['discoveries', traces.discovery ?? 0], ['dead ends', traces.deadend ?? 0],
+      ['file edits', traces.edit ?? 0], ['calls to orchestrator', traces.need ?? 0], ['its decisions', traces.decision ?? 0]]),
+    el('table', { className: 'tasks' }, el('tr', {}, ...['Task', 'Level', 'Author', 'Checked by', 'Rejected', 'State'].map(c => el('th', { textContent: c }))),
+      ...tasks.map(t => el('tr', { title: t.title }, ...[t.id, t.level ?? 'medium', t.author ?? '—', t.checker ?? '—', `${t.rejected}`, t.status].map(c => el('td', { textContent: c })))))))
+  const threads = new Set(requests.map(r => r.squadThread).filter(Boolean))
+  const teams = [...threads].map(id => {
+    const messages = (state.session?.messages ?? []).filter(m => m.who === 'agent' && m.thread === id)
+    const of = (...types) => messages.filter(m => types.includes(m.type)).length
+    return panel('Team activity', counts([['messages', messages.length], ['proposals', of('PROPOSAL')], ['objections', of('OBJECTION')], ['questions', of('QUESTION')],
+      ['decisions', of('DECISION')], ['blocked', of('BLOCKED')], ['corrections', of('BLAME')], ['praise', of('PRAISE')]]))
+  })
+  const delegated = requests.filter(r => r.mode === 'subagents').flatMap(r => r.agents)
+  const solo = requests.filter(r => r.mode === 'agent')
+  return [...hives, ...teams,
+    ...(delegated.length ? [panel('Delegation activity', counts([['sub-agents', delegated.length], ['completed', delegated.filter(a => a.status === 'done').length], ['failed or refused', delegated.filter(a => !['done', 'running', 'requested'].includes(a.status)).length]]))] : []),
+    ...(solo.length ? [panel('Solo activity', counts([['messages', solo.length], ['model calls', total(solo.map(r => r.tokens).filter(Boolean)).calls]]))] : [])]
+}
+const duration = s => s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`
+const panel = (title, ...content) => el('article', { className: 'team chart' }, el('header', {}, el('div', { className: 'title' }, el('h3', { textContent: title }))), ...content)
+// Widths are set from the script: the page forbids style attributes.
+const sized = (node, property, share) => { node.style[property] = `${Math.max(share * 100, 1)}%`; return node }
+function stack(parts) {
+  const all = parts.reduce((n, [, v]) => n + v, 0) || 1
+  return el('div', {}, el('div', { className: 'stack' }, ...parts.map(([, v], i) => sized(el('i', { className: `s${i}` }), 'width', v / all))),
+    el('div', { className: 'legend' }, ...parts.map(([name, v], i) => el('span', {}, el('i', { className: `s${i}` }), `${name} ${short(v)} (${Math.round(100 * v / all)} %)`))))
+}
+const bars = rows => {
+  const top = Math.max(...rows.map(r => r[1]), 1)
+  return el('div', { className: 'bars' }, ...rows.sort((a, b) => b[1] - a[1]).map(([name, value, note]) => el('div', { className: 'meter' },
+    el('div', { className: 'line' }, el('b', { textContent: name }), el('span', { className: 'dim', textContent: note }), el('span', { className: 'grow' }), el('span', { textContent: short(value) })),
+    el('div', { className: 'track' }, sized(el('i'), 'width', value / top)))))
 }
 const MODES = { hive: 'Hive', squad: 'Team', subagents: 'Delegation', agent: 'Solo' }
 
-// The detailed log: asked for when opened, and again when a message is over.
-$('logBtn').onclick = () => {
-  const open = $('usageLog').hidden
-  $('usageLog').hidden = !open
-  $('logFile').hidden = !open
-  $('logBtn').setAttribute('aria-expanded', `${open}`)
-  if (open) vscode.postMessage({ type: 'usageLog' })
-}
+// The detailed log: asked for when its view is opened, and again when a message is over.
 $('logFile').onclick = () => vscode.postMessage({ type: 'openUsageLog' })
+$('logCopy').onclick = () => vscode.postMessage({ type: 'copyUsageLog' })
+let logged = []
+$('logAgent').onchange = () => renderLog(logged)
 function renderLog(lines) {
-  $('usageLog').replaceChildren(...(lines.length ? lines.map(l => el('div', { className: 'entry' },
-    el('div', { className: 'line' }, el('b', { textContent: l.agent }), l.model ? label(l.model) : null, label(MODES[l.mode] ?? l.mode), l.warnings ? label(`over budget ×${l.warnings}`, 'warn') : null),
-    el('div', { className: 'dim task', textContent: l.task ?? '' }),
-    el('div', { className: 'numbers', textContent: [when(l.at), `in ${short(l.in ?? 0)}`, l.cached === null ? null : `cached ${short(l.cached ?? 0)}`, `out ${short(l.out ?? 0)}`, l.seconds === null || l.seconds === undefined ? null : `${l.seconds} s`].filter(Boolean).join(' · ') })))
-    : [el('p', { className: 'dim', textContent: 'Nothing logged yet: a line is added after each message.' })]))
+  logged = lines
+  const chosen = $('logAgent').value
+  const agents = [...new Set(lines.map(l => l.agent))]
+  $('logAgent').replaceChildren(el('option', { value: '', textContent: 'All agents' }), ...agents.map(a => el('option', { value: a, textContent: a })))
+  $('logAgent').value = agents.includes(chosen) ? chosen : ''
+  const shown = lines.filter(l => !$('logAgent').value || l.agent === $('logAgent').value)
+  $('usageLog').replaceChildren(shown.length ? el('table', { className: 'tasks actions' },
+    el('tr', {}, ...['Time', 'Agent', 'Action', 'Cost', 'Context', 'Result'].map(c => el('th', { textContent: c }))),
+    ...shown.map(l => el('tr', { title: `fresh ${short(l.in ?? 0)} · cached ${l.cached === null ? 'not separated' : short(l.cached ?? 0)} · written ${short(l.out ?? 0)}` },
+      ...[new Date(l.at).toLocaleTimeString('en-GB'), l.agent, l.action, short(l.cost ?? 0), short((l.in ?? 0) + (l.cached ?? 0)), l.result ? `≈ ${short(l.result)}` : '—']
+        .map((c, i) => el('td', { textContent: c, className: i === 2 ? 'action' : '' })))))
+    : el('p', { className: 'dim', textContent: 'No action logged yet: a line is added at each model call.' }))
 }
 
 // History: the running conversation first, then archived ones (consult, resume, delete).
@@ -553,8 +645,6 @@ function localState(provider) {
 
 function renderQuota() {
   $('refresh').disabled = state.loadingQuotas
-  const t = state.session?.tokens
-  $('tokens').textContent = t ? `Orchestrator: ${t.in.toLocaleString('en-US')} tokens read, ${t.out.toLocaleString('en-US')} written.` : ''
   if (!changed('quota', [state.quotas, state.loadingQuotas, state.health])) return
   $('quotas').replaceChildren(...(state.loadingQuotas ? [el('p', { className: 'dim', textContent: 'Checking the accounts…' })] : (state.quotas?.list ?? []).map(q =>
     el('div', { className: 'gauge', title: q.error ?? (q.local ?? q.plan ?? '') },
@@ -836,6 +926,10 @@ window.addEventListener('message', ({ data }) => {
   }
   if (data.type === 'restore') { if (!$('input').value) { $('input').value = data.text; grow() } return }
   if (data.type === 'forumPosted') return ($('reply').value = '') // kept if the post failed
+  if (data.type === 'copied') {
+    $('logCopy').textContent = data.count ? `Copied (${data.count})` : 'Nothing to copy'
+    return void setTimeout(() => { $('logCopy').textContent = 'Copy' }, 2000)
+  }
   if (data.type === 'usageLog') return renderLog(data.lines)
   if (data.type === 'historyView') return showHistory(data.index, data.state)
   if (data.type !== 'state') return
@@ -843,7 +937,7 @@ window.addEventListener('message', ({ data }) => {
   $('setup').hidden = true
   const finished = state.busy && !data.busy
   state = data
-  if (finished && !$('usageLog').hidden) vscode.postMessage({ type: 'usageLog' })
+  if ((finished || data.busy) && $('log').classList.contains('on')) vscode.postMessage({ type: 'usageLog' })
   renderChat()
   renderPicker()
   renderTeam()

@@ -180,7 +180,7 @@ function activate(context) {
     let policy = ''
     try { config = lib('config.js').load(); policy = lib('config.js').policy() } catch (error) { fail(error) }
     const s = getSession()
-    post({ type: 'state', clients: lib('clients.js').status(), health: lib('health.js').read(), presets: lib('config.js').PRESETS, history: history().map(({ state, ...meta }) => meta), folder: folder() ?? null, busy: s?.busy ?? false, session: s?.state ?? null, projectUsage: folder() ? require('./session.js').projectUsage(folder()) : [], threads: threads(), config, savedKeys: config ? config.providers.map(p => p.apiKeyEnv).filter(n => n && process.env[n]) : [], permissions: config ? lib('config.js').permissionsOf(config) : 'project', efforts: lib('efforts.js').read(), policy, skills: config ? lib('skills.js').list() : [], skillCount: config ? lib('skills.js').count() : null, quotas, loadingQuotas })
+    post({ type: 'state', clients: lib('clients.js').status(), health: lib('health.js').read(), presets: lib('config.js').PRESETS, history: history().map(({ state, ...meta }) => meta), folder: folder() ?? null, busy: s?.busy ?? false, session: s?.state ?? null, hives: folder() ? require('./session.js').hiveActivity(folder(), [...new Set((s?.state.requests ?? []).flatMap(r => r.opened ?? []))]) : {}, projectUsage: folder() ? require('./session.js').projectUsage(folder()) : undefined, threads: threads(), config, savedKeys: config ? config.providers.map(p => p.apiKeyEnv).filter(n => n && process.env[n]) : [], permissions: config ? lib('config.js').permissionsOf(config) : 'project', efforts: lib('efforts.js').read(), policy, skills: config ? lib('skills.js').list() : [], skillCount: config ? lib('skills.js').count() : null, quotas, loadingQuotas })
   }
 
   // Local agents are offered to the orchestrator only if they answer.
@@ -472,9 +472,14 @@ function activate(context) {
       const line = Math.max(0, (m.line || 1) - 1)
       vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true, selection: new vscode.Range(line, 0, line, 0) })
     },
-    usageLog: () => post({ type: 'usageLog', lines: folder() ? require('./session.js').usageLines(folder()) : [] }),
+    usageLog: () => post({ type: 'usageLog', lines: folder() ? require('./session.js').usageLines(folder(), 300, 'actions.jsonl') : [] }),
+    copyUsageLog: async () => {
+      const { count, text } = folder() ? require('./session.js').usageTable(folder()) : { count: 0 }
+      if (count) await vscode.env.clipboard.writeText(text)
+      post({ type: 'copied', count })
+    },
     openUsageLog: () => {
-      const file = folder() && path.join(folder(), '.scratch', 'usage.jsonl')
+      const file = folder() && path.join(folder(), '.scratch', 'actions.jsonl')
       if (file && fs.existsSync(file)) vscode.window.showTextDocument(vscode.Uri.file(file))
     },
     openThread: m => {

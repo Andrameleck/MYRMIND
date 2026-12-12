@@ -194,7 +194,7 @@ flowchart TB
 1. The orchestrator asks framing questions, shows the plan (tasks, level, dependencies, files, agents, budget) and waits for your approval (prompt, `dsh/hive.md:23-34`). It calls `hive_create`, launches agents with one common prompt, then calls `hive_watch`.
 2. Each agent loops on `hive_next(model=…)`. The server answers with the next claimable task, a delivery to check, or `WAIT`. It ends with `HIVE DONE`.
 3. The agent works, leaves traces with `hive_signal`, delivers with `hive_done`; another agent verifies it with `hive_check`.
-4. `hive_watch` returns to the orchestrator only for a comment from you, a budget question, a dispute, a request for help, a need, a task rejected twice, a missing agent or the end. Closing needs every task `done` or `dropped`.
+4. `hive_watch` returns to the orchestrator only for a comment from you, a dispute, a request for help, a need, a task rejected twice, a missing agent or the end. Closing needs every task `done` or `dropped`.
 
 ### Allocation (tasks and models)
 
@@ -297,9 +297,17 @@ back to `open`, reserved to the asker, with the sub-tasks in its `after` list; t
 | Lessons: the orchestrator may add one (200 characters) when closing; `.scratch/lessons.md` keeps 30, the last 8 (at most 1200 characters) go to the next hives and teams | code | `forum/hive.mjs:93-102,682-700` |
 | Checks leave `verified` and `rejected` traces; discoveries and dead ends carry no verified or hypothesis tag (a claim-level tag is not implemented) | code (check traces) / idea (claim tags) | `forum/hive.mjs:577,581`; [roadmap.md](roadmap.md) |
 
+### Tokens in Team
+
+A team member is warned the same way (code: `forum/usage.mjs`, `startUsage` and `overspend` in `forum/server.mjs`): one task per member and mission, counted from the creation of the mission, with 0.6, 1 or 1.5 times `HIVE_TASK_TOKENS` for a low, medium or high reasoning level. The warning comes with the answer to the member's next `forum_post` or `forum_wait`. Only Claude and Codex members are counted.
+
+### Usage log
+
+In every mode, the extension appends to `.scratch/usage.jsonl` in the project, after each of your messages, one line per agent with a known consumption: date, mode, agent, model, reasoning level, task, status, input, cache reads, output, duration and number of warnings (code: `journal` in `vscode/session.js`). `in` leaves out cache reads, given in `cached`; they are not separated for the orchestrator. Runs from `scripts/dsh.sh` are not logged.
+
 ### Tokens and permissions in Hive
 
-- Budget per agent: 700,000 tokens (`HIVE_AGENT_BUDGET`; a smaller value from the orchestrator is raised to 500,000). The count is input plus output from the usage events, and **input includes cache reads and writes**. Only Claude and Codex agents are counted. The server writes a question when an agent passes the limit; the extension shows it while a session runs; "Continue" allows one more budget, "Wrap up" posts a decision asking agents to deliver by the shortest path. Nothing is stopped (code: `forum/hive.mjs:40-42,293-347`; `plugins/dsh-agent-status/meter.js:7-10`; `vscode/extension.js:141-164`). The check only runs while the orchestrator is in `hive_watch`.
+- Allowance per task: 700,000 tokens for a medium one (`HIVE_TASK_TOKENS`), 0.6 times that for a simple task, 1.5 for a hard one, 2 for an expert one, counted from the moment the agent takes the task or its check. The count is input plus output from the usage events, and **input includes cache reads and writes**. Only Claude and Codex agents are counted. An agent that passes the allowance is told in the answer to its next hive tool call, and again at each further multiple; the message also shows in the chat. Nobody is asked and nothing is stopped; an agent that calls no hive tool is not told meanwhile (code: `forum/usage.mjs`, `overspend` in `forum/hive.mjs`; `plugins/dsh-agent-status/meter.js`). The allowances are chosen values, not measured ones.
 - A Claude hive agent gets only the hive server and no skill list; the code comment estimates about 7,000 tokens saved per step (estimate, not measured here) (`plugins/dsh-agent-status/index.js:73-81`).
 - With the "Project only" permission, Claude agents are told they cannot run commands (`FORUM_CANNOT_RUN`) and the orchestrator runs the checks. The refusal itself comes from Claude Code's `acceptEdits` mode and was not tested here (`lib/config.js:34-36,168`).
 - Prompt-only rules: the two stops before launch, "one agent only" as an option, never forbid agents to run commands, cut tasks into at least two (`dsh/hive.md:9,23-34,40`).

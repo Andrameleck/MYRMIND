@@ -84,6 +84,7 @@ class Session {
       if (this.child !== child) return
       clearInterval(timer)
       try { this.collect(request); pollAgents(); this.collect(request) } catch {}
+      try { this.journal(request, loaded) } catch {}
       fs.rmSync(events, { force: true })
       fs.rmSync(steer, { force: true })
       this.steerFile = null
@@ -98,6 +99,32 @@ class Session {
     child.stdin.end(this.resumeNote() + text)
     this.state.resumed = false
     this.onChange()
+  }
+
+  // What the message just handled consumed, one line per agent, kept in the project: the counters are lost otherwise.
+  // "in" leaves out cache reads, given in "cached" (not separated for the orchestrator).
+  journal(request, config) {
+    const mode = config.orchestrator?.mode ?? 'hive'
+    const model = id => config.models?.find(m => m.id === id)?.model
+    const at = new Date(request.at).toISOString()
+    const seconds = (from, to) => from && to ? Math.round((to - from) / 1000) : null
+    const hives = [...new Set(request.opened ?? [])].flatMap(id => {
+      try { return JSON.parse(fs.readFileSync(path.join(this.cwd, '.scratch', id, 'hive.json'), 'utf8')).tasks } catch { return [] }
+    })
+    const lines = []
+    if (request.tokens) lines.push({ at, mode, agent: 'orchestrator', model: model(config.orchestrator?.agent), task: request.title, in: request.tokens.in, cached: null, out: request.tokens.out, seconds: seconds(request.at, Date.now()) })
+    for (const a of request.agents) {
+      const used = Object.values(a.usage ?? {})
+      if (!used.length) continue
+      const sum = key => used.reduce((n, u) => n + (u[key] || 0), 0)
+      const done = hives.filter(t => a.name && t.author === a.name).map(t => `${t.id}: ${t.title}`)
+      lines.push({ at, mode, agent: a.name ?? a.id, model: model(a.id), effort: a.effort, task: done.join('; ') || a.duty || a.task, status: a.status,
+        in: sum('in') - sum('cached'), cached: sum('cached'), out: sum('out'), seconds: seconds(a.started, a.ended),
+        warnings: this.state.messages.filter(m => m.who === 'agent' && (request.threads ?? []).includes(m.thread) && a.name && m.to === a.name && /^⚠️ .* tokens (on|sur) /.test(m.text)).length })
+    }
+    if (!lines.length) return
+    fs.mkdirSync(path.join(this.cwd, '.scratch'), { recursive: true })
+    fs.appendFileSync(path.join(this.cwd, '.scratch', 'usage.jsonl'), lines.map(l => `${JSON.stringify(l)}\n`).join(''))
   }
 
   // What the agents say on the forum, added to the same conversation, in the order it happens.

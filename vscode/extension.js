@@ -138,31 +138,6 @@ function activate(context) {
   }
   context.subscriptions.push({ dispose: () => clearInterval(watching) })
 
-  // A hive over its token budget asks here (forum/hive.mjs writes the question, and reads the answer).
-  const asked = new Set()
-  const budgets = setInterval(() => {
-    if (!session?.busy || !folder()) return
-    const dir = path.join(folder(), '.forum', '.state')
-    let files = []
-    try { files = fs.readdirSync(dir).filter(f => f.endsWith('.budget.json')) } catch {}
-    for (const name of files) {
-      const file = path.join(dir, name)
-      let q, key
-      try { key = `${name} ${fs.statSync(file).mtimeMs}`; q = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { continue }
-      if (asked.has(key)) continue
-      asked.add(key)
-      const go = q.french ? 'Continuer' : 'Continue', wrap = q.french ? 'Conclure' : 'Wrap up'
-      const text = q.french
-        ? `${q.title} : budget de ${q.limit} tokens dépassé par ${q.who}. Continuer (encore ${q.more}) ou conclure au plus vite ?`
-        : `${q.title}: ${q.who} passed the budget of ${q.limit} tokens. Continue (${q.more} more) or wrap up now?`
-      vscode.window.showWarningMessage(text, go, wrap).then(choice => {
-        // Closed without answering: nothing changes, the work goes on.
-        if (choice && fs.existsSync(file)) fs.writeFileSync(file.replace(/json$/, 'answer'), choice === go ? 'continue' : 'stop')
-      })
-    }
-  }, 2000)
-  context.subscriptions.push({ dispose: () => clearInterval(budgets) })
-
   // At each launch, before the view is even opened.
   if (managed() && setup.supported()) setup.requirements().then(({ fixes }) => {
     const fix = fixes[0]

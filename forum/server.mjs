@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { hiveTools } from './hive.mjs'
+import { allowance, isOverspent, overspent, spent } from './usage.mjs'
 
 const DIR = resolve(process.env.FORUM_DIR || '.forum')
 const AGENT = process.env.FORUM_AGENT || 'unknown'
@@ -210,11 +211,39 @@ const age = file => { try { return Date.now() - statSync(file).mtimeMs } catch {
 // In a team, only what concerns the waiter wakes it: a message to it (or naming
 // it with @), a ruling, the human, a new mission. Outside a team, any message.
 function concerns(part, me) {
+  if (isOverspent(part)) return false
   const [, n, type, who] = HEADER.exec(part)
   const [author, to] = who.split(' → ')
   const [name, agent] = [me.replace(/ \(.*\)$/, ''), /\((.*)\)$/.exec(me)?.[1]]
   return ['DECISION', 'RESOLVED', 'BLOCKED'].includes(type) || author === 'human' || (author === 'orchestrator' && part.includes('### Members'))
     || to === name || to === agent || to === me || part.includes(`@${name}`)
+}
+
+// A team member has one task per mission: what it consumes is counted from the creation of the mission.
+const usageOf = (thread, name) => stateFile(thread, name, 'usage')
+function startUsage(thread, name, level) {
+  if (!process.env.HARNESS_EVENTS) return
+  mkdirSync(join(DIR, '.state'), { recursive: true })
+  writeFileSync(usageOf(thread, name), JSON.stringify({ events: process.env.HARNESS_EVENTS, from: spent(process.env.HARNESS_EVENTS).get(name) ?? 0, level, told: 0 }))
+}
+
+// Added to the answer of a member's forum call when it passes its allowance, and again at each further one.
+function overspend(thread, as) {
+  const file = fileOf(thread)
+  const name = oneLine(as ?? '')
+  let on
+  try { on = JSON.parse(readFileSync(usageOf(thread, name), 'utf8')) } catch { return '' }
+  const used = (spent(on.events).get(name) ?? 0) - on.from, allowed = allowance(on.level)
+  const times = Math.floor(used / allowed)
+  if (!(times > on.told)) return ''
+  writeFileSync(usageOf(thread, name), JSON.stringify({ ...on, told: times }))
+  return locked(file, () => {
+    const text = readFileSync(file, 'utf8')
+    const french = /[éèêàçù]|\b(le|la|les|une|des|avec|dans)\b/i.test(charters(text).at(-1)?.split('### Members')[0] ?? '')
+    const warning = overspent(french, name, french ? 'ta tâche' : 'your task', used, allowed)
+    appendFileSync(file, `\n## [${entries(text).length + 1}] INFO — orchestrator → ${name} — ${stamp()}\n\n${warning}\n`)
+    return `\n\n${warning}`
+  })
 }
 
 const BANTER_WAKES = 3
@@ -236,12 +265,12 @@ async function wait({ thread, after = 0, timeout_seconds = WAIT_MAX_S, as }) {
       const text = readFileSync(file, 'utf8')
       const fresh = text.split(/^(?=## \[\d+\] )/m).slice(1).filter(part => Number(HEADER.exec(part)?.[1]) > since)
       const others = fresh.filter(part => HEADER.exec(part)[3].split(' → ')[0] !== me)
-      if (others.some(part => !team || concerns(part, me))) return fresh.join('')
+      if (others.some(part => !team || concerns(part, me))) return `${fresh.join('')}${overspend(thread, name)}`
       if (others.some(gossip)) {
         heard.set(`${thread}:${name}`, (heard.get(`${thread}:${name}`) ?? 0) + 1)
         return `${fresh.join('')}\n(chatter: answer in one line if your character would, then forum_wait again)`
       }
-      if (Date.now() >= end) return `nothing for you after [${since}] within ${seconds}s (thread has ${entries(text).length}). Call forum_wait again, or give up as your protocol says.`
+      if (Date.now() >= end) return `nothing for you after [${since}] within ${seconds}s (thread has ${entries(text).length}). Call forum_wait again, or give up as your protocol says.${overspend(thread, name)}`
     }
   } finally {
     if (team) unmark(thread, name, 'waiting')
@@ -520,6 +549,8 @@ function team({ title, goal, done_when, members, thread, from_thread, single_pro
   }
   const order = queues(roster.map(r => ({ agent: r.slice(0, r.indexOf('=')), name: r.slice(r.indexOf('=') + 1) })))
     .map(q => `\none at a time: ${q.agent} answers ${q.limit} request(s) at once. Of ${q.names.join(', ')}, launch only ${q.limit} now (whoever produces what the others need first); forum_supervise will tell you when to launch the next.`)
+  const opened = thread || /opened thread (\S+)/.exec(result)[1]
+  for (const r of roster) { const name = r.slice(r.indexOf('=') + 1); startUsage(opened, name, rows.find(row => row.startsWith(`- **${name}** (`))?.match(/ — reasoning: (\w+)/)?.[1]) }
   return `${result}\nteam: ${squad}\nnames: ${roster.join(', ')}\ntickets (put each member's own in its task prompt): ${board.join(', ')}${lively ? `\npersonalities: ${JSON.stringify(characters)}` : ''}${order.join('')}`
 }
 
@@ -602,7 +633,7 @@ const TOOLS = {
   forum_open: ['Open a new thread to ask other agents a question or to think a problem through.',
     schema({ title: str('short title'), message: str('short and plain, max 600 characters'), type: kind, to: str('addressee agent, optional') }, ['title', 'message']), open],
   forum_post: ['Append an entry to an existing thread.',
-    schema({ thread: str('thread id'), type: kind, message: str('a few short sentences, max 600 characters'), to: str('addressee: required to wake a sleeping teammate'), done: { type: 'boolean', description: 'true on your final report: you will not act again' }, lesson: str('orchestrator only, when closing: one thing to do or avoid next time, given to the next teams of the project'), as: str('in a team, required: your member name, or "orchestrator" if you lead it') }, ['thread', 'type', 'message']), post],
+    schema({ thread: str('thread id'), type: kind, message: str('a few short sentences, max 600 characters'), to: str('addressee: required to wake a sleeping teammate'), done: { type: 'boolean', description: 'true on your final report: you will not act again' }, lesson: str('orchestrator only, when closing: one thing to do or avoid next time, given to the next teams of the project'), as: str('in a team, required: your member name, or "orchestrator" if you lead it') }, ['thread', 'type', 'message']), args => `${post(args)}${overspend(args.thread, args.as)}`],
 }
 
 // Hive mode has its own tools; the team tools are for the other forum mode.

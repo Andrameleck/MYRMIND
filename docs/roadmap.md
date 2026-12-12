@@ -10,7 +10,7 @@ These are proposals, not available settings or commitments. Current behaviour is
 | Per-worker forum identities for API agents | Give API workers the same identity separation as external clients | Depends on per-worker MCP routing; a shared orchestrator process currently weakens role enforcement |
 | Restrict Team `decision` to its orchestrator | Align server permission with the intended hierarchy | More arbitration may increase latency and calls; do not infer a quality improvement |
 | Detect or prevent writes outside task ownership | Reduce interference in a shared working tree | Assignment overlap checks do not police writes; separate worktrees add merge costs and cannot isolate every external effect |
-| Hard resource limits covering all worker paths | Make a declared allowance enforceable | Delayed usage events and interruption can leave partial work; Hive's current budget notification is not a cap |
+| Hard resource limits covering all worker paths | Make a declared allowance enforceable | Delayed usage events and interruption can leave partial work; Hive's warning to an overspending agent is not a cap |
 | Evidence labels and provenance for shared claims | Distinguish hypotheses, observations and verified results | Hive already records discovery/deadend/verified traces; a general claim-level provenance system does not exist |
 | Allocation informed by measured outcomes | Compare profile-based choices with observed success and cost | Requires mission data and enough comparable tasks; small samples can reward noise |
 | Explicit model-family metadata | Separate model diversity from provider diversity | Family names are an imperfect proxy for independent errors; cataloguing alone does not demonstrate benefit |

@@ -7,6 +7,7 @@
 //   - every answer of a hive tool carries what changed around the caller's own task;
 //   - a task closes only when another agent than its author has checked it, with evidence.
 // The same story is written, readable, in the forum thread of the hive.
+import { allowance, overspent, spent } from './usage.mjs'
 import { EMOJI, TRAITS, answering, temperament, toneOf, voice } from './traits.mjs'
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -36,10 +37,6 @@ const path_ = f => oneLine(f).replace(/\\/g, '/').replace(/^\.\//, '').replace(/
 const covers = (a, b) => a === b || b.startsWith(`${a}/`) || a.startsWith(`${b}/`)
 const overlap = (x, y) => x.some(a => y.some(b => covers(a, b)))
 
-// What one agent may consume before it is told to slow down (a usual task takes 400 to 600 thousand tokens).
-const AGENT_BUDGET = Number(process.env.HIVE_AGENT_BUDGET) || 700000
-// A smaller budget set by the orchestrator would interrupt the human for ordinary work.
-const MIN_BUDGET = Number(process.env.HIVE_MIN_BUDGET) || 500000
 // How hard a task is, and which tier of model it goes to (1 light, 2 medium, 3 expert), best first: the next one
 // only counts when the human has no model of the first. With a single model, it does everything.
 const LEVELS = { simple: 1, medium: 2, hard: 3, expert: 4 }
@@ -159,6 +156,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
     try { statSync(file) } catch { throw new Error(`no hive "${id}"`) }
     return locked(file, () => {
       const hive = JSON.parse(readFileSync(file, 'utf8'))
+      hive.id = id
       evolve(hive)
       const result = change(hive)
       writeFileSync(file, JSON.stringify(hive, null, 1))
@@ -222,6 +220,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
 
   // The traces around the caller's work that it has not seen yet.
   function sense(hive, who) {
+    const warning = overspend(hive, who)
     const me = hive.agents[who]
     const mine = hive.tasks.filter(t => (t.owner === who && t.status === 'claimed') || t.checker === who)
     const around = mine.flatMap(t => [...t.files, ...t.after.flatMap(a => taskOf(hive, a).files)])
@@ -232,10 +231,10 @@ export function hiveTools({ dir, agent, locked, roles }) {
     me.seen = hive.last
     const waiting = pending(hive, who)
     const asked = waiting.length ? `\n\nWAITING FOR YOUR ANSWER:\n${waiting.map(talk).join('\n')}\n${answerHow}${answering(spoken(waiting[0]).at(-1).tone)}` : ''
-    if (!fresh.length) return asked
+    if (!fresh.length) return `${warning}${asked}`
     const weight = t => (t.type === 'decision' || forMe(t) ? 100 : t.type === 'objection' ? 50 : t.type === 'edit' ? 0 : 10) + t.strength
     const shown = fresh.sort((a, b) => weight(b) - weight(a) || b.n - a.n).slice(0, DIGEST)
-    return `${asked}\n\nAROUND YOU (new):\n${shown.map(t => `#${t.n} ${t.type}${t.strength > 1 ? ` x${t.strength}` : ''} · ${t.by}${t.tone ? ` (${t.tone})` : ''}${t.task ? ` · ${t.task}` : ''}: ${t.text}${t.evidence ? ` [${t.evidence}]` : ''}`).join('\n')}${fresh.length > shown.length ? `\n(${fresh.length - shown.length} weaker traces left out)` : ''}`
+    return `${warning}${asked}\n\nAROUND YOU (new):\n${shown.map(t => `#${t.n} ${t.type}${t.strength > 1 ? ` x${t.strength}` : ''} · ${t.by}${t.tone ? ` (${t.tone})` : ''}${t.task ? ` · ${t.task}` : ''}: ${t.text}${t.evidence ? ` [${t.evidence}]` : ''}`).join('\n')}${fresh.length > shown.length ? `\n(${fresh.length - shown.length} weaker traces left out)` : ''}`
   }
 
   const brief = (id, hive, t) => {
@@ -250,7 +249,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
       t.failures.length && `Rejected before:\n${t.failures.map(f => `- ${f}`).join('\n')}`].filter(Boolean).join('\n')
   }
 
-  function create({ title, goal, done_when, tasks, agent_budget }) {
+  function create({ title, goal, done_when, tasks }) {
     if (agent !== 'orchestrator') throw new Error('reserved to the orchestrator')
     if (!Array.isArray(tasks) || !tasks.length || tasks.length > 20) throw new Error('"tasks": 1 to 20 tasks')
     const list = tasks.map(t => ({
@@ -280,7 +279,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
       try { writeFileSync(threadOf(id), `# ${name}\n`, { flag: 'wx' }); break } catch (e) { if (e.code !== 'EEXIST') throw e }
     }
     mkdirSync(home(id), { recursive: true })
-    const hive = { budget: Number(agent_budget) > 0 ? Math.max(Number(agent_budget), MIN_BUDGET) : undefined, title: name, goal: need(goal, 'goal'), done: need(done_when, 'done_when'), created: Date.now(), last: 0, tasks: list, traces: [], agents: {}, files: snapshot(list) }
+    const hive = { events: process.env.HARNESS_EVENTS, title: name, goal: need(goal, 'goal'), done: need(done_when, 'done_when'), created: Date.now(), last: 0, tasks: list, traces: [], agents: {}, files: snapshot(list) }
     writeFileSync(stateOf(id), JSON.stringify(hive, null, 1))
     writeBoard(id, hive)
     say(id, 'info', 'orchestrator', `### Team: Hive\n\n### Goal\n${hive.goal}\n\n### Done when\n${hive.done}\n\n### Tasks\n${list.map(t => `- ${t.id}: ${t.title}${t.after.length ? ` (after ${t.after.join(', ')})` : ''}`).join('\n')}`)
@@ -289,61 +288,27 @@ export function hiveTools({ dir, agent, locked, roles }) {
     return `opened thread ${id} (${threadOf(id)})\nteam: Hive\nSpec and tickets: ${home(id)}\n${list.length} tasks, ${ready} ready now. Launch agents, each with this prompt and no added rule (never forbid commands: some agents need them even to read a file): "You are <name> (<agent id>), an agent of hive ${id}. Call hive_next(hive="${id}", as="<name>", model="<agent id>") and do what it answers, again and again, until it answers HIVE DONE." Then call hive_watch.${known ? `\n\nLessons from earlier work:\n${known}` : ''}`
   }
 
-  // Tokens used by each agent, from the events the extension collects (running totals, one per process).
-  function spent() {
-    const runs = new Map()
-    try {
-      for (const line of readFileSync(process.env.HARNESS_EVENTS, 'utf8').split('\n')) {
-        if (!line.includes('"usage"')) continue
-        let e
-        try { e = JSON.parse(line) } catch { continue }
-        if (e.event === 'usage' && e.instance) runs.set(e.key, e)
+  // An agent that consumes much for its task is told, and the work goes on: nobody is asked or stopped. Counted from
+  // the moment it takes the task (or its check); told again each time another allowance is used.
+  function overspend(hive, who) {
+    const me = hive.agents[who]
+    const held = hive.tasks.find(t => (t.owner === who && t.status === 'claimed') || (t.checker === who && t.status === 'review'))
+    const used = spent(hive.events).get(who) ?? 0
+    let warning = ''
+    // The task counted so far is settled first, so that a delivery still reports what it cost.
+    const on = me.on, t = on && hive.tasks.find(x => x.id === on.task)
+    if (t) {
+      const allowed = allowance(t.level), times = Math.floor((used - on.from) / allowed)
+      if (times > on.told) {
+        on.told = times
+        const text = overspent(french(hive), who, t.id, used - on.from, allowed)
+        say(hive.id, 'info', 'orchestrator', text, who)
+        warning = `\n\n${text}`
       }
-    } catch {}
-    const total = new Map()
-    for (const e of runs.values()) total.set(e.instance, (total.get(e.instance) ?? 0) + (e.in || 0) + (e.out || 0))
-    return total
-  }
-
-  // An agent over its budget does not stop: the extension asks the human whether to go on (a file each way, no
-  // tokens spent). "continue" gives one more budget; "stop" tells the agents to wrap up.
-  function budget(id, hive) {
-    const step = hive.budget ?? AGENT_BUDGET
-    const state = join(dir, '.state'), question = join(state, `${id}.budget.json`), reply = join(state, `${id}.budget.answer`)
-    const k = n => `${Math.round(n / 1000)} k`
-    const used = [...spent()].filter(([name]) => hive.agents[name] && !hive.agents[name].ended)
-    let answer
-    try { answer = readFileSync(reply, 'utf8').trim() } catch {}
-    if (answer) {
-      rmSync(reply, { force: true })
-      rmSync(question, { force: true })
-      hive.asking = false
-      if (answer === 'continue') hive.limit = Math.max(hive.limit ?? step, ...used.map(u => u[1])) + step
-      else hive.wrap = true
     }
-    const limit = hive.limit ?? step
-    const over = used.filter(u => u[1] >= limit)
-    if (hive.wrap) {
-      for (const [name, n] of over) {
-        const a = hive.agents[name]
-        if (a.warned) continue
-        a.warned = true
-        const text = french(hive)
-          ? `⚠️ ${name}, tu en es à ${k(n)} tokens et l'humain demande de conclure. Va au plus court : lis seulement le nécessaire, messages brefs, livre, et dis ce qui n'a pas été fait.`
-          : `⚠️ ${name}, you are at ${k(n)} tokens and the human asks to wrap up. Take the shortest way: read only what you need, short messages, deliver, and say what was left out.`
-        trace(hive, { type: 'budget', by: 'orchestrator', to: name, text })
-        say(id, 'decision', 'orchestrator', text, name)
-      }
-      return
-    }
-    if (!over.length || hive.asking) return
-    hive.asking = true
-    const who = over.map(([name, n]) => `${name} (${k(n)})`).join(', ')
-    mkdirSync(state, { recursive: true })
-    writeFileSync(question, JSON.stringify({ title: hive.title, who, limit: k(limit), more: k(step), french: french(hive) }))
-    say(id, 'info', 'orchestrator', french(hive)
-      ? `⏸️ Budget de ${k(limit)} tokens dépassé : ${who}. Je te demande si on continue ; le travail se poursuit en attendant.`
-      : `⏸️ Budget of ${k(limit)} tokens passed: ${who}. I am asking you whether to go on; the work continues meanwhile.`)
+    const key = held && `${held.id} ${held.status}`
+    if (held && me.on?.key !== key) me.on = { key, task: held.id, from: used, told: 0 }
+    return warning
   }
 
   // Shown in the extension while an agent sleeps: the same marker as a team member's.
@@ -618,7 +583,6 @@ export function hiveTools({ dir, agent, locked, roles }) {
           hive.heard = words.length
           return `COMMENT from the human:\n${fresh}\nAnswer in one or two lines. If it changes the work, tell the agents with hive_decide (they do not see it otherwise). Then call hive_watch.`
         }
-        budget(id, hive)
         // A discussion that used all its messages, or went quiet without agreement: the orchestrator decides.
         for (const d of talks(hive)) if (spoken(d).length !== d.count) Object.assign(d, { count: spoken(d).length, moved: Date.now() })
         const dispute = talks(hive).find(d => !d.told && (spoken(d).length >= MAX_TALK || Date.now() - d.moved > GRACE_MS * 2))
@@ -707,7 +671,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
 
   return {
     hive_create: ['Orchestrator: create a hive: a graph of tasks that agents claim by themselves. Call BEFORE launching them.',
-      schema({ title: str('short title'), goal: str('self-contained goal'), done_when: str('checkable completion criterion'), agent_budget: { type: 'integer', description: 'only if the human gave a number: tokens one agent may use before the human is asked (default 700000)' },
+      schema({ title: str('short title'), goal: str('self-contained goal'), done_when: str('checkable completion criterion'),
         tasks: list(schema({ id: str('short id, e.g. parser'), title: str('what to deliver'), level: { type: 'string', enum: Object.keys(LEVELS), description: 'how hard: simple (light models), medium or hard (medium models), expert (very hard only: expert models)' }, kind: { type: 'string', enum: roles.map(r => r.id) }, files: list(str('path'), 'files or folders it writes, relative to the project'), after: list(str('task id'), 'tasks that must be checked first'), criteria: list(str('checkable'), 'acceptance criteria') }, ['id', 'title']), '1 to 20 tasks') },
       ['title', 'goal', 'done_when', 'tasks']), create],
     hive_next: ['Agent: get your next task, or a delivery of another agent to check. Waits (free) until one is ready.',

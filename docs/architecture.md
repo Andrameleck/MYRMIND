@@ -46,7 +46,7 @@ guarantees it. Mode-specific rules are in [modes.md](modes.md); this table lists
 | Token budget stated, stop when the criterion is met, result checked before reporting | prompt | policy files |
 | Framing questions before a substantial unclear task (at most 5, numbered, with a recommended answer) | prompt | `lib/config.js:197-206`; policy files |
 | Reasoning level of an agent matches the difficulty of its task | prompt (the orchestrator picks the tool variant) | `lib/config.js:195` |
-| A token budget per mission | idea ([roadmap.md](roadmap.md)); Hive only notifies per agent ([modes.md#tokens-and-permissions-in-hive](modes.md#tokens-and-permissions-in-hive)) | |
+| A token budget per mission | idea ([roadmap.md](roadmap.md)); Team and Hive only warn an agent that spends much on its task ([modes.md#tokens-and-permissions-in-hive](modes.md#tokens-and-permissions-in-hive)) | |
 
 The editable policy applies to Team mode only. Solo, Delegation and Hive use fixed files (`dsh/agent.md`,
 `dsh/subagents.md`, `dsh/hive.md`). The orchestrator reads `AGENTS.md` and `AGENTS.local.md` of the project but not its

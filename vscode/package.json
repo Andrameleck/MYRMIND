@@ -4,7 +4,7 @@
   "description": "MYRMIND — experimental framework to compare organisations of AI agents: Solo, Delegation, Team and Hive",
   "icon": "media/logo.png",
   "categories": ["AI", "Other"],
-  "version": "0.3.28",
+  "version": "0.3.29",
   "publisher": "Andrameleck",
   "preview": true,
   "license": "AGPL-3.0-only",

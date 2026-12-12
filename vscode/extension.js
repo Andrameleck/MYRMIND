@@ -323,7 +323,7 @@ function activate(context) {
       if (session?.busy) return
       const config = lib('config.js').load()
       const efforts = lib('efforts.js')
-      config.orchestrator = { agent: m.agent, effort: efforts.fit(m.effort, efforts.read()[m.agent]), mode: ['agent', 'subagents', 'squad'].includes(m.mode) ? m.mode : 'hive' }
+      config.orchestrator = { ...config.orchestrator, agent: m.agent, effort: efforts.fit(m.effort, efforts.read()[m.agent]), mode: ['agent', 'subagents', 'squad'].includes(m.mode) ? m.mode : 'hive' }
       lib('config.js').save(config)
       push()
     },
@@ -335,6 +335,12 @@ function activate(context) {
       if (!await ensureRuntimes(load().providers)) return post({ type: 'restore', text: m.text })
       if (permissionsOf(load()) !== 'full' && !await allowFolders(m.text)) { post({ type: 'restore', text: m.text }); return vscode.window.showInformationMessage('MYRMIND: message not sent (folder not allowed).') }
       getSession().send(m.text, [...new Set([...once, ...always()].map(real).filter(Boolean))])
+    },
+    ephemeral: m => {
+      const config = lib('config.js').load()
+      config.orchestrator = { ...config.orchestrator, ephemeral: Boolean(m.on) }
+      lib('config.js').save(config)
+      push()
     },
     style: m => {
       const config = lib('config.js').load()

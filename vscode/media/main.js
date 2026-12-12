@@ -138,6 +138,7 @@ $('mode').onchange = choose
 for (const [id, type] of [['stop', 'stop'], ['reset', 'reset'], ['refresh', 'quotas'], ['install', 'install'], ['addSkill', 'addSkill']]) {
   $(id).onclick = () => vscode.postMessage({ type })
 }
+$('ephemeral').onchange = () => vscode.postMessage({ type: 'ephemeral', on: $('ephemeral').checked })
 $('style').onchange = () => vscode.postMessage({ type: 'style', style: $('style').value })
 $('addProvider').onclick = () => { draft.providers.push({ id: '', type: '' }); renderSettings() }
 $('save').onclick = () => vscode.postMessage({ type: 'save', config: draft })
@@ -949,11 +950,15 @@ window.addEventListener('message', ({ data }) => {
   if (data.policy && changed('policy', data.policy)) setPolicy(data.policy)
   // Rebuild the form only when the saved file changes, not on every refresh.
   // Ticking a model does not rebuild it: edits not saved yet stay in the form.
+  if (data.config) $('ephemeral').checked = data.config.orchestrator?.ephemeral === true
   if (data.config) $('style').value = data.config.style ?? 'normal'
   const { agents, models, style, ...rest } = data.config ?? {} // agents: derived from the models; style: saved at once
   if (data.config && changed('config', [rest, models.map(({ worker, ...m }) => m), data.savedKeys])) {
     draft = JSON.parse(JSON.stringify(data.config))
     renderSettings()
-  } else if (data.config && draft) draft.style = data.config.style // not undone by a later “Save”
+  } else if (data.config && draft) {
+    draft.style = data.config.style // not undone by a later “Save”
+    draft.orchestrator = data.config.orchestrator
+  }
 })
 vscode.postMessage({ type: 'ready' })

@@ -77,6 +77,9 @@
   <div id="usageLog"></div>
 </div></section>
 <section id="settings"><div class="scroll">
+  <h3>Hive agents</h3>
+  <label><input type="checkbox" id="ephemeral"> One agent per task</label>
+  <p class="dim">Each agent does one task, or checks the deliveries waiting, then stops; the orchestrator opens new ones, also when an agent asks for help. Less waiting and shorter contexts, but each new agent has a starting cost. Applies to the next hive.</p>
   <h3>Team style</h3>
   <select id="style">
     <option value="normal">Normal</option>

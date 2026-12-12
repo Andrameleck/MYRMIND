@@ -53,6 +53,11 @@ const targetOf = t => {
   return there.size ? wanted.find(n => there.has(n)) ?? wanted[0] : wanted[0]
 }
 const NAMES = ['', 'a light model', 'a medium model', 'an expert model']
+// Option of the settings: an agent does one task or one check, then ends. It asks the orchestrator for more hands.
+const ephemeral = () => {
+  if (process.env.HIVE_EPHEMERAL) return true
+  try { return JSON.parse(readFileSync(new URL('../config/providers.json', import.meta.url), 'utf8')).orchestrator?.ephemeral === true } catch { return false }
+}
 const MAX_AGENTS = Number(process.env.HIVE_MAX_AGENTS) || 6
 const HELP_MS = (Number(process.env.HIVE_HELP_S) || 120) * 1000 // how long the pieces are kept for a newcomer
 
@@ -201,12 +206,27 @@ export function hiveTools({ dir, agent, locked, roles }) {
   // is left to a newcomer for a while.
   const around = (hive, name) => { const a = hive.agents[name]; return a && !a.ended && Date.now() - a.last < LEASE_MS }
   const mayTake = (hive, who, t) => (!t.reserved || t.reserved === who || !around(hive, t.reserved)) && !(t.askedBy === who && Date.now() - t.askedAt < HELP_MS)
+  // A short-lived agent that has its task only takes it back, or a fix of it; one that checked takes nothing more.
+  const allowed = (hive, who, t) => {
+    const me = hive.agents[who]
+    if (!hive.ephemeral) return true
+    if (me.built) return t.status === 'open' && (t.id === me.built || (t.fixes === me.built && t.reserved === who))
+    return !me.checked || t.status === 'review' // a checker takes every waiting delivery before it ends
+  }
+  // True once nothing can come back to it.
+  const spentAgent = (hive, who) => {
+    const me = hive.agents[who]
+    if (!hive.ephemeral) return false
+    if (me.checked && !me.built) return !hive.tasks.some(t => t.status === 'review' && !t.checker && canCheck(hive, who, t))
+    return Boolean(me.built) && ['done', 'dropped'].includes(taskOf(hive, me.built).status) && !hive.tasks.some(t => t.fixes === me.built && t.reserved === who && !['done', 'dropped'].includes(t.status))
+  }
+  const free = (hive, name) => around(hive, name) && !hive.agents[name].built && !hive.agents[name].checked && name !== 'lead'
   const claimable = (hive, who) => [
     // Checking first: it unblocks the others.
     ...hive.tasks.filter(t => t.status === 'review' && canCheck(hive, who, t) && !t.checker && (!t.wanted || t.wanted === who || !around(hive, t.wanted) || Date.now() - t.doneAt > HELP_MS) && !openObjections(hive, t.id).length),
     // The tasks of its tier, the hardest first.
     ...hive.tasks.filter(t => t.status === 'open' && depsDone(hive, t) && !busy(hive, t) && mayTake(hive, who, t) && (t.reserved === who || fits(hive, who, t))).sort((a, b) => levelOf(b) - levelOf(a)),
-  ]
+  ].filter(t => allowed(hive, who, t))
 
   const spoken = d => [{ by: d.by, text: d.text, tone: d.tone }, ...(d.replies ?? [])]
   const parties = d => [...new Set([d.by, ...[].concat(d.to ?? []), ...(d.replies ?? []).map(r => r.by)])]
@@ -242,7 +262,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
     return [`TASK ${t.id}: ${t.title}`, role && `Role: ${role.name}: delivers ${role.delivers}. It does not ${role.never}.`,
       `Goal of the hive: ${hive.goal}`, t.files.length ? `Files: ${t.files.join(', ')}` : 'Files: none declared',
       t.criteria.length && `Criteria:\n${t.criteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}`,
-      ...t.after.map(a => { const d = taskOf(hive, a); return `Built on ${a} (${d.author ?? '-'}): ${d.summary ?? d.title}` }),
+      ...t.after.map(a => { const d = taskOf(hive, a); return `Built on ${a} (${d.author ?? '-'}): ${d.summary ?? d.title}${d.files.length ? ` — files: ${d.files.join(', ')}` : ''}` }),
       `Your ticket: ${ticketOf(id, hive, t)} (shared spec, with findings and decisions: ${specOf(id)}; read it only if you need it)`,
       lessons() && `Lessons from earlier work:\n${lessons()}`,
       t.askedBy && `${t.askedBy} asked for this piece to finish ${t.parent}: ask them (hive_signal type "ask", to="${t.askedBy}") if anything is unclear.`,
@@ -279,13 +299,14 @@ export function hiveTools({ dir, agent, locked, roles }) {
       try { writeFileSync(threadOf(id), `# ${name}\n`, { flag: 'wx' }); break } catch (e) { if (e.code !== 'EEXIST') throw e }
     }
     mkdirSync(home(id), { recursive: true })
-    const hive = { events: process.env.HARNESS_EVENTS, title: name, goal: need(goal, 'goal'), done: need(done_when, 'done_when'), created: Date.now(), last: 0, tasks: list, traces: [], agents: {}, files: snapshot(list) }
+    const hive = { ephemeral: ephemeral(), events: process.env.HARNESS_EVENTS, title: name, goal: need(goal, 'goal'), done: need(done_when, 'done_when'), created: Date.now(), last: 0, tasks: list, traces: [], agents: {}, files: snapshot(list) }
     writeFileSync(stateOf(id), JSON.stringify(hive, null, 1))
     writeBoard(id, hive)
     say(id, 'info', 'orchestrator', `### Team: Hive\n\n### Goal\n${hive.goal}\n\n### Done when\n${hive.done}\n\n### Tasks\n${list.map(t => `- ${t.id}: ${t.title}${t.after.length ? ` (after ${t.after.join(', ')})` : ''}`).join('\n')}`)
     const ready = list.filter(t => !t.after.length).length
     const known = lessons()
-    return `opened thread ${id} (${threadOf(id)})\nteam: Hive\nSpec and tickets: ${home(id)}\n${list.length} tasks, ${ready} ready now. Launch agents, each with this prompt and no added rule (never forbid commands: some agents need them even to read a file): "You are <name> (<agent id>), an agent of hive ${id}. Call hive_next(hive="${id}", as="<name>", model="<agent id>") and do what it answers, again and again, until it answers HIVE DONE." Then call hive_watch.${known ? `\n\nLessons from earlier work:\n${known}` : ''}`
+    const launch = hive.ephemeral ? `\nAgents are short-lived: launch now one per ready task only (${ready}); hive_watch asks for the others.` : ''
+    return `opened thread ${id} (${threadOf(id)})\nteam: Hive\nSpec and tickets: ${home(id)}\n${list.length} tasks, ${ready} ready now. Launch agents, each with this prompt and no added rule (never forbid commands: some agents need them even to read a file): "You are <name> (<agent id>), an agent of hive ${id}. Call hive_next(hive="${id}", as="<name>", model="<agent id>") and do what it answers, again and again, until it answers HIVE DONE." Then call hive_watch.${launch}${known ? `\n\nLessons from earlier work:\n${known}` : ''}`
   }
 
   // An agent that consumes much for its task is told, and the work goes on: nobody is asked or stopped. Counted from
@@ -343,6 +364,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
         const held = hive.tasks.find(t => (t.owner === who && t.status === 'claimed') || (t.checker === who && t.status === 'review'))
         if (held) return `You already hold this one.\n${brief(id, hive, held)}${held.status === 'review' ? `\nCheck it, then hive_check.\nAuthor says: ${held.summary}` : '\nFinish it, then hive_done.'}${sense(hive, who)}`
         if (over(hive)) { hive.agents[who].ended = true; return 'HIVE DONE: nothing left. End now with a two-line report.' }
+        if (spentAgent(hive, who)) { hive.agents[who].ended = true; return 'HIVE DONE: your part is over. End now with a two-line report.' }
         const t = claimable(hive, who)[0]
         if (!t) return null
         if (t.status === 'review') {
@@ -352,6 +374,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
           return `CHECK, do not rewrite. ${brief(id, hive, t)}\nAuthor ${t.author} says: ${t.summary}\nHow to check: ${t.how}\n${proving} A small fault that breaks a numbered criterion but does not justify a rejection goes in "defects". Anything not asked for (a new feature, a nicer way) goes in "ideas": it will not be built.${voice(hive, who)}${sense(hive, who)}`
         }
         Object.assign(t, { status: 'claimed', owner: who, lease: Date.now() + LEASE_MS })
+        hive.agents[who].built = t.id
         say(id, 'info', who, hello(hive, who, 'take', t))
         // A newcomer to a task also gets what was said about it before.
         hive.agents[who].seen = 0
@@ -420,6 +443,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
           : hive.tasks.filter(x => overlap(x.files, about)).map(x => x.owner ?? x.author)
         aim = [...new Set(around)].filter(n => n && n !== who)
         if (!aim.length) throw new Error('nobody to ask about this: name an agent with "to", or send a "need" to the orchestrator')
+        if (hive.ephemeral && aim.every(n => hive.agents[n]?.ended)) throw new Error(`${aim.join(', ')} left after their task. Read their ticket in ${join(home(id), 'issues')}; if that is not enough, send a "need" to the orchestrator.`)
       }
       const added = trace(hive, { type, tone: toneOf(tone), by: who, to: aim, task: t?.id, files: about.length ? about : t?.files ?? [], text: body, evidence: proof })
       say(id, type === 'objection' ? 'objection' : ['need', 'ask'].includes(type) ? 'question' : 'info', who, `${toned(tone, `${type === 'deadend' ? '⛔ ' : type === 'discovery' ? '🔎 ' : ''}${body}`)}${points?.length ? `\n${bullets(points)}` : ''}${proof ? `\n- _${cut(proof, 120)}_` : ''}`, [].concat(aim ?? []).join(', ') || undefined)
@@ -538,12 +562,13 @@ export function hiveTools({ dir, agent, locked, roles }) {
       if (verdict === 'pass' && !command && !prose(t)) throw new Error('a pass needs "ran": the command you executed to check it. Reading the code is not enough; if you can not run commands, use verdict "cannot_run".')
       if (verdict === 'pass' && openObjections(hive, t.id).length) throw new Error(`${t.id} has an open objection: it must be withdrawn or decided first`)
       t.checker = undefined
+      hive.agents[who].checked = true
       if (verdict === 'pass') {
         Object.assign(t, { status: 'done', proof: command ? `${cut(command, 200)} → ${proof}` : proof })
         trace(hive, { type: 'verified', tone: toneOf(tone), by: who, to: t.author, task: t.id, files: t.files, text: `${t.id} checked: ${proof}` })
         say(id, 'info', who, card(hive, { word, tone, mark: '✅', fallback: [`« ${t.title} » est validé.`, `“${t.title}” passes.`], points, text: proof }), t.author)
       } else {
-        Object.assign(t, { status: 'open', failures: [...t.failures, `${who}: ${proof}`] })
+        Object.assign(t, { status: 'open', failures: [...t.failures, `${who}: ${proof}`], ...(hive.ephemeral ? { reserved: t.author } : {}) })
         trace(hive, { type: 'rejected', tone: toneOf(tone), by: who, to: t.author, task: t.id, files: t.files, text: `${t.id} rejected: ${proof}` })
         say(id, 'objection', who, card(hive, { word, tone, mark: '❌', fallback: [`« ${t.title} » est à revoir.`, `“${t.title}” needs another pass.`], points, text: proof }), t.author)
       }
@@ -624,6 +649,22 @@ export function hiveTools({ dir, agent, locked, roles }) {
         const alive = Object.entries(hive.agents).filter(([, a]) => !a.ended && Date.now() - a.last < LEASE_MS).map(([n]) => n)
         const waiting = hive.tasks.filter(t => t.status === 'review' && !t.checker && !t.toLead && !alive.some(n => canCheck(hive, n, t)))
         const ready = hive.tasks.filter(t => t.status === 'open' && depsDone(hive, t))
+        if (hive.ephemeral) {
+          // One agent per ready task and per delivery to check, asked for together; asked again if none shows up.
+          const asked = hive.wanted ??= {}
+          const idle = Object.keys(hive.agents).filter(n => free(hive, n))
+          // A checker still around takes the next delivery itself.
+          const checkers = Object.keys(hive.agents).filter(n => around(hive, n) && hive.agents[n].checked && !hive.agents[n].built)
+          const open = [...ready.filter(t => !(t.reserved && around(hive, t.reserved))), ...hive.tasks.filter(t => t.status === 'review' && !t.checker && !t.toLead && !checkers.some(n => canCheck(hive, n, t)))]
+          const due = open.slice(idle.length).filter(t => !(Date.now() - (asked[`${t.id} ${t.status} ${t.failures.length}`] ?? 0) < GRACE_MS * 2))
+          // Checkers are not capped: without them the authors would wait for ever.
+          const building = hive.tasks.filter(t => t.status === 'claimed').length
+          let room = MAX_AGENTS - building
+          const wanted = due.filter(t => t.status === 'review' || room-- > 0)
+          if (!wanted.length) return null
+          for (const t of wanted) asked[`${t.id} ${t.status} ${t.failures.length}`] = Date.now()
+          return `LAUNCH ${wanted.length} new agent(s), together, each with the same prompt and a new name:\n${wanted.map(t => `- ${t.status === 'review' ? 'to check' : 'for'} ${t.id}: ${NAMES[targetOf(t)]}`).join('\n')}\nThen call hive_watch.`
+        }
         // Ready, but nobody of its tier at work.
         const beyond = alive.length ? ready.filter(t => !alive.some(n => t.reserved === n || fits(hive, n, t))) : []
         if (beyond.length && Date.now() - (hive.asked ?? 0) > GRACE_MS) {

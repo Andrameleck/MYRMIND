@@ -13,6 +13,8 @@ const ext = path.resolve(process.argv[2])
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'curia-test-'))
 const storage = path.join(work, 'storage')
 const project = path.join(work, 'project')
+// The profiles of dsh link to the engine under test, which is deleted afterwards: never those of the machine.
+process.env.DSH_HOME = path.join(work, 'dsh')
 fs.mkdirSync(project)
 
 const fail = message => { console.error(`FAIL: ${message}`); process.exit(1) }

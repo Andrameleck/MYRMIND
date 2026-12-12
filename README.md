@@ -15,6 +15,16 @@ The name comes from *myrmex* (ant) and *mind*. The visual identity follows the H
 
 <p align="center"><img src="docs/agent.svg" width="48" alt="agent at work"></p>
 
+## Motivation
+
+Increasing the number of AI agents does not necessarily improve the quality of their work. Collaboration introduces communication overhead, coordination failures and additional computational costs.
+
+Recent research suggests that the effectiveness of multi-agent systems depends on task structure, model capabilities, communication mechanisms and organisational design.
+
+MYRMIND provides a common environment for exploring these factors through different agent organisations, from individual problem-solving to hierarchical collaboration and stigmergy-inspired coordination.
+
+The objective is to investigate which organisational structures provide the best trade-off between solution quality, reliability and computational resources for a given task.
+
 ## The four modes
 
 You choose the mode under the message box. **Hive is the default setting**, which says nothing about its performance.

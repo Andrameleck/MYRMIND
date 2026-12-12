@@ -113,7 +113,7 @@ class Session {
   }
 
   // What the message just handled consumed, one line per agent, kept in the project: the counters are lost otherwise.
-  // "in" leaves out cache reads, given in "cached" (not separated for the orchestrator).
+  // "in" leaves out cache reads, given in "cached".
   journal(request, config) {
     const mode = config.orchestrator?.mode ?? 'hive'
     const model = id => config.models?.find(m => m.id === id)?.model
@@ -123,7 +123,7 @@ class Session {
       try { return JSON.parse(fs.readFileSync(path.join(this.cwd, '.scratch', id, 'hive.json'), 'utf8')).tasks } catch { return [] }
     })
     const lines = []
-    if (request.tokens) lines.push({ at, mode, agent: 'orchestrator', model: model(config.orchestrator?.agent), task: request.title, calls: request.tokens.calls, in: request.tokens.in, cached: null, out: request.tokens.out, seconds: seconds(request.at, Date.now()) })
+    if (request.tokens) lines.push({ at, mode, agent: 'orchestrator', model: model(config.orchestrator?.agent), task: request.title, calls: request.tokens.calls, in: request.tokens.in - (request.tokens.cached ?? 0), cached: request.tokens.cached ?? 0, out: request.tokens.out, seconds: seconds(request.at, Date.now()) })
     for (const a of request.agents) {
       const used = Object.values(a.usage ?? {})
       if (!used.length) continue
@@ -193,8 +193,9 @@ class Session {
       request.tokens ??= { in: 0, out: 0 }
       request.tokens.in += e.usage.inputTokens || 0
       request.tokens.out += e.usage.outputTokens || 0
+      request.tokens.cached = (request.tokens.cached ?? 0) + (e.usage.cacheReadTokens || 0)
       request.tokens.calls = (request.tokens.calls ?? 0) + 1
-      this.logAction(request, 'orchestrator', null, { at: Date.now(), in: e.usage.inputTokens || 0, cached: null, out: e.usage.outputTokens || 0, tools: this.pending ?? [] })
+      this.logAction(request, 'orchestrator', null, { at: Date.now(), in: e.usage.inputTokens || 0, cached: e.usage.cacheReadTokens || 0, out: e.usage.outputTokens || 0, tools: this.pending ?? [] })
       this.pending = []
     }
     if (e.type === 'tool_call') {

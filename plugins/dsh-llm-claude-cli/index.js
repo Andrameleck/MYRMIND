@@ -111,6 +111,20 @@ function render(options, instructions) {
   return { system: system.filter(Boolean).join('\n\n'), transcript }
 }
 
+// The result of a `claude -p` stream, and the tools the model tried to call by itself. The CLI has
+// none, so such a call fails with "No such tool available" and the model then believes the tool is
+// missing, even when the same answer lists other calls.
+export function readStream(out) {
+  const events = out.split('\n').flatMap(line => { try { return [JSON.parse(line)].flat() } catch { return [] } })
+  const native = events.flatMap(e => e.type === 'assistant' ? e.message?.content ?? [] : [])
+    .filter(block => block.type === 'tool_use' && block.name !== 'StructuredOutput').map(block => block.name)
+  return { result: events.findLast(e => e.type === 'result'), native: [...new Set(native)] }
+}
+
+// Counts both calls when one had to be made again.
+const added = (a = {}, b = {}) => Object.fromEntries(['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens']
+  .map(key => [key, (a[key] ?? 0) + (b[key] ?? 0)]))
+
 class ClaudeCliAdapter extends LlmAdapter {
   constructor(config) {
     super()
@@ -179,7 +193,7 @@ class ClaudeCliAdapter extends LlmAdapter {
     for (const key of Object.keys(env)) if (/^ANTHROPIC_|^CLAUDE_CODE_(OAUTH|USE_)/.test(key)) delete env[key]
     const args = ['-p', '--model', model, '--effort', config.effort, '--tools', '', '--safe-mode', '--strict-mcp-config',
       '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence',
-      '--system-prompt-file', systemFile, '--json-schema', SCHEMA, '--output-format', 'json']
+      '--system-prompt-file', systemFile, '--json-schema', SCHEMA, '--output-format', 'stream-json', '--verbose']
     return new Promise((resolve, reject) => {
       const child = spawn(config.command || defaultCommand(), args, { cwd: work, env, signal, timeout: config.timeoutMs })
       let out = ''
@@ -189,12 +203,9 @@ class ClaudeCliAdapter extends LlmAdapter {
       child.stdin.on('error', () => {})
       child.on('error', reject)
       child.on('close', code => {
-        try {
-          const parsed = JSON.parse(out)
-          resolve(Array.isArray(parsed) ? parsed.findLast(e => e.type === 'result') : parsed)
-        } catch {
-          reject(new Error(`claude exited with ${code}: ${(err || out).slice(-500)}`))
-        }
+        const { result, native } = readStream(out)
+        if (result) resolve({ ...result, native })
+        else reject(new Error(`claude exited with ${code}: ${(err || out).slice(-500)}`))
       })
       child.stdin.end(`${transcript}\n${REMINDER}`)
     }).finally(() => rmSync(work, { recursive: true, force: true }))
@@ -209,6 +220,13 @@ class ClaudeCliAdapter extends LlmAdapter {
     try {
       const run = this.config.runtime === 'codex' ? this.runCodex : this.run
       result = await run.call(this, options.model, system, transcript, options.signal)
+      // A native tool call ran nothing: ask once more for the same calls through tool_calls.
+      if (result?.native?.length) {
+        const spent = result.usage
+        const retry = `${transcript}\n<user>\nYour last answer was discarded: you emitted native tool_use blocks (${result.native.join(', ')}), which run nothing and fail with "No such tool available". Those tools exist: answer again, listing every call in tool_calls.\n</user>`
+        result = await run.call(this, options.model, system, retry, options.signal)
+        result.usage = added(spent, result.usage)
+      }
       // A refusal that no tool result supports: ask once more, pointing at the facts.
       const said = result?.structured_output
       if (options.tools?.length && said && !(said.tool_calls ?? []).length && CLAIMS_BLOCKED.test(said.text ?? '') && !/<tool_result|<tool /.test(transcript.split('<assistant>').at(-1) ?? '')) {

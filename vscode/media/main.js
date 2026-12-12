@@ -392,6 +392,9 @@ function teamSpent(t) {
   return sum(total([...Object.values(t.usage).flat(), total(t.orchestrator)]))
 }
 
+// The first line of a request, without its Markdown marks.
+const heading = text => text.trim().split('\n')[0].replace(/^#+\s*/, '').split(' ## ')[0]
+
 // One card per team: relaunches on the same thread update it.
 function renderTeam() {
   const teams = new Map()
@@ -417,19 +420,16 @@ function renderTeam() {
   }
   $('teams').replaceChildren(...(teams.size ? [...teams.values()].reverse().map(t => {
     const all = teamSpent(t)
-    const lead = total(t.orchestrator)
     return el('article', { className: 'team' },
       el('header', {},
         el('div', { className: 'title' }, el('h3', { textContent: t.name ?? 'Delegation' }),
-          el('div', { className: 'dim mission', textContent: t.missions.length > 1 ? `${t.missions.length} missions · latest: ${t.missions.at(-1)}` : t.missions[0] })),
-        all ? el('div', { className: 'chip', title: spent(total([...Object.values(t.usage).flat(), lead])) }, el('b', { textContent: short(all) }), el('span', { textContent: 'tokens' })) : null),
-      t.unled ? null : el('div', { className: 'dim led', textContent: 'Led by the orchestrator' }),
+          el('div', { className: 'dim mission', textContent: t.missions.length > 1 ? `${t.missions.length} missions · latest: ${heading(t.missions.at(-1))}` : heading(t.missions[0]) })),
+        all && teams.size > 1 ? el('div', { className: 'chip', title: spent(total([...Object.values(t.usage).flat(), lead])) }, el('b', { textContent: short(all) }), el('span', { textContent: 'tokens' })) : null),
       // One row per named agent: copies of a model are separate agents.
       ...[...Map.groupBy(t.members, a => a.name ?? a.id).entries()].map(([name, runs]) => {
         const a = runs.find(c => c.status === 'running') ?? runs.at(-1)
         return memberRow(a, runs.length > 1 && !a.name ? `${name} ×${runs.length}` : name, t.usage[name] ?? [], all)
-      }),
-      lead.in + lead.out ? el('footer', { className: 'dim', textContent: `of which orchestrator: ${short(sum(lead))} tokens` }) : null)
+      }))
   }) : [el('p', { className: 'dim empty', textContent: 'No agent launched yet.' })]))
 }
 
@@ -454,14 +454,12 @@ function renderStats() {
   const lead = total(requests.map(r => r.tokens).filter(Boolean))
   const workers = total(agents.flatMap(a => Object.values(a.usage ?? {})))
   const warned = (state.session?.messages ?? []).filter(m => m.who === 'agent' && /^⚠️ .* tokens (on|sur) /.test(m.text)).length
-  const figure = (value, name, title = '', kind = '') => el('div', { className: `figure ${kind}`, title }, el('b', { textContent: value }), el('span', { textContent: name }))
-  $('summary').replaceChildren(
-    figure(short(sum(lead) + sum(workers)), 'tokens in this conversation', '', 'main'),
-    figure(short(sum(lead)), 'orchestrator', spent(lead)),
-    figure(short(sum(workers)), 'agents', spent(workers)),
-    figure(workers.in ? `${Math.round(100 * workers.cached / workers.in)} %` : '—', 'cached', 'Share of what the agents read that came from the cache'),
-    figure(`${warned}`, 'warnings', 'Agents told they spent much on their task'))
-  $('byModel').replaceChildren(...[table('By model', ['Model', 'Agents', 'Tokens', 'Cached'], [...models].map(([name, m]) => [name, `${m.agents}`, short(sum(total(m.list))), short(total(m.list).cached)]))].filter(Boolean))
+  // One line under the total: everything else is detailed below, once.
+  const parts = [`orchestrator ${short(sum(lead))}`, `agents ${short(sum(workers))}`, workers.in ? `${Math.round(100 * workers.cached / workers.in)} % of agent input cached` : null]
+  $('summary').replaceChildren(el('b', { textContent: short(sum(lead) + sum(workers)) }), el('span', { textContent: 'tokens in this conversation' }),
+    el('div', { className: 'dim', textContent: parts.filter(Boolean).join(' · ') }),
+    ...(warned ? [label(`${warned} over budget`, 'warn')] : []))
+  $('byModel').replaceChildren(...[[...models.values()].some(m => m.agents > 1) && table('By model', ['Model', 'Agents', 'Tokens', 'Cached'], [...models].map(([name, m]) => [name, `${m.agents}`, short(sum(total(m.list))), short(total(m.list).cached)]))].filter(Boolean))
   $('projectStats').replaceChildren(...[table('This project, all conversations', ['Mode', 'Messages', 'Tokens', 'Cached', 'Warnings'],
     (state.projectUsage ?? []).map(m => [MODES[m.mode] ?? m.mode, `${m.messages}`, short(m.tokens), short(m.cached), `${m.warnings}`]))].filter(Boolean))
 }

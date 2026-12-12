@@ -420,14 +420,10 @@ body.vscode-light .mark .inkline { stroke: var(--ink); }
 #messages .msg.orchestrator { padding: 4px 12px; border-radius: 4px 14px 14px 14px; }
 .bubble.lead .author { color: #6ea8fe; }
 
-#summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
-.figure { min-width: 0; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 10px; }
-.figure b { display: block; font: 600 15px var(--mono); color: var(--ink); white-space: nowrap; }
-.figure span { display: block; font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.figure.main { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; border-color: var(--gold); padding: 10px 14px; }
-.figure.main b { font-size: 24px; color: var(--gold); }
-@media (max-width: 380px) { #summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.team > .led { padding: 8px 14px 0; font-size: 12px; }
+#summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 14px; }
+#summary:empty { display: none; }
+#summary b { font: 600 24px var(--mono); color: var(--gold); }
+#summary div { width: 100%; font-size: 12px; }
 .labels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .label { font: 11px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
 .label.warn { border-color: var(--vscode-errorForeground, #f48771); color: var(--vscode-errorForeground, #f48771); }

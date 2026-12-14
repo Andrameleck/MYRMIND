@@ -1,4 +1,4 @@
-// Solo mode with Claude, against a fake CLI: the session is resumed, what another engine said is handed over,
+// Solo mode, against fake CLIs: the session is resumed, what another engine said is handed over,
 // and a lost session starts again. No account and no network.
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -37,7 +37,7 @@ const turn = text => new Promise(end => {
   const request = { title: text, at: Date.now(), mode: 'agent', agents: [], threads: [] }
   session.state.requests.push(request)
   session.state.messages.push({ who: 'user', text })
-  solo.start(session, request, { model: 'm', effort: 'low', configDir: work, permissionMode: 'acceptEdits', writable: [], append: '', text, before, activity: () => 'x', onLimit: m => { limit = m; session.child = null; end() } })
+  solo.start(session, request, { model: 'm', effort: 'low', configDir: work, permission: 'acceptEdits', writable: [], append: '', text, before, activity: () => 'x', onLimit: m => { limit = m; session.child = null; end() } })
 })
 const calls = () => readFileSync(join(work, 'calls'), 'utf8').trim().split('\n').map(JSON.parse)
 const check = (ok, what) => { if (!ok) { console.error('FAIL', what); process.exit(1) } }
@@ -55,4 +55,34 @@ await turn('LOST')
 check(calls().length === 4 && !calls()[3].args.includes('--resume') && calls()[3].text.includes('first'), 'lost session starts again with the history')
 await turn('LIMIT')
 check(/limit/.test(limit), 'quota limit handed back')
+// Codex: its own session, told what Claude answered, then resumed.
+const fakeCodex = join(work, 'codex.js')
+writeFileSync(fakeCodex, `
+const fs = require('fs')
+let input = ''
+process.stdin.on('data', d => { input += d }).on('end', () => {
+  fs.appendFileSync(${JSON.stringify(join(work, 'codex-calls'))}, JSON.stringify({ args: process.argv.slice(2), text: input }) + '\\n')
+  const say = e => process.stdout.write(JSON.stringify(e) + '\\n')
+  say({ type: 'thread.started', thread_id: 'c1' })
+  say({ type: 'item.completed', item: { id: 'i1', type: 'command_execution', command: 'ls', aggregated_output: 'a.txt', exit_code: 0 } })
+  say({ type: 'item.completed', item: { id: 'i2', type: 'agent_message', text: 'codex done' } })
+  say({ type: 'turn.completed', usage: process.argv.includes('resume') ? { input_tokens: 100, cached_input_tokens: 80, output_tokens: 9 } : { input_tokens: 40, cached_input_tokens: 30, output_tokens: 4 } })
+})
+`)
+process.env.MYRMIND_CODEX = fakeCodex
+const ask = text => new Promise(end => {
+  done = end
+  const before = session.state.messages.length
+  const request = { title: text, at: Date.now(), mode: 'agent', agents: [], threads: [] }
+  session.state.requests.push(request)
+  session.state.messages.push({ who: 'user', text })
+  solo.start(session, request, { runtime: 'codex', model: 'm', effort: 'low', configDir: work, permission: 'never', writable: [], append: 'WIKI', text, before, activity: () => 'x', onLimit: () => end() })
+})
+await ask('third')
+await ask('fourth')
+const codex = readFileSync(join(work, 'codex-calls'), 'utf8').trim().split('\n').map(JSON.parse)
+check(!codex[0].args.includes('resume') && codex[0].text.includes('first'), 'codex starts with the history')
+check(codex[0].args.includes('developer_instructions="WIKI"') && codex[0].args.includes('approval_policy="never"'), 'codex instructions and permissions')
+check(codex[1].args.join(' ').includes('resume c1') && codex[1].text === 'fourth', 'codex session resumed')
+check(session.state.messages.some(m => m.text === 'codex done') && session.state.requests.at(-1).tokens.cached === 50 && session.state.requests.at(-1).tokens.in === 60, 'codex answer, and tokens of this message only')
 console.log('PASS solo')

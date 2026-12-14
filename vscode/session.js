@@ -110,12 +110,13 @@ class Session {
     const input = this.resumeNote() + text + attachmentNote(files)
     this.state.resumed = false
     const chosen = loaded.agents?.find(a => a.id === loaded.orchestrator?.agent)
-    if (request.mode !== 'agent' || chosen?.type !== 'claude') return this.runDsh(request, input, before, writable)
-    // Solo with a Claude subscription: Claude Code itself.
+    if (request.mode !== 'agent' || !['claude', 'codex'].includes(chosen?.type)) return this.runDsh(request, input, before, writable)
+    // Solo with a subscription: Claude Code or Codex itself.
     const lean = loaded.orchestrator.lean ? fs.readFileSync(path.join(this.root, 'dsh', 'lean.md'), 'utf8') : ''
     solo.start(this, request, {
-      model: chosen.model, effort: loaded.orchestrator.effort, configDir: chosen.configDir, writable, text: input, before, activity, append: [lean, wiki].filter(Boolean).join('\n\n'),
-      permissionMode: config.PERMISSIONS[config.permissionsOf(loaded)].claude,
+      runtime: chosen.type, model: chosen.model, effort: loaded.orchestrator.effort,
+      images: files.filter(f => /\.(png|jpe?g|gif|webp)$/i.test(f)).map(f => path.join(this.cwd, f)), configDir: chosen.configDir, writable, text: input, before, activity, append: [lean, wiki].filter(Boolean).join('\n\n'),
+      permission: config.PERMISSIONS[config.permissionsOf(loaded)][chosen.type],
       onLimit: message => {
         this.child = null
         this.input = null
@@ -125,7 +126,7 @@ class Session {
     })
   }
 
-  // A turn of the dsh engine: every mode but Solo with Claude.
+  // A turn of the dsh engine: every mode but Solo with a subscription.
   runDsh(request, input, before, writable) {
     const config = require(path.join(this.root, 'lib', 'config.js'))
     const loaded = this.loaded

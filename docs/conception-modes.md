@@ -79,7 +79,8 @@ La réaction s'éteint quand il ne reste aucun besoin et que tout est vérifié.
 ## Avancement
 
 - **Étape 0** : faite.
-- **Étape 1** : faite en 0.3.53 (`vscode/solo.js`). En Solo avec un modèle Claude, le chat est Claude Code lui-même, avec sa session reprise. Codex et les modèles par API passent encore par le moteur de MYRMIND (étape 2).
+- **Étape 1** : faite en 0.3.53 (`vscode/solo.js`). En Solo avec un modèle Claude, le chat est Claude Code lui-même, avec sa session reprise. 
+- **Étape 2** : faite en 0.3.56. Codex est lui-même en Solo, avec sa session reprise. Les modèles par API gardent le moteur de MYRMIND, avec des consignes réduites à celles d'un chat.
 - **Étape 3, avancée en 0.3.54** : un wiki par conversation (`.myrmind/wiki/<conversation>/`, consignes dans `dsh/wiki.md`), la vue **Wiki**, et un journal d'usage propre à la conversation. Restent : le nettoyage périodique, et le suivi de l'auteur et de la confirmation de chaque page.
 
 ## Explorer le wiki dans l'interface

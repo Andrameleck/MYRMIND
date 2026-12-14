@@ -8,7 +8,7 @@
   "publisher": "Andrameleck",
   "preview": true,
   "license": "AGPL-3.0-only",
-  "repository": { "type": "git", "url": "https://github.com/Andrameleck/CUR.IA" },
+  "repository": { "type": "git", "url": "https://github.com/Andrameleck/MYRMIND" },
   "engines": { "vscode": "^1.85.0" },
   "main": "extension.js",
   "activationEvents": ["onStartupFinished"],

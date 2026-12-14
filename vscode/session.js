@@ -98,6 +98,7 @@ class Session {
     fs.mkdirSync(path.join(this.cwd, folderOfWiki), { recursive: true })
     const ignore = path.join(this.cwd, '.myrmind', '.gitignore')
     if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n')
+    fs.writeFileSync(path.join(this.cwd, '.myrmind', 'current'), folderOfWiki)
     let wiki = ''
     try { wiki = fs.readFileSync(path.join(this.root, 'dsh', 'wiki.md'), 'utf8').replaceAll('{dir}', folderOfWiki) } catch {}
     const loaded = config.generate(wiki)

@@ -1,7 +1,7 @@
 // Appends subagent start/end and token usage events to $HARNESS_EVENTS (JSON lines) for the UI.
 import { actions } from './diag.js'
-import { appendFileSync, readFileSync } from 'node:fs'
-import { delimiter } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { identify, meter } from './meter.js'
 import { limitError, replacements } from '../../forum/limits.mjs'
@@ -46,6 +46,23 @@ const standIn = (id, out) => {
     out.add(loaded.agents.find(a => a.id === id)?.provider)
     return replacements(config.workersOf(loaded), id, out, config.tierOf)[0]
   } catch { return undefined }
+}
+
+// What a Claude or Codex agent said last, from a line of its output.
+export function finalText(line) {
+  try {
+    const e = JSON.parse(line)
+    const text = e.type === 'result' ? e.result : e.type === 'item.completed' && e.item?.type === 'agent_message' ? e.item.text : undefined
+    return typeof text === 'string' && text.trim() ? text.trim() : undefined
+  } catch {}
+}
+
+// A team member that ends is noted, so that forum_supervise reports for those that did not (forum/server.mjs).
+export function reportEnd(name, text, cwd = process.cwd()) {
+  const forum = join(cwd, '.forum')
+  if (!name || !existsSync(forum)) return
+  mkdirSync(join(forum, '.state'), { recursive: true })
+  writeFileSync(join(forum, '.state', `ended.${encodeURIComponent(name)}`), text || 'No final answer.')
 }
 
 export function apply(ctx) {
@@ -144,10 +161,13 @@ export function apply(ctx) {
       let instance
       identify(child.stdin, agent, found => { instance ??= found })
       let rest = ''
+      let last = '' // its final words
+      child.on?.('close', () => reportEnd(instance, last))
       child.stdout.on('data', data => {
         const lines = (rest + data).split('\n')
         rest = lines.pop()
         for (const line of lines) {
+          last = finalText(line) ?? last
           const message = limitError(line)
           if (message) exhausted(agent, message, append)
         }

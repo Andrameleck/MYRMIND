@@ -3,7 +3,7 @@
 // files, one file per thread, meant to be read by humans.
 //   FORUM_DIR    thread directory (default: <cwd>/.forum)
 //   FORUM_AGENT  author name written on every entry
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
@@ -349,6 +349,22 @@ function record(thread, type, body, who, done) {
   }
 }
 
+// The wiki of the conversation, named by the extension: the knowledge the team shares and builds.
+function knowledge() {
+  let dir = ''
+  try { dir = readFileSync(resolve('.myrmind', 'current'), 'utf8').trim() } catch {}
+  if (!/^\.myrmind\/wiki\/[a-z0-9-]+$/i.test(dir)) return ''
+  return `### Shared knowledge
+
+The team keeps a wiki in \`${dir}/\` (one Markdown page per subject, \`index.md\` lists them, \`log.md\` dates each addition, links as [title](page.md)).
+- Before your task, read \`index.md\` and the pages that concern it.
+- Before your final report, write what the others would need: decisions, findings, dead ends, how to run or check. Update a page rather than adding a near copy; sign and date each claim.
+- What you learn from a discussion goes there too. Challenge a page you can disprove: say why on the forum, then correct it, keeping the old claim marked superseded.
+- Skills, when they fit: domain-modeling (terms and decisions), research (facts from primary sources), codebase-design, tdd, diagnosing-bugs, code-review.
+
+`
+}
+
 const PROTOCOL = `### Team protocol
 
 The orchestrator leads the team: it gave you the project, settles disagreements, closes the mission and speaks to the human. Sort out ordinary matters between yourselves; call on it only when it is really needed. Your name and agent id are in your task. Members run in parallel and talk HERE, directly. Always pass as="<your name>" to forum_post and forum_wait.
@@ -472,9 +488,10 @@ function team({ title, goal, done_when, members, thread, from_thread, single_pro
   const lessons = recentLessons()
   const held = ROLES.filter(r => duties[r.id])
   const roleNotes = held.length ? `### Roles\n\n${held.map(r => `${roleSheet(r)} Held by: ${duties[r.id].join(', ')}.`).join('\n\n')}\n\n` : ''
-  const charter = `### Team: ${squad}\n\n### Goal\n${goal}\n\n### Done when\n${done_when}\n\n### Members\n${rows.join('\n')}\n\n${roleNotes}${lessons ? `### Lessons from earlier work\n${lessons}\n\n` : ''}${PROTOCOL}`
+  const charter = `### Team: ${squad}\n\n### Goal\n${goal}\n\n### Done when\n${done_when}\n\n### Members\n${rows.join('\n')}\n\n${roleNotes}${lessons ? `### Lessons from earlier work\n${lessons}\n\n` : ''}${knowledge()}${PROTOCOL}`
   // A new mission: nobody is finished yet.
   if (thread) for (const m of roster) unmark(thread, m.slice(m.indexOf('=') + 1), 'done')
+  for (const m of roster) rmSync(endedFile(m.slice(m.indexOf('=') + 1)), { force: true })
   let result, board
   if (thread) {
     const n = write({ thread, type: 'info', message: charter, as: 'orchestrator' }, true)
@@ -497,6 +514,35 @@ const seen = new Map()
 const MAX_WAKES = 6
 const FOLLOW_EVERY = 4
 
+const endedFile = name => join(DIR, '.state', `ended.${encodeURIComponent(name)}`)
+
+// Members may end without reporting, small models above all: their final words become their report, on the
+// thread and in the wiki, so that nothing is lost and nobody waits for them.
+function reportForSilent(thread, text) {
+  for (const { name } of membersOf(charters(text).at(-1))) {
+    if (age(stateFile(thread, name, 'done')) < Infinity || age(endedFile(name)) === Infinity) continue
+    let said
+    try { said = readFileSync(endedFile(name), 'utf8') } catch { continue }
+    rmSync(endedFile(name), { force: true })
+    try { write({ thread, type: 'info', message: `(ended without reporting; its final words) ${cut(oneLine(said), 500)}`, to: 'orchestrator', as: name, done: true }) } catch { mark(thread, name, 'done') }
+    keep(name, said)
+  }
+}
+
+function keep(name, said) {
+  try {
+    const dir = readFileSync(resolve('.myrmind', 'current'), 'utf8').trim()
+    if (!/^\.myrmind\/wiki\/[a-z0-9-]+$/i.test(dir)) return
+    const page = `report-${slugOf(name)}.md`
+    const at = stamp()
+    appendFileSync(resolve(dir, page), `${existsSync(resolve(dir, page)) ? '' : `# Reports of ${name}\n`}\n## ${at}\n\n${cut(said.trim(), 4000)}\n`)
+    const index = resolve(dir, 'index.md')
+    const listed = existsSync(index) ? readFileSync(index, 'utf8') : '# Index\n'
+    if (!listed.includes(`(${page})`)) writeFileSync(index, `${listed.trimEnd()}\n- [Reports of ${name}](${page})\n`)
+    appendFileSync(resolve(dir, 'log.md'), `- ${at} report of ${name} added\n`)
+  } catch {}
+}
+
 // Orchestrator only. One blocking call, so watching a team costs no tokens.
 async function supervise({ thread }) {
   if (AGENT !== 'orchestrator') throw new Error('reserved to the orchestrator')
@@ -505,6 +551,7 @@ async function supervise({ thread }) {
   const end = Date.now() + maxMs
   const mission = Number(HEADER.exec(charters(readFileSync(file, 'utf8')).at(-1) ?? '')?.[1]) || 0
   for (; ; await pause(1000)) {
+    reportForSilent(thread, readFileSync(file, 'utf8'))
     const text = readFileSync(file, 'utf8')
     const current = entries(text).filter(e => e.n > mission)
     if (current.some(e => e.type === 'resolved')) return 'OVER: the mission is closed. Do not post; report to the human.'

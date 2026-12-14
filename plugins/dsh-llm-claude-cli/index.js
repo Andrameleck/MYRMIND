@@ -103,7 +103,9 @@ const blockText = block => {
 const textOf = message => (message.content ?? []).map(blockText).filter(Boolean).join('\n')
 
 function render(options, instructions) {
-  const system = [PROTOCOL, instructions, options.system ?? '',
+  // The CLI runs in an empty temporary folder: without this, the model takes it for the project and sends agents there.
+  const where = `The project folder is ${process.cwd()}. Every file the work is about goes there, and every path you give an agent is under it. The working directory of your own launcher is an empty temporary folder: never mention it.`
+  const system = [PROTOCOL, where, instructions, options.system ?? '',
     ...options.messages.filter(m => m.role === 'system').map(textOf)]
   system.push(`<tools>\n${JSON.stringify(declare(options.tools ?? []))}\n</tools>`)
   const transcript = options.messages

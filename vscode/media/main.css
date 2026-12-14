@@ -505,3 +505,8 @@ nav button.on { color: var(--gold); background: var(--gold-soft); }
 @media (max-width: 420px) { .brand .version { display: none; } #chatTitle { visibility: hidden; } .brand .word { letter-spacing: .16em; } }
 /* A tick box sits before its label, not on a line of its own. */
 input[type="checkbox"] { width: auto; margin: 0 6px 0 0; vertical-align: middle; }
+/* Wiki of the conversation: the pages as small buttons, then the page. */
+#wikiList { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+#wikiList button.file { width: auto; padding: 3px 9px; font-size: 12px; color: var(--vscode-foreground); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#wikiList button.file.on { border-color: var(--gold); color: var(--gold); }
+#wikiText .msg { margin: 0; }

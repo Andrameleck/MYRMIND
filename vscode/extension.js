@@ -180,7 +180,7 @@ function activate(context) {
     let policy = ''
     try { config = lib('config.js').load(); policy = lib('config.js').policy() } catch (error) { fail(error) }
     const s = getSession()
-    post({ type: 'state', clients: lib('clients.js').status(), health: lib('health.js').read(), presets: lib('config.js').PRESETS, history: history().map(({ state, ...meta }) => meta), folder: folder() ?? null, busy: s?.busy ?? false, session: s?.state ?? null, hives: folder() ? require('./session.js').hiveActivity(folder(), [...new Set((s?.state.requests ?? []).flatMap(r => r.opened ?? []))]) : {}, projectUsage: folder() ? require('./session.js').projectUsage(folder()) : undefined, threads: threads(), config, savedKeys: config ? config.providers.map(p => p.apiKeyEnv).filter(n => n && process.env[n]) : [], permissions: config ? lib('config.js').permissionsOf(config) : 'project', efforts: lib('efforts.js').read(), policy, skills: config ? lib('skills.js').list() : [], skillCount: config ? lib('skills.js').count() : null, quotas, loadingQuotas })
+    post({ type: 'state', clients: lib('clients.js').status(), health: lib('health.js').read(), presets: lib('config.js').PRESETS, history: history().map(({ state, ...meta }) => meta), folder: folder() ?? null, busy: s?.busy ?? false, session: s?.state ?? null, wiki: folder() && s ? require('./session.js').wikiPages(folder(), s.state.id) : [], hives: folder() ? require('./session.js').hiveActivity(folder(), [...new Set((s?.state.requests ?? []).flatMap(r => r.opened ?? []))]) : {}, projectUsage: folder() ? require('./session.js').projectUsage(folder()) : undefined, threads: threads(), config, savedKeys: config ? config.providers.map(p => p.apiKeyEnv).filter(n => n && process.env[n]) : [], permissions: config ? lib('config.js').permissionsOf(config) : 'project', efforts: lib('efforts.js').read(), policy, skills: config ? lib('skills.js').list() : [], skillCount: config ? lib('skills.js').count() : null, quotas, loadingQuotas })
   }
 
   // Local agents are offered to the orchestrator only if they answer.
@@ -493,9 +493,35 @@ function activate(context) {
       const line = Math.max(0, (m.line || 1) - 1)
       vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true, selection: new vscode.Range(line, 0, line, 0) })
     },
-    usageLog: () => post({ type: 'usageLog', lines: folder() ? require('./session.js').usageLines(folder(), 300, 'actions.jsonl') : [] }),
+    usageLog: () => {
+      const s = folder() ? getSession() : null
+      post({ type: 'usageLog', lines: s ? require('./session.js').usageLines(folder(), 300, 'actions.jsonl', s.state.id) : [] })
+    },
+    wikiExport: async () => {
+      const s = folder() ? getSession() : null
+      if (!s) return
+      const { wikiPages, wikiPage } = require('./session.js')
+      const pages = wikiPages(folder(), s.state.id).map(p => ({ ...p, text: wikiPage(folder(), s.state.id, p.name) ?? '' }))
+      if (!pages.length) return
+      const exporter = require('./wikiexport.js')
+      const title = (s.state.messages.find(m => m.who === 'user')?.text ?? 'MYRMIND wiki').split('\n')[0].slice(0, 80)
+      const direct = Boolean(exporter.browser())
+      const type = direct ? 'pdf' : 'html'
+      const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(folder(), `wiki-${new Date().toISOString().slice(0, 10)}.${type}`)), filters: { [type.toUpperCase()]: [type] }, saveLabel: 'Export' })
+      if (!target) return
+      if (direct && await exporter.printPdf(target.fsPath, title, pages)) return void vscode.env.openExternal(target)
+      // No browser can print by itself: its print dialog offers “Save as PDF”.
+      const page = target.fsPath.replace(/\.pdf$/i, '') + (direct ? '.html' : '')
+      fs.writeFileSync(page, exporter.html(title, pages, true))
+      await vscode.env.openExternal(vscode.Uri.file(page))
+      vscode.window.showInformationMessage('MYRMIND: in the print window of your browser, choose “Save as PDF”.')
+    },
+    wikiPage: m => {
+      const s = folder() ? getSession() : null
+      if (s) post({ type: 'wikiPage', name: m.name, path: `${require('./session.js').wikiDir(s.state.id)}/${m.name}`, text: require('./session.js').wikiPage(folder(), s.state.id, m.name) })
+    },
     copyUsageLog: async () => {
-      const { count, text } = folder() ? require('./session.js').usageTable(folder()) : { count: 0 }
+      const { count, text } = folder() ? require('./session.js').usageTable(folder(), getSession().state.id) : { count: 0 }
       if (count) await vscode.env.clipboard.writeText(text)
       post({ type: 'copied', count })
     },

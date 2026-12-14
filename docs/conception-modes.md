@@ -11,11 +11,11 @@ Définitions arrêtées le 14 décembre 2026. Elles décrivent la cible, pas le 
 | **Team** | une équipe hiérarchisée de spécialistes | le chef | libres, plafonnés | toute l'équipe |
 | **Hive** | un essaim de castes | les agents eux-mêmes | traces, messages courts | tout l'essaim |
 
-Le wiki et ses skills sont **communs aux quatre modes** : ce qu'un mode apprend, les autres le retrouvent.
+Le wiki et ses skills sont **communs aux quatre modes**. Chaque conversation a le sien : changer de mode dans une conversation garde ce qui a été appris.
 
 ## Solo : le chat classique
 
-Le chat est l'agent. Il se comporte comme le chat de Claude Code ou de Codex : ses propres outils, une session continue, le cache, les permissions choisies. Aucune consigne imposée (ni questions de cadrage, ni chasse aux tokens). Seul ajout : l'accès au wiki du projet, qu'il consulte quand c'est utile et complète quand il apprend quelque chose de durable.
+Le chat est l'agent. Il se comporte comme le chat de Claude Code ou de Codex : ses propres outils, une session continue, le cache, les permissions choisies. Aucune consigne imposée (ni questions de cadrage, ni chasse aux tokens). Seul ajout : l'accès au wiki de la conversation, qu'il consulte quand c'est utile et complète quand il apprend quelque chose de durable.
 
 | Fournisseur | Moteur |
 |---|---|
@@ -70,15 +70,21 @@ La réaction s'éteint quand il ne reste aucun besoin et que tout est vérifié.
 
 ## Base commune aux quatre modes : le wiki
 
-- Un wiki par projet, gardé d'une mission à l'autre, en Markdown : pages liées, `index.md`, journal.
+- Un wiki par conversation, en Markdown : pages liées, `index.md`, journal. Une nouvelle conversation part d'un wiki vide ; une conversation reprise depuis l'historique retrouve le sien.
 - Trois opérations : ajouter ce qu'on apprend, consulter avant d'agir, nettoyer (contradictions, pages isolées, informations périmées).
 - Chaque affirmation est datée, et liée à un commit quand elle concerne le code.
 - Sources : [LLM Wiki de Karpathy](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) et le skill `chief-of-staff` de Matt Pocock (en bêta).
 - Skills : `domain-modeling`, `to-spec`, `to-tickets`, `triage`, `research`.
 
+## Avancement
+
+- **Étape 0** : faite.
+- **Étape 1** : faite en 0.3.53 (`vscode/solo.js`). En Solo avec un modèle Claude, le chat est Claude Code lui-même, avec sa session reprise. Codex et les modèles par API passent encore par le moteur de MYRMIND (étape 2).
+- **Étape 3, avancée en 0.3.54** : un wiki par conversation (`.myrmind/wiki/<conversation>/`, consignes dans `dsh/wiki.md`), la vue **Wiki**, et un journal d'usage propre à la conversation. Restent : le nettoyage périodique, et le suivi de l'auteur et de la confirmation de chaque page.
+
 ## Explorer le wiki dans l'interface
 
-Un bouton **Wiki**, dans la ligne du haut de la fenêtre, ouvre le wiki du projet, qui se construit au fil du travail :
+Un bouton **Wiki**, dans la ligne du haut de la fenêtre, ouvre le wiki de la conversation, qui se construit au fil du travail :
 
 - la liste des pages (l'index), puis la page choisie, avec ses liens cliquables ;
 - les pages nouvelles ou modifiées depuis la dernière visite sont signalées, et la vue se met à jour pendant qu'une équipe ou un essaim travaille ;
@@ -94,7 +100,7 @@ Chaque étape est validée avant la suivante.
 | 0 | Commiter le travail en cours | le dépôt est propre |
 | 1 | Solo avec Claude Code | une conversation de plusieurs messages garde sa session et ses permissions |
 | 2 | Solo avec Codex, puis les API ; passage d'un moteur à l'autre | même résultat avec chaque fournisseur, et l'historique suit un changement de modèle |
-| 3 | Wiki, en Solo | deux conversations successives : la seconde retrouve ce que la première a appris, et le bouton Wiki montre les pages |
+| 3 | Wiki, en Solo | une conversation reprise retrouve son wiki, une nouvelle part à vide, et le bouton Wiki montre les pages |
 | 4 | Délégation avec le wiki | les tâches partent en parallèle, les petites restent à l'orchestrateur, les rapports alimentent le wiki |
 | 5 | Team sur le wiki | les essais de mesure produisent un résultat qui fonctionne |
 | 6 | Nouvelle Hive, à côté de l'actuelle | mesurée contre l'actuelle et contre la Délégation |
@@ -104,5 +110,5 @@ Chaque étape est validée avant la suivante.
 
 ## À décider en cours de route
 
-- **Emplacement du wiki** (étape 3) : je propose `.myrmind/wiki/` dans le projet, non versionné par défaut.
+- **Emplacement du wiki** (étape 3) : je propose `.myrmind/wiki/<conversation>/` dans le projet, non versionné par défaut.
 - **Plafonds** (étapes 5 et 6) : messages par équipe, profondeur, évaporation, budget. Valeurs de départ proposées à l'étape concernée, puis ajustées par les mesures.

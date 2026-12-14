@@ -39,11 +39,50 @@ const effortsIn = thread => new Map(thread.entries.flatMap(e => [...e.body.match
 
 // Minimal Markdown: code blocks, headings, lists, tables, bold, inline code.
 function inline(text) {
-  return text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).filter(Boolean).flatMap(part =>
-    part.startsWith('`') && part.length > 1 && part.endsWith('`') ? [el('code', {}, ...linked(part.slice(1, -1)))]
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\.md\))/).filter(Boolean).flatMap(part =>
+    /^\[[^\]]+\]\([^)\s]+\.md\)$/.test(part) ? [pageLink(part)]
+    : part.startsWith('`') && part.length > 1 && part.endsWith('`') ? [el('code', {}, ...linked(part.slice(1, -1)))]
       : part.startsWith('**') && part.endsWith('**') && part.length > 4 ? [el('b', {}, ...inline(part.slice(2, -2)))]
         : linked(part))
 }
+
+// "[title](page.md)": a page of the wiki, or else a file of the project.
+function pageLink(part) {
+  const [, label, target] = /^\[([^\]]+)\]\((.+)\)$/.exec(part)
+  return el('a', { className: 'file', textContent: label, href: '#', onclick: e => {
+    e.preventDefault()
+    e.stopPropagation()
+    const name = target.replace(/^\.\//, '')
+    if ((state.wiki ?? []).some(p => p.name === name)) openPage(name)
+    else vscode.postMessage({ type: 'openFile', path: target, line: 0 })
+  } })
+}
+
+// The wiki of the conversation: its pages, then the one being read. Marked: new or changed since last read.
+let page = null // { name, path, mtime }
+const read = new Map()
+const openPage = name => vscode.postMessage({ type: 'wikiPage', name })
+function renderWiki() {
+  const pages = state.wiki ?? []
+  $('wikiExport').hidden = !pages.length
+  $('wikiList').replaceChildren(...(pages.length
+    ? pages.map(p => el('button', { className: `file${p.name === page?.name ? ' on' : ''}`, textContent: `${read.get(p.name) === p.mtime ? '' : '• '}${p.title}`, title: p.name, onclick: () => openPage(p.name) }))
+    : [el('p', { className: 'dim', textContent: 'No page yet: the agents write here what they learn in this conversation.' })]))
+  const now = pages.find(p => p.name === (page?.name ?? 'index.md'))
+  if (now && now.mtime !== page?.mtime) openPage(now.name)
+  if (!now) { page = null; $('wikiText').replaceChildren(); $('wikiFile').hidden = true }
+}
+function showPage(data) {
+  const found = (state.wiki ?? []).find(p => p.name === data.name)
+  if (!found || data.text === null) return
+  page = { name: data.name, path: data.path, mtime: found.mtime }
+  read.set(data.name, found.mtime)
+  $('wikiText').replaceChildren(el('div', { className: 'msg' }, ...markdown(data.text)))
+  $('wikiFile').hidden = false
+  renderWiki()
+}
+$('wikiExport').onclick = () => vscode.postMessage({ type: 'wikiExport' })
+$('wikiFile').onclick = () => page && vscode.postMessage({ type: 'openFile', path: page.path, line: 0 })
 
 // File paths become links that open the file ("src/page.py", "README.md:12", "/home/me/x.json").
 const FILE = /((?:~?\/|\.{1,2}\/)?(?:[\p{L}\p{N}_.@-]+\/)*[\p{L}\p{N}_@-][\p{L}\p{N}_.@-]*\.(?:py|ipynb|js|mjs|cjs|jsx|ts|tsx|json|jsonl|md|txt|rst|tex|csv|tsv|html|css|scss|svg|xml|yml|yaml|toml|ini|cfg|sh|sql|c|h|cpp|hpp|rs|go|java|kt|rb|php|R|Rmd|lock|log)(?::\d+)?)(?![\p{L}\p{N}_/(])/u
@@ -111,6 +150,7 @@ function parseThread(thread) {
 function showTab(tab) {
   document.querySelectorAll('nav button[data-tab], section').forEach(n => n.classList.toggle('on', n.id === tab || n.dataset.tab === tab))
   if (tab === 'log') vscode.postMessage({ type: 'usageLog' })
+  if (tab === 'wiki') renderWiki()
   if (tab === 'stats' && !state.quotas && !state.loadingQuotas) vscode.postMessage({ type: 'quotas' })
 }
 document.querySelectorAll('nav button[data-tab]').forEach(button => {
@@ -1000,13 +1040,23 @@ window.addEventListener('message', ({ data }) => {
     return void setTimeout(() => { $('logCopy').textContent = 'Copy' }, 2000)
   }
   if (data.type === 'usageLog') return renderLog(data.lines)
+  if (data.type === 'wikiPage') return showPage(data)
   if (data.type === 'historyView') return showHistory(data.index, data.state)
   if (data.type !== 'state') return
   document.body.classList.remove('needs-setup')
   $('setup').hidden = true
   const finished = state.busy && !data.busy
+  // Another conversation: its own log and wiki, not those shown so far.
+  const other = state.session?.id !== data.session?.id
   state = data
-  if ((finished || data.busy) && $('log').classList.contains('on')) vscode.postMessage({ type: 'usageLog' })
+  if (other) {
+    page = null
+    read.clear()
+    $('wikiText').replaceChildren()
+    renderLog([])
+  }
+  if ($('wiki').classList.contains('on')) renderWiki()
+  if ((other || finished || data.busy) && $('log').classList.contains('on')) vscode.postMessage({ type: 'usageLog' })
   renderChat()
   renderPicker()
   renderTeam()

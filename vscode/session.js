@@ -4,6 +4,7 @@ const { spawn } = require('child_process')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const solo = require('./solo')
 
 const ACTIVITIES = [
   [/forum_team$/, 'Creating the team'], [/^(agent_|subagent)/, 'Launching the agents'], [/forum_supervise$/, 'Waiting for the team'],
@@ -35,6 +36,32 @@ function saveAttachments(cwd, files) {
   })
 }
 
+// Each conversation has its wiki, written by the agents (dsh/wiki.md). Never committed with the project.
+const wikiDir = id => `.myrmind/wiki/${String(id).replace(/[^a-z0-9-]/gi, '')}`
+const PAGE = /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.md$/u
+
+function wikiPages(cwd, id) {
+  const dir = path.join(cwd, wikiDir(id))
+  let names
+  try { names = fs.readdirSync(dir).filter(n => PAGE.test(n)) } catch { return [] }
+  return names.flatMap(name => {
+    const text = wikiPage(cwd, id, name)
+    if (text === null) return []
+    return [{ name, title: /^#\s+(.+)$/m.exec(text)?.[1].trim() ?? name.slice(0, -3), mtime: fs.statSync(path.join(dir, name)).mtimeMs }]
+  }).sort((a, b) => (b.name === 'index.md') - (a.name === 'index.md') || (a.name === 'log.md') - (b.name === 'log.md') || a.title.localeCompare(b.title))
+}
+
+// A page of the folder only: a link written by an agent must not open anything else.
+function wikiPage(cwd, id, name) {
+  if (typeof name !== 'string' || !PAGE.test(name)) return null
+  try {
+    const dir = fs.realpathSync(path.join(cwd, wikiDir(id)))
+    const file = fs.realpathSync(path.join(dir, name))
+    if (path.dirname(file) !== dir || fs.statSync(file).size > 200000) return null
+    return fs.readFileSync(file, 'utf8')
+  } catch { return null }
+}
+
 // Added to the message. plugins/dsh-llm-claude-cli reads this block to show the images to the orchestrator.
 const attachmentNote = files => files.length ? `\n\n<attachments>\n${files.join('\n')}\n</attachments>\nFiles attached by the user, saved in the project. Images are shown to you directly when your model can see them; open the others with your tools (Office files are zip archives: extract their text with a command). The agents you launch see none of this: give them these paths.` : ''
 
@@ -44,6 +71,8 @@ class Session {
     this.cwd = cwd
     this.onChange = onChange
     this.state = state ?? { sessionId: null, messages: [], requests: [], tokens: { in: 0, out: 0 } }
+    // Names what belongs to this conversation alone: its wiki and its action log.
+    this.state.id ??= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     for (const r of this.state.requests) for (const a of r.agents) if (a.status === 'running' || a.status === 'requested') a.status = 'interrupted'
     this.child = null
   }
@@ -65,7 +94,43 @@ class Session {
   send(text, writable = [], files = []) {
     if (this.busy || (!text.trim() && !files.length)) return
     const config = require(path.join(this.root, 'lib', 'config.js'))
-    const loaded = config.generate()
+    const folderOfWiki = wikiDir(this.state.id)
+    fs.mkdirSync(path.join(this.cwd, folderOfWiki), { recursive: true })
+    const ignore = path.join(this.cwd, '.myrmind', '.gitignore')
+    if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n')
+    let wiki = ''
+    try { wiki = fs.readFileSync(path.join(this.root, 'dsh', 'wiki.md'), 'utf8').replaceAll('{dir}', folderOfWiki) } catch {}
+    const loaded = config.generate(wiki)
+    this.loaded = loaded
+    const names = files.map(f => path.basename(f))
+    const request = { title: (text.trim() || names.join(', ')).slice(0, 120), at: Date.now(), mode: loaded.orchestrator?.mode ?? 'hive', agents: [], threads: [] }
+    this.state.requests.push(request)
+    const before = this.state.messages.length
+    this.state.messages.push({ who: 'user', text, ...(files.length && { files: names }) })
+    const input = this.resumeNote() + text + attachmentNote(files)
+    this.state.resumed = false
+    const chosen = loaded.agents?.find(a => a.id === loaded.orchestrator?.agent)
+    if (request.mode !== 'agent' || chosen?.type !== 'claude') return this.runDsh(request, input, before, writable)
+    // Solo with a Claude subscription: Claude Code itself.
+    const lean = loaded.orchestrator.lean ? fs.readFileSync(path.join(this.root, 'dsh', 'lean.md'), 'utf8') : ''
+    solo.start(this, request, {
+      model: chosen.model, effort: loaded.orchestrator.effort, configDir: chosen.configDir, writable, text: input, before, activity, append: [lean, wiki].filter(Boolean).join('\n\n'),
+      permissionMode: config.PERMISSIONS[config.permissionsOf(loaded)].claude,
+      onLimit: message => {
+        this.child = null
+        this.input = null
+        this.state.messages.push({ who: 'notice', text: `⚠️ ${chosen.model}: quota used up (${message.slice(0, 200)}). Another account is asked to answer.` })
+        this.runDsh(request, input, before, writable)
+      },
+    })
+  }
+
+  // A turn of the dsh engine: every mode but Solo with Claude.
+  runDsh(request, input, before, writable) {
+    const config = require(path.join(this.root, 'lib', 'config.js'))
+    const loaded = this.loaded
+    // What another engine answered since the last turn here.
+    if (this.state.native) input = solo.history(this.state.messages.slice(0, before), this.state.sessionId ? this.state.dshUpTo ?? 0 : 0) + input
     // The sandbox of the orchestrator and of the API agents (dsh/orchestrator.patch.yml).
     const sandbox = config.PERMISSIONS[config.permissionsOf(loaded)].sandbox
     const events = path.join(os.tmpdir(), `harness-events-${process.pid}-${Date.now()}.jsonl`)
@@ -74,10 +139,6 @@ class Session {
     const steer = `${events}.steer`
     fs.writeFileSync(steer, '', { mode: 0o600 })
     this.steerFile = steer
-    const names = files.map(f => path.basename(f))
-    const request = { title: (text.trim() || names.join(', ')).slice(0, 120), at: Date.now(), mode: loaded.orchestrator?.mode ?? 'hive', agents: [], threads: [] }
-    this.state.requests.push(request)
-    this.state.messages.push({ who: 'user', text, ...(files.length && { files: names }) })
     const patch = name => ['--patch', path.join(this.root, 'dsh', name)]
     const args = ['--profile', 'agents-cli', ...patch('agents.patch.yml'), ...patch('orchestrator.patch.yml'), ...patch('orchestrator.model.yml'),
       '--json', ...(this.state.sessionId ? ['--session-id', this.state.sessionId] : []), '-']
@@ -117,20 +178,20 @@ class Session {
       for (const a of request.agents) if (a.status === 'running' || a.status === 'requested') a.status = 'interrupted'
       if (code !== 0) this.state.messages.push({ who: 'error', text: child.stopped ? 'Stopped.' : `dsh failed (${code}). ${errors.trim()}` })
       this.child = null
+      this.state.dshUpTo = this.state.messages.length
       this.onChange()
     }
     child.on('error', e => { errors = e.message; finish(-1) })
     child.on('close', finish)
     child.stdin.on('error', () => {})
-    child.stdin.end(this.resumeNote() + text + attachmentNote(files))
-    this.state.resumed = false
+    child.stdin.end(input)
     this.onChange()
   }
 
   // One line per model call, written as it happens: what was done and what it cost (weighted as in forum/usage.mjs).
   logAction(request, agent, model, e) {
     try {
-      const line = { at: new Date(e.at ?? Date.now()).toISOString(), mode: request.mode, agent, model: model ?? undefined,
+      const line = { at: new Date(e.at ?? Date.now()).toISOString(), conv: this.state.id, mode: request.mode, agent, model: model ?? undefined,
         action: e.tools.map(t => `${t.name} ${t.what}`.trim()).join(' ; ') || 'answer', cost: Math.round(e.in - (e.cached ?? 0) * 0.9 + e.out * 5),
         in: e.in - (e.cached ?? 0), cached: e.cached, out: e.out, result: Math.round(e.tools.reduce((n, t) => n + (t.chars ?? 0), 0) / 4) }
       fs.mkdirSync(path.join(this.cwd, '.scratch'), { recursive: true })
@@ -185,8 +246,10 @@ class Session {
 
   // A comment for the running turn: picked up before the orchestrator's next step.
   steer(text, files = []) {
-    if (!this.busy || !this.steerFile || (!text.trim() && !files.length)) return false
-    fs.appendFileSync(this.steerFile, `${JSON.stringify(text.trim() + attachmentNote(files))}\n`)
+    if (!this.busy || !(this.input || this.steerFile) || (!text.trim() && !files.length)) return false
+    const comment = text.trim() + attachmentNote(files)
+    if (this.input) this.input(comment)
+    else fs.appendFileSync(this.steerFile, `${JSON.stringify(comment)}\n`)
     this.state.messages.push({ who: 'user', text, ...(files.length && { files: files.map(f => path.basename(f)) }) })
     this.onChange()
     return true
@@ -334,17 +397,17 @@ function projectUsage(cwd) {
 }
 
 // The latest lines of the usage log, newest first.
-function usageLines(cwd, count = 200, name = 'usage.jsonl') {
-  // count: Infinity for the whole log.
+function usageLines(cwd, count = 200, name = 'usage.jsonl', conv) {
+  // count: Infinity for the whole log. conv: only the lines of that conversation.
   try {
-    return fs.readFileSync(path.join(cwd, '.scratch', name), 'utf8').split('\n').flatMap(line => { try { return [JSON.parse(line)] } catch { return [] } }).slice(-count).reverse()
+    return fs.readFileSync(path.join(cwd, '.scratch', name), 'utf8').split('\n').flatMap(line => { try { return [JSON.parse(line)] } catch { return [] } }).filter(l => !conv || l.conv === conv).slice(-count).reverse()
   } catch { return [] }
 }
 
 // The whole log as a tab-separated table, to paste in a spreadsheet or a message.
 const COLUMNS = ['at', 'mode', 'agent', 'model', 'cost', 'in', 'cached', 'out', 'result', 'action']
-function usageTable(cwd) {
-  const lines = usageLines(cwd, Infinity, 'actions.jsonl').reverse()
+function usageTable(cwd, conv) {
+  const lines = usageLines(cwd, Infinity, 'actions.jsonl', conv).reverse()
   return { count: lines.length, text: [COLUMNS, ...lines.map(l => COLUMNS.map(c => String(l[c] ?? '').replace(/\s+/g, ' ')))].map(row => row.join('\t')).join('\n') }
 }
 
@@ -361,4 +424,4 @@ function hiveActivity(cwd, ids) {
   }))
 }
 
-module.exports = { Session, projectUsage, usageLines, usageTable, hiveActivity, saveAttachments, ATTACHED }
+module.exports = { Session, wikiDir, wikiPages, wikiPage, projectUsage, usageLines, usageTable, hiveActivity, saveAttachments, ATTACHED }

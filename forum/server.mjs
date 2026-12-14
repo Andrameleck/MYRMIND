@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { hiveTools } from './hive.mjs'
+import { locked } from './lock.mjs'
 import { allowance, isOverspent, overspent, spent } from './usage.mjs'
 
 const DIR = resolve(process.env.FORUM_DIR || '.forum')
@@ -81,18 +82,6 @@ function openDebate(text) {
 }
 
 // mkdir is atomic: serialises writers living in different processes.
-function locked(file, write) {
-  const lock = `${file}.lock`
-  const sleeper = new Int32Array(new SharedArrayBuffer(4))
-  for (let i = 0; ; i++) {
-    try { mkdirSync(lock); break } catch (e) {
-      if (e.code !== 'EEXIST' || i > 200) throw e
-      try { if (Date.now() - statSync(lock).mtimeMs > 30000) rmdirSync(lock) } catch {}
-      Atomics.wait(sleeper, 0, 0, 25)
-    }
-  }
-  try { return write() } finally { rmdirSync(lock) }
-}
 
 function post(args) {
   const length = String(args.message ?? '').trim().length
@@ -639,6 +628,7 @@ const TOOLS = {
 // Hive mode has its own tools; the team tools are for the other forum mode.
 const HIVE = hiveTools({ dir: DIR, agent: AGENT, locked, roles: ROLES })
 const hiveMode = () => {
+  if (process.env.HARNESS_COLONY) return true // started by forum/colony.mjs, whatever the settings say
   try { return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'providers.json'), 'utf8')).orchestrator?.mode === 'hive' } catch { return false }
 }
 // The human posts with forum_post in every mode (from the extension).

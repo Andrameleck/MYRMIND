@@ -1,0 +1,6 @@
+ open ──► claimed ──► delivered ──► checked ──► done
+  ▲          │            │
+  │          │            └── rejected, with the evidence ──┐
+  │          └── blocking question, or agent lost ──────────┤
+  └─────────────────────────────────────────────────────────┘
+          2 rejections ──► Arbiter

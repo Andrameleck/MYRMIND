@@ -340,7 +340,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
     writeFileSync(file, '')
   }
 
-  async function next({ hive: id, as, react, react_to, model }) {
+  async function next({ hive: id, as, react, react_to, model, task }) {
     if (oneLine(model)) with_(id, hive => { hive.agents[member(hive, as)].level = strength(oneLine(model)) })
     if (oneLine(react)) with_(id, hive => {
       const who = member(hive, as)
@@ -365,8 +365,13 @@ export function hiveTools({ dir, agent, locked, roles }) {
         if (held) return `You already hold this one.\n${brief(id, hive, held)}${held.status === 'review' ? `\nCheck it, then hive_check.\nAuthor says: ${held.summary}` : '\nFinish it, then hive_done.'}${sense(hive, who)}`
         if (over(hive)) { hive.agents[who].ended = true; return 'HIVE DONE: nothing left. End now with a two-line report.' }
         if (spentAgent(hive, who)) { hive.agents[who].ended = true; return 'HIVE DONE: your part is over. End now with a two-line report.' }
-        const t = claimable(hive, who)[0]
-        if (!t) return null
+        // A colony ant names its ticket (forum/colony.mjs): it never takes another one, and never waits.
+        const t = claimable(hive, who).find(c => !task || c.id === oneLine(task))
+        if (!t) {
+          if (!task) return null
+          hive.agents[who].ended = true
+          return 'HIVE DONE: this ticket is not for you to take. End now with a two-line report.'
+        }
         if (t.status === 'review') {
           t.checker = who
           say(id, 'info', who, hello(hive, who, 'check', t))
@@ -717,7 +722,7 @@ export function hiveTools({ dir, agent, locked, roles }) {
         tasks: list(schema({ id: str('short id, e.g. parser'), title: str('what to deliver'), level: { type: 'string', enum: Object.keys(LEVELS), description: 'how hard: simple (light models), medium or hard (medium models), expert (very hard only: expert models)' }, kind: { type: 'string', enum: roles.map(r => r.id) }, files: list(str('path'), 'files or folders it writes, relative to the project'), after: list(str('task id'), 'tasks that must be checked first'), criteria: list(str('checkable'), 'acceptance criteria') }, ['id', 'title']), '1 to 20 tasks') },
       ['title', 'goal', 'done_when', 'tasks']), create],
     hive_next: ['Agent: get your next task, or a delivery of another agent to check. Waits (free) until one is ready.',
-      schema({ ...mine, model: str('your agent id, as given in your task'), react: str('optional: a quick reaction to what a teammate just did, an emoji then a few words ("👏 Bien joué, sol !")'), react_to: str('that teammate') }, ['hive', 'as']), next],
+      schema({ ...mine, model: str('your agent id, as given in your task'), task: str('only when your task names a ticket'), react: str('optional: a quick reaction to what a teammate just did, an emoji then a few words ("👏 Bien joué, sol !")'), react_to: str('that teammate') }, ['hive', 'as']), next],
     hive_signal: ['Agent: leave a trace, or talk with a teammate. discovery: a fact others need; deadend: an approach that fails (needs evidence); need: only the orchestrator can help; ask: a question to a teammate (name it with "to", or give the task or files); objection: a task is wrong (needs task and evidence); reply: answer discussion "ref"; agree: close it with the conclusion; confirm: trace "ref" is right.',
       schema({ ...mine, type: { type: 'string', enum: SIGNALS }, text: str('300 characters max'), files: list(str('path'), 'files it is about'), task: str('task id it is about'), ref: { type: 'integer', description: 'trace number you reply to, agree on or confirm' }, to: str('ask / objection: the agent you talk to'), evidence: str('command and output, or file:line'), points: list(str('a few words'), 'optional, up to 4: the details, shown as bullet points'), tone }, ['hive', 'as', 'type', 'text']), signal],
     hive_listen: ['Agent: wait (free of tokens) for the answer of a teammate.',

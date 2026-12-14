@@ -14,45 +14,9 @@ Sources are given as `file:line`; lines drift when the code changes, so function
 
 ## Comparison
 
-```mermaid
-%%{init: {"look": "classic", "htmlLabels": false, "themeVariables": {"fontSize": "13px"}, "flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%
-flowchart LR
-  U(["You"])
-  subgraph SOLO["Solo"]
-    direction LR
-    O1{{"Orchestrator"}}
-  end
-  subgraph DEL["Delegation"]
-    direction LR
-    O2{{"Orchestrator"}} -- task --> A2("Agent")
-    O2 -- task --> B2("Agent")
-  end
-  subgraph TEAM["Team"]
-    direction LR
-    O3{{"Orchestrator"}} -- "role, ticket" --> A3("Member")
-    O3 -- "role, ticket" --> B3("Member")
-    A3 <-- "forum messages" --> B3
-  end
-  subgraph HIVE["Hive"]
-    direction LR
-    O4{{"Orchestrator"}} -- "task graph" --> S4[("Hive state")]
-    A4("Agent") == "claim, trace, check" ==> S4
-    B4("Agent") == "claim, trace, check" ==> S4
-  end
-  U --> SOLO
-  U --> DEL
-  U --> TEAM
-  U --> HIVE
+![The four modes side by side](diagrams/overview.svg)
 
-  classDef you fill:#f59e0b,stroke:#b45309,color:#1f1300
-  classDef boss fill:#7c3aed,stroke:#4c1d95,color:#ffffff
-  classDef agent fill:#2563eb,stroke:#1e3a8a,color:#ffffff
-  classDef memory fill:#0d9488,stroke:#115e59,color:#ffffff
-  class U you
-  class O1,O2,O3,O4 boss
-  class A2,B2,A3,B3,A4,B4 agent
-  class S4 memory
-```
+In the diagrams, blue is a model, which consumes tokens, green a program or a file, which consumes none, and orange is you. Sources: [diagrams/](diagrams/), drawn by `node scripts/docs-diagrams.mjs`.
 
 Legend: amber, you; purple, the orchestrator; blue, agents; teal, shared state. A plain arrow assigns or reports, a double
 arrow reads and writes shared state.
@@ -78,6 +42,14 @@ The modes differ in several variables at once, so a difference between two of th
 
 **Operation.** The orchestrator reads, edits and runs commands itself.
 
+**How it runs**
+
+![Solo: how it runs](diagrams/solo-run.svg)
+
+**Life of a request**
+
+![Solo: life of a request](diagrams/solo-life.svg)
+
 | Rule | Status | Source |
 |---|---|---|
 | No sub-agent tool (`subagent-*`, `tool-subagent*`, `tool-agent-team`) and no forum server | code | `lib/config.js:186,256` |
@@ -92,6 +64,14 @@ The modes differ in several variables at once, so a difference between two of th
 sub-agents in one turn, integrates and checks their reports. A sub-agent ends its report with numbered questions; the
 orchestrator answers and relaunches it.
 
+**How it runs**
+
+![Delegation: how it runs](diagrams/delegation-run.svg)
+
+**Life of a sub-task**
+
+![Delegation: life of a sub-task](diagrams/delegation-life.svg)
+
 | Rule | Status | Source |
 |---|---|---|
 | Agents are tools `agent_<model>`, one per reasoning level (`__low`, default, `__high`); Claude and Codex agents run through the official client, API agents as dsh `spawn` sessions with `maxDepth: 1` | code | `lib/config.js:155-162,171-183` |
@@ -102,32 +82,25 @@ orchestrator answers and relaunches it.
 
 ## Team
 
+**Team and Hive differ in who decides.**
+
+| | Team | Hive |
+|---|---|---|
+| Work | the orchestrator assigns a role and a ticket to each member | the orchestrator writes a task graph; agents take the next ready task |
+| Order | members start together and wait for each other on the forum | a task opens when those before it are done |
+| Check | the orchestrator checks the result at the end | every delivery is checked by another agent |
+| Shared information | messages addressed to members | traces on files and tasks, and short messages |
+
 **Objective.** Members with roles, led by the orchestrator, write to one another directly on a forum and share a spec and
 tickets.
 
-```mermaid
-%%{init: {"look": "classic", "htmlLabels": false, "themeVariables": {"fontSize": "13px"}, "flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%
-flowchart TB
-  U(["You"]) -- "goal, approval" --> O{{"Orchestrator"}}
-  O -- "role + ticket" --> A("Member A")
-  O -- "role + ticket" --> B("Member B")
-  A <-- "typed messages" --> B
-  A == "post, wait" ==> F[("Forum thread<br/>spec, tickets")]
-  B == "post, wait" ==> F
-  F -. "question, dispute, progress, end" .-> O
-  O -- "result" --> U
+**How it runs**
 
-  classDef you fill:#f59e0b,stroke:#b45309,color:#1f1300
-  classDef boss fill:#7c3aed,stroke:#4c1d95,color:#ffffff
-  classDef agent fill:#2563eb,stroke:#1e3a8a,color:#ffffff
-  classDef memory fill:#0d9488,stroke:#115e59,color:#ffffff
-  class U you
-  class O boss
-  class A,B agent
-  class F memory
-```
+![Team: the orchestrator assigns the work](diagrams/team-run.svg)
 
-A dotted arrow wakes the orchestrator.
+**Life of a member's ticket**
+
+![Team: life of a member's ticket](diagrams/team-life.svg)
 
 **Operation.**
 
@@ -168,26 +141,13 @@ expertise and model are chosen separately; what a role must not do is a prompt.
 The mode is inspired by stigmergy (coordination through marks left in a shared environment, [science.md](science.md));
 it is not purely stigmergic: an orchestrator, direct questions and arbitration remain.
 
-```mermaid
-%%{init: {"look": "classic", "htmlLabels": false, "themeVariables": {"fontSize": "13px"}, "flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%
-flowchart TB
-  U(["You"]) -- "goal, plan approval" --> O{{"Orchestrator"}}
-  O -- "task graph" --> H[("Hive state<br/>tasks, traces, spec, tickets")]
-  A("Agent A") == "claim, signal, deliver, check" ==> H
-  B("Agent B") == "claim, signal, deliver, check" ==> H
-  A <-- "ask, reply (6 messages)" --> B
-  H -. "need, help, arbitration, end" .-> O
-  O -- "result" --> U
+**How it runs**
 
-  classDef you fill:#f59e0b,stroke:#b45309,color:#1f1300
-  classDef boss fill:#7c3aed,stroke:#4c1d95,color:#ffffff
-  classDef agent fill:#2563eb,stroke:#1e3a8a,color:#ffffff
-  classDef memory fill:#0d9488,stroke:#115e59,color:#ffffff
-  class U you
-  class O boss
-  class A,B agent
-  class H memory
-```
+![Hive: agents take the work](diagrams/hive-run.svg)
+
+**Life of a task**
+
+![Hive: life of a task](diagrams/hive-life.svg)
 
 **Operation.**
 
@@ -211,23 +171,6 @@ flowchart TB
 
 ### Dependencies and validation
 
-```mermaid
-%%{init: {"look": "classic", "htmlLabels": false, "themeVariables": {"fontSize": "13px"}, "flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%
-flowchart TB
-  OP("open<br/>(after: all done or dropped)") -- "hive_next by an agent of the tier" --> CL("claimed")
-  CL -- "hive_done" --> RV("review")
-  RV -- "hive_check pass (by another agent)" --> DN("done")
-  RV -- "hive_check fail" --> OP
-  CL -- "silent 15 min" --> OP
-  CL -- "hive_help: sub-tasks" --> OP
-  DN -- "re-evaluate readiness" --> NX("dependents whose full after list is satisfied")
-
-  classDef state fill:#2563eb,stroke:#1e3a8a,color:#ffffff
-  classDef ok fill:#0d9488,stroke:#115e59,color:#ffffff
-  class OP,CL,RV state
-  class DN,NX ok
-```
-
 | Rule | Status | Source |
 |---|---|---|
 | A task is claimable only when every task in its `after` list is `done` or `dropped` | code | `forum/hive.mjs:187,210` |
@@ -247,26 +190,7 @@ flowchart TB
 The loop below is how a trace travels. It replaces nothing in the model's own reasoning: an agent still decides what to do
 with what it reads.
 
-```mermaid
-%%{init: {"look": "classic", "htmlLabels": false, "themeVariables": {"fontSize": "13px"}, "flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%
-flowchart TB
-  W("Agent edits files<br/>or posts a signal") --> S[("Server records a trace<br/>edit, discovery, dead end, need...")]
-  S --> F{"File changed later,<br/>or confirmed by another agent?"}
-  F -- "changed; author differs from owner" --> X("discovery or dead end<br/>marked faded: no longer shown")
-  F -- "confirmed" --> Y("strength +1, fade cleared,<br/>shown as new")
-  F -- "neither" --> Z("trace kept")
-  Y --> P
-  Z --> P
-  P("Next tool answer<br/>up to 8 new relevant traces") --> R("Agent reads and acts")
-  R --> W
-
-  classDef agent fill:#2563eb,stroke:#1e3a8a,color:#ffffff
-  classDef memory fill:#0d9488,stroke:#115e59,color:#ffffff
-  classDef note fill:#f59e0b,stroke:#b45309,color:#1f1300
-  class W,R agent
-  class S,X,Y,Z memory
-  class F,P note
-```
+![Hive: traces](diagrams/hive-traces.svg)
 
 | Mechanism | Status | Source |
 |---|---|---|
@@ -320,7 +244,7 @@ In every mode, the extension appends to `.scratch/usage.jsonl` in the project, a
 ### Tokens and permissions in Hive
 
 - Allowance per task, in weighted tokens (a cache read counts 0.1, a fresh input token 1, a written one 5; approximate ratios): 150,000 for a medium one (`HIVE_TASK_TOKENS`), 0.6 times that for a simple task, 1.5 for a hard one, 2 for an expert one, counted from the moment the agent takes the task or its check. The count comes from the usage events. Only Claude and Codex agents are counted. An agent that passes the allowance is told in the answer to its next hive tool call, and again at each further multiple; the message also shows in the chat. Nobody is asked and nothing is stopped; an agent that calls no hive tool is not told meanwhile (code: `forum/usage.mjs`, `overspend` in `forum/hive.mjs`; `plugins/dsh-agent-status/meter.js`). The allowances are chosen values, not measured ones.
-- A Claude hive agent gets only the hive server and no skill list; the code comment estimates about 7,000 tokens saved per step (estimate, not measured here) (`plugins/dsh-agent-status/index.js:73-81`).
+- A Claude hive agent gets only the hive server, and the skills like every agent. The code comment estimates that the skill list costs about 7,000 tokens per step, mostly read from cache (estimate, not measured here) (`plugins/dsh-agent-status/index.js`).
 - With the "Project only" permission, Claude agents are told they cannot run commands (`FORUM_CANNOT_RUN`) and the orchestrator runs the checks. The refusal itself comes from Claude Code's `acceptEdits` mode and was not tested here (`lib/config.js:34-36,168`).
 - Prompt-only rules: the two stops before launch, "one agent only" as an option, never forbid agents to run commands, cut tasks into at least two (`dsh/hive.md:9,23-34,40`).
 

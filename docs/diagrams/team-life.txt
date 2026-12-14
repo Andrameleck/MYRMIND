@@ -1,0 +1,7 @@
+ proposed ──► approved ──► working ──► final report ──► checked ──► resolved
+                              │ ▲        (done=true)        │
+                              │ │                           │
+            question to a     │ │ answer                    │ not met
+            teammate, waits ──┘ └───────────────────────────┘
+                              │
+                              └── failing or blocked ──► replaced by another member

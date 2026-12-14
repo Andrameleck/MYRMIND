@@ -1,0 +1,17 @@
+                                    YOU
+                                     │ request, then your approval of the team
+                                     ▼
+                             [ Orchestrator ]  leads from start to end
+                                     │
+                   assigns           │
+           ┌─────────────────────────┼─────────────────────────┐
+           ▼                         ▼                         ▼
+     [ Member A ] ◄──────────► [ Member B ] ◄──────────► [ Member C ]
+      architect                  builder                   critic
+      its ticket                 its ticket                its ticket
+           │                         │                         │
+           └─────────────────────────┼─────────────────────────┘
+                                     ▼ post, wait
+                  ( Forum: thread, spec, typed messages )
+                                     │
+                                     └──► wakes the orchestrator: question, dispute, end

@@ -1,0 +1,11 @@
+                      YOU
+                       │ request            comments while it works
+                       ▼                              │
+               [ Orchestrator ] ◄─────────────────────┘
+                 │          ▲
+     reads,      │          │   results of its own tools
+     edits, runs ▼          │
+               ( Your project )
+
+ Open decisions on a substantial request:  questions to YOU first (skill "grilling")
+ When it is done and verified:             report to YOU

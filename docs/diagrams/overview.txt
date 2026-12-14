@@ -1,0 +1,12 @@
+ SOLO              DELEGATION              TEAM                       HIVE
+
+  YOU                  YOU                  YOU                        YOU
+   │                    │                    │                          │
+   ▼                    ▼                    ▼                          ▼
+[ Orchestrator ]  [ Orchestrator ]     [ Orchestrator ]           [ Orchestrator ]
+ does the work       │        │            │        │                   │ task graph
+                     ▼        ▼            ▼        ▼                   ▼
+                  [ A ]    [ B ]        [ A ] ◄──► [ B ]          ( Hive state )
+                                            │        │               ▲        ▲
+                  never talk                ▼        ▼               │        │
+                  to each other            ( Forum     )               [ A ] ◄──► [ B ]

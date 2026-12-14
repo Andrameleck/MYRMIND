@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="763" height="248" viewBox="0 0 763 248" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13">
+<rect width="100%" height="100%" fill="#0f1419"/>
+<path d="M45.400000000000006 79L45.400000000000006 70M45.400000000000006 79L45.400000000000006 88M221.8 79L221.8 70M221.8 79L221.8 88M398.2 79L398.2 70M398.2 79L398.2 88M625.0000000000001 79L625.0000000000001 70M625.0000000000001 79L625.0000000000001 88M45.400000000000006 88L45.400000000000006 106M221.8 88L221.8 106M398.2 88L398.2 106M625.0000000000001 88L625.0000000000001 106M196.6 133L196.6 124M196.6 133L196.6 142M272.2 133L272.2 124M272.2 133L272.2 142M381.4 133L381.4 124M381.4 133L381.4 142M457 133L457 124M457 133L457 142M625.0000000000001 133L625.0000000000001 124M625.0000000000001 133L625.0000000000001 142M196.6 142L196.6 160M272.2 142L272.2 160M381.4 142L381.4 160M457 142L457 160M625.0000000000001 142L625.0000000000001 160M402.40000000000003 169L410.8 169M415 169L410.8 169M415 169L419.2 169M423.40000000000003 169L419.20000000000005 169M423.40000000000003 169L427.6 169M427.6 169L436 169M389.8 187L389.8 178M389.8 187L389.8 196M465.40000000000003 187L465.40000000000003 178M465.40000000000003 187L465.40000000000003 196M599.8000000000001 178L599.8000000000001 196M675.4000000000001 178L675.4000000000001 196M389.8 196L389.8 214M465.40000000000003 196L465.40000000000003 214M599.8000000000001 205L599.8000000000001 196M599.8000000000001 205L599.8000000000001 214M675.4000000000001 205L675.4000000000001 196M675.4000000000001 205L675.4000000000001 214M662.8000000000001 223L671.2000000000002 223M675.4000000000001 223L671.2 223M675.4000000000001 223L679.6000000000001 223M683.8000000000001 223L679.6 223M683.8000000000001 223L688.0000000000001 223M688 223L696.4000000000001 223" stroke="#6b7a8c" stroke-width="1.4" fill="none"/>
+<rect x="28.599999999999998" y="52.5" width="33.6" height="17" fill="#3a2a0a" stroke="#f5a524"/>
+<rect x="205.00000000000003" y="52.5" width="33.6" height="17" fill="#3a2a0a" stroke="#f5a524"/>
+<rect x="381.40000000000003" y="52.5" width="33.6" height="17" fill="#3a2a0a" stroke="#f5a524"/>
+<rect x="608.1999999999999" y="52.5" width="33.6" height="17" fill="#3a2a0a" stroke="#f5a524"/>
+<rect x="17" y="106.5" width="132.4" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="168.20000000000002" y="106.5" width="132.4" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="344.6" y="106.5" width="132.4" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="571.4" y="106.5" width="132.4" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="168.20000000000002" y="160.5" width="40" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="243.8" y="160.5" width="40" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="353" y="160.5" width="40" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="445.40000000000003" y="160.5" width="40" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="571.4" y="160.5" width="115.60000000000001" height="17" fill="#0f2e2b" stroke="#2dd4bf"/>
+<rect x="613.4" y="214.5" width="40" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="705.8000000000001" y="214.5" width="40" height="17" fill="#132f4c" stroke="#4ea1ff"/>
+<rect x="378.2" y="214.5" width="107.2" height="17" fill="#0f2e2b" stroke="#2dd4bf"/>
+<text x="24.4" y="29" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">SOLO</text>
+<text x="175.6" y="29" textLength="84.0" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">DELEGATION</text>
+<text x="377.2" y="29" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">TEAM</text>
+<text x="604" y="29" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">HIVE</text>
+<text x="32.8" y="65" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#f5a524" font-weight="600">YOU</text>
+<text x="209.20000000000002" y="65" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#f5a524" font-weight="600">YOU</text>
+<text x="385.6" y="65" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#f5a524" font-weight="600">YOU</text>
+<text x="612.4" y="65" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#f5a524" font-weight="600">YOU</text>
+<polygon points="41.400000000000006,92 49.400000000000006,92 45.400000000000006,102" fill="#9fb0c3"/>
+<polygon points="217.8,92 225.8,92 221.8,102" fill="#9fb0c3"/>
+<polygon points="394.2,92 402.2,92 398.2,102" fill="#9fb0c3"/>
+<polygon points="621.0000000000001,92 629.0000000000001,92 625.0000000000001,102" fill="#9fb0c3"/>
+<text x="32.8" y="119" textLength="100.8" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">Orchestrator</text>
+<text x="184" y="119" textLength="100.8" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">Orchestrator</text>
+<text x="360.40000000000003" y="119" textLength="100.8" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">Orchestrator</text>
+<text x="587.2" y="119" textLength="100.8" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">Orchestrator</text>
+<text x="24.4" y="137" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">does</text>
+<text x="66.4" y="137" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">the</text>
+<text x="100" y="137" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">work</text>
+<text x="637.6" y="137" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">task</text>
+<text x="679.6" y="137" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">graph</text>
+<polygon points="192.6,146 200.6,146 196.6,156" fill="#9fb0c3"/>
+<polygon points="268.2,146 276.2,146 272.2,156" fill="#9fb0c3"/>
+<polygon points="377.4,146 385.4,146 381.4,156" fill="#9fb0c3"/>
+<polygon points="453,146 461,146 457,156" fill="#9fb0c3"/>
+<polygon points="621.0000000000001,146 629.0000000000001,146 625.0000000000001,156" fill="#9fb0c3"/>
+<text x="184" y="173" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">A</text>
+<text x="259.6" y="173" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">B</text>
+<text x="368.8" y="173" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">A</text>
+<polygon points="410.6,165 410.6,173 401.6,169" fill="#9fb0c3"/>
+<polygon points="427.8,165 427.8,173 436.8,169" fill="#9fb0c3"/>
+<text x="461.20000000000005" y="173" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">B</text>
+<text x="587.2" y="173" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#2dd4bf" font-weight="600">Hive</text>
+<text x="629.2" y="173" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#2dd4bf" font-weight="600">state</text>
+<polygon points="595.8000000000001,192 603.8000000000001,192 599.8000000000001,182" fill="#9fb0c3"/>
+<polygon points="671.4000000000001,192 679.4000000000001,192 675.4000000000001,182" fill="#9fb0c3"/>
+<text x="167.20000000000002" y="209" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">never</text>
+<text x="217.60000000000002" y="209" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">talk</text>
+<polygon points="385.8,200 393.8,200 389.8,210" fill="#9fb0c3"/>
+<polygon points="461.40000000000003,200 469.40000000000003,200 465.40000000000003,210" fill="#9fb0c3"/>
+<text x="167.20000000000002" y="227" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">to</text>
+<text x="192.4" y="227" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">each</text>
+<text x="234.4" y="227" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">other</text>
+<text x="394" y="227" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#2dd4bf" font-weight="600">Forum</text>
+<text x="629.2" y="227" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">A</text>
+<polygon points="671.0000000000001,219 671.0000000000001,227 662.0000000000001,223" fill="#9fb0c3"/>
+<polygon points="688.2,219 688.2,227 697.2,223" fill="#9fb0c3"/>
+<text x="721.6" y="227" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#4ea1ff" font-weight="600">B</text>
+</svg>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="494" height="104" viewBox="0 0 494 104" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13">
+<rect width="100%" height="100%" fill="#0f1419"/>
+<path d="M79.00000000000001 25L74.80000000000001 25M79.00000000000001 25L83.20000000000002 25M87.4 25L83.2 25M87.4 25L91.60000000000001 25M91.60000000000001 25L100.00000000000001 25M171.4 25L167.20000000000002 25M171.4 25L175.6 25M179.79999999999998 25L175.6 25M179.79999999999998 25L183.99999999999997 25M184 25L192.39999999999998 25M272.2 25L268 25M272.2 25L276.4 25M280.6 25L276.40000000000003 25M280.6 25L284.8 25M284.8 25L293.2 25M381.4 25L377.2 25M381.4 25L385.59999999999997 25M389.8 25L385.6 25M389.8 25L394 25M394 25L402.4 25M221.8 34L221.8 52M331 43L331 34M331 43L331 52M221.8 61L226 61M221.8 61L221.8 52M230.2 61L226 61M230.2 61L234.39999999999998 61M238.6 61L234.4 61M238.6 61L242.79999999999998 61M247 61L242.8 61M247 61L251.2 61M255.4 61L251.20000000000002 61M255.4 61L259.6 61M263.8 61L259.6 61M263.8 61L268 61M272.2 61L268 61M272.2 61L276.4 61M280.6 61L276.40000000000003 61M280.6 61L284.8 61M289 61L284.8 61M289 61L293.2 61M297.4 61L293.2 61M297.4 61L301.59999999999997 61M305.8 61L301.6 61M305.8 61L310 61M314.2 61L310 61M314.2 61L318.4 61M322.6 61L318.40000000000003 61M322.6 61L326.8 61M331 61L326.8 61M331 61L331 52" stroke="#6b7a8c" stroke-width="1.4" fill="none"/>
+<text x="24.4" y="29" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">asked</text>
+<polygon points="91.80000000000001,21 91.80000000000001,29 100.80000000000001,25" fill="#9fb0c3"/>
+<text x="108.4" y="29" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">framed</text>
+<polygon points="184.2,21 184.2,29 193.2,25" fill="#9fb0c3"/>
+<text x="200.8" y="29" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">working</text>
+<polygon points="285,21 285,29 294,25" fill="#9fb0c3"/>
+<text x="301.6" y="29" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">verified</text>
+<polygon points="394.2,21 394.2,29 403.2,25" fill="#9fb0c3"/>
+<text x="410.8" y="29" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">reported</text>
+<polygon points="217.8,48 225.8,48 221.8,38" fill="#9fb0c3"/>
+<text x="192.4" y="83" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">check</text>
+<text x="242.8" y="83" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">failed:</text>
+<text x="310" y="83" textLength="75.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">diagnose,</text>
+<text x="394" y="83" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">then</text>
+<text x="436" y="83" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">fix</text>
+</svg>

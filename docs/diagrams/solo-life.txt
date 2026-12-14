@@ -1,0 +1,4 @@
+ asked ──► framed ──► working ──► verified ──► reported
+                        ▲            │
+                        └────────────┘
+                     check failed: diagnose, then fix

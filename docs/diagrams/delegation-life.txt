@@ -1,0 +1,5 @@
+ planned ──► launched ──► reported ──► integrated ──► done
+                ▲             │
+                │             └── report ends with questions, or work not good enough
+                │                                 │
+                └─── answered and relaunched ◄────┘

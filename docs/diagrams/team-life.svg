@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="158" viewBox="0 0 730 158" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13">
+<rect width="100%" height="100%" fill="#0f1419"/>
+<path d="M104.2 25L100 25M104.2 25L108.4 25M112.60000000000001 25L108.4 25M112.60000000000001 25L116.80000000000001 25M116.80000000000001 25L125.20000000000002 25M213.4 25L209.20000000000002 25M213.4 25L217.6 25M221.8 25L217.60000000000002 25M221.8 25L226 25M226 25L234.39999999999998 25M314.2 25L310 25M314.2 25L318.4 25M322.6 25L318.40000000000003 25M322.6 25L326.8 25M326.8 25L335.2 25M457 25L452.8 25M457 25L461.2 25M465.40000000000003 25L461.20000000000005 25M465.40000000000003 25L469.6 25M469.6 25L478 25M557.8000000000001 25L553.6 25M557.8000000000001 25L562.0000000000001 25M566.2 25L562 25M566.2 25L570.4000000000001 25M570.4 25L578.8000000000001 25M272.2 43L272.2 34M272.2 43L272.2 52M289 34L289 52M524.2 43L524.2 34M524.2 43L524.2 52M272.2 61L272.2 52M272.2 61L272.2 70M289 61L289 52M289 61L289 70M524.2 61L524.2 52M524.2 61L524.2 70M272.2 79L272.2 70M272.2 79L272.2 88M289 79L289 70M289 79L289 88M524.2 79L524.2 70M524.2 79L524.2 88M255.4 97L251.20000000000002 97M255.4 97L259.6 97M263.8 97L259.6 97M263.8 97L268 97M272.2 97L268 97M272.2 97L272.2 88M289 97L293.2 97M289 97L289 88M297.4 97L293.2 97M297.4 97L301.59999999999997 97M305.8 97L301.6 97M305.8 97L310 97M314.2 97L310 97M314.2 97L318.4 97M322.6 97L318.40000000000003 97M322.6 97L326.8 97M331 97L326.8 97M331 97L335.2 97M339.4 97L335.2 97M339.4 97L343.59999999999997 97M347.8 97L343.6 97M347.8 97L352 97M356.2 97L352 97M356.2 97L360.4 97M364.6 97L360.40000000000003 97M364.6 97L368.8 97M373 97L368.8 97M373 97L377.2 97M381.4 97L377.2 97M381.4 97L385.59999999999997 97M389.8 97L385.6 97M389.8 97L394 97M398.2 97L394 97M398.2 97L402.4 97M406.6 97L402.40000000000003 97M406.6 97L410.8 97M415 97L410.8 97M415 97L419.2 97M423.40000000000003 97L419.20000000000005 97M423.40000000000003 97L427.6 97M431.8 97L427.6 97M431.8 97L436 97M440.2 97L436 97M440.2 97L444.4 97M448.6 97L444.40000000000003 97M448.6 97L452.8 97M457 97L452.8 97M457 97L461.2 97M465.40000000000003 97L461.20000000000005 97M465.40000000000003 97L469.6 97M473.8 97L469.6 97M473.8 97L478 97M482.2 97L478 97M482.2 97L486.4 97M490.6 97L486.40000000000003 97M490.6 97L494.8 97M499 97L494.8 97M499 97L503.2 97M507.40000000000003 97L503.20000000000005 97M507.40000000000003 97L511.6 97M515.8000000000001 97L511.6000000000001 97M515.8000000000001 97L520.0000000000001 97M524.2 97L520 97M524.2 97L524.2 88M272.2 115L272.2 106M272.2 115L272.2 124M272.2 133L276.4 133M272.2 133L272.2 124M280.6 133L276.40000000000003 133M280.6 133L284.8 133M289 133L284.8 133M289 133L293.2 133M465.40000000000003 133L461.20000000000005 133M465.40000000000003 133L469.6 133M473.8 133L469.6 133M473.8 133L478 133M478 133L486.4 133" stroke="#6b7a8c" stroke-width="1.4" fill="none"/>
+<text x="24.4" y="29" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">proposed</text>
+<polygon points="117.00000000000001,21 117.00000000000001,29 126.00000000000001,25" fill="#9fb0c3"/>
+<text x="133.60000000000002" y="29" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">approved</text>
+<polygon points="226.2,21 226.2,29 235.2,25" fill="#9fb0c3"/>
+<text x="242.8" y="29" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">working</text>
+<polygon points="327,21 327,29 336,25" fill="#9fb0c3"/>
+<text x="343.6" y="29" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">final</text>
+<text x="394" y="29" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">report</text>
+<polygon points="469.8,21 469.8,29 478.8,25" fill="#9fb0c3"/>
+<text x="486.40000000000003" y="29" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">checked</text>
+<polygon points="570.6,21 570.6,29 579.6,25" fill="#9fb0c3"/>
+<text x="587.2" y="29" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">resolved</text>
+<polygon points="285,48 293,48 289,38" fill="#9fb0c3"/>
+<text x="360.40000000000003" y="47" textLength="92.4" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">(done=true)</text>
+<text x="116.80000000000001" y="83" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">question</text>
+<text x="192.4" y="83" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">to</text>
+<text x="217.60000000000002" y="83" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">a</text>
+<text x="301.6" y="83" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">answer</text>
+<text x="536.8000000000001" y="83" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">not</text>
+<text x="570.4" y="83" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">met</text>
+<text x="116.80000000000001" y="101" textLength="75.6" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">teammate,</text>
+<text x="200.8" y="101" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">waits</text>
+<text x="301.6" y="137" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">failing</text>
+<text x="368.8" y="137" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">or</text>
+<text x="394" y="137" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">blocked</text>
+<polygon points="478.2,129 478.2,137 487.2,133" fill="#9fb0c3"/>
+<text x="494.8" y="137" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">replaced</text>
+<text x="570.4" y="137" textLength="16.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">by</text>
+<text x="595.6" y="137" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">another</text>
+<text x="662.8000000000001" y="137" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#c9d1d9">member</text>
+</svg>

@@ -1,0 +1,12 @@
+                              YOU
+                               │ request
+                               ▼
+                       [ Orchestrator ] ──► splits into independent parts
+                               │
+            ┌──────────────────┼──────────────────┐
+            ▼                  ▼                  ▼
+      [ Sub-agent A ]    [ Sub-agent B ]    [ Sub-agent C ]      no shared memory,
+            │                  │                  │              no messages
+            └──────────────────┼──────────────────┘
+                               ▼ reports
+                       [ Orchestrator ] ──► integrates, checks ──► report to YOU

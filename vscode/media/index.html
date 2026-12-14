@@ -9,24 +9,22 @@
 <body>
 <header class="brand">
   <svg class="mark" viewBox="205 215 855 710" aria-hidden="true"><path class="ink" fill-rule="evenodd" d="M633 550L695 548Q710 550 720 560L752 605L722 610A48 48 0 0 0 642.8 634.6L542 661L606 574Q617 552 633 550ZM545.2 701.4L652.8 673.4A48 48 0 0 0 734 625L765 628L777 647Q779 656 775 666L761 697L833 725Q845 730 851 741L947 908Q950 915 942 915L911 915Q903 915 898 907L811 764L729 740L710 718L693 719L690 746L613 910Q610 915 603 915L576 915Q569 914 573 907L649 729Q652 723 645 727L620 754Q611 762 598 761L552 754L540 762L455 797L378 910Q375 915 368 915L335 915Q328 914 332 908L418 769Q428 760 441 754L479 737A48 48 0 0 0 545.2 701.4ZM212 712Q211 701 218 691L292 584Q308 560 332 553L440 533Q464 529 481 541L542 598Q551 607 545 619L525 654A48 48 0 0 0 459 721L415 748L368 815Q362 819 345 818L312 817Q297 815 286 804L221 737Q212 726 212 712ZM778 519C792 508 835 506 868 514C935 535 982 600 985 668L983 686Q981 695 970 694C890 688 818 650 760 586Q752 575 754 562Q757 548 778 519ZM850 549C852 546 857 547 863 549C888 557 910 573 920 588Q924 593 917 595C893 601 871 596 860 580C852 569 849 556 850 549Z"/><path fill="none" class="inkline" stroke-width="25" stroke-linejoin="round" d="M793 492L842 388L905 368M890 497L938 442L1012 437"/><g class="ink"><circle cx="917" cy="364" r="30"/><circle cx="1024" cy="437" r="30"/></g><g fill="var(--gold)"><circle cx="498" cy="693" r="31"/><circle cx="690" cy="643" r="31"/></g></svg>
-  <span class="word">MYR<i>MIND</i></span><span class="tag">stigmergy</span><span class="version" title="MYRMIND version">v{version}</span>
+  <span class="word">MYR<i>MIND</i></span><span class="version" title="MYRMIND version">v{version}</span>
+  <span id="chatTitle" class="dim"></span>
+  <nav>
+    <button id="reset" title="New conversation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="histBtn" title="Past work"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5M12 7.5V12l3 2"/></svg></button>
+    <button data-tab="stats" title="Stats and quotas" aria-label="Stats and quotas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/></svg></button>
+    <button data-tab="forum" hidden>Forum</button>
+    <button data-tab="log" title="Usage log" aria-label="Usage log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg></button>
+    <button data-tab="settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/><path d="M10.3 2.8h3.4l.5 2.4 1.7.7 2-1.4 2.4 2.4-1.4 2 .7 1.7 2.4.5v3.4l-2.4.5-.7 1.7 1.4 2-2.4 2.4-2-1.4-1.7.7-.5 2.4h-3.4l-.5-2.4-1.7-.7-2 1.4-2.4-2.4 1.4-2-.7-1.7-2.4-.5v-3.4l2.4-.5.7-1.7-1.4-2 2.4-2.4 2 1.4 1.7-.7z"/></svg></button>
+  </nav>
 </header>
 <div class="trail" aria-hidden="true"></div>
 <div id="setup" class="scroll" hidden></div>
-<nav>
-  <button data-tab="chat" class="on">Chat</button>
-  <button data-tab="stats">Stats</button>
-  <button data-tab="forum" hidden>Forum</button>
-  <button data-tab="log" class="gear" title="Usage log" aria-label="Usage log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg></button>
-  <button data-tab="settings" class="gear" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/><path d="M10.3 2.8h3.4l.5 2.4 1.7.7 2-1.4 2.4 2.4-1.4 2 .7 1.7 2.4.5v3.4l-2.4.5-.7 1.7 1.4 2-2.4 2.4-2-1.4-1.7.7-.5 2.4h-3.4l-.5-2.4-1.7-.7-2 1.4-2.4-2.4 1.4-2-.7-1.7-2.4-.5v-3.4l2.4-.5.7-1.7-1.4-2 2.4-2.4 2 1.4 1.7-.7z"/></svg></button>
-</nav>
 <main>
 <section id="chat" class="on">
   <svg class="backdrop" viewBox="192 190 880 880" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M633 550L695 548Q710 550 720 560L752 605L722 610A48 48 0 0 0 642.8 634.6L542 661L606 574Q617 552 633 550ZM545.2 701.4L652.8 673.4A48 48 0 0 0 734 625L765 628L777 647Q779 656 775 666L761 697L833 725Q845 730 851 741L947 908Q950 915 942 915L911 915Q903 915 898 907L811 764L729 740L710 718L693 719L690 746L613 910Q610 915 603 915L576 915Q569 914 573 907L649 729Q652 723 645 727L620 754Q611 762 598 761L552 754L540 762L455 797L378 910Q375 915 368 915L335 915Q328 914 332 908L418 769Q428 760 441 754L479 737A48 48 0 0 0 545.2 701.4ZM212 712Q211 701 218 691L292 584Q308 560 332 553L440 533Q464 529 481 541L542 598Q551 607 545 619L525 654A48 48 0 0 0 459 721L415 748L368 815Q362 819 345 818L312 817Q297 815 286 804L221 737Q212 726 212 712ZM778 519C792 508 835 506 868 514C935 535 982 600 985 668L983 686Q981 695 970 694C890 688 818 650 760 586Q752 575 754 562Q757 548 778 519ZM850 549C852 546 857 547 863 549C888 557 910 573 920 588Q924 593 917 595C893 601 871 596 860 580C852 569 849 556 850 549Z"/><path fill="none" stroke="currentColor" stroke-width="25" stroke-linejoin="round" d="M793 492L842 388L905 368M890 497L938 442L1012 437"/><g fill="currentColor"><circle cx="917" cy="364" r="30"/><circle cx="1024" cy="437" r="30"/></g><g fill="currentColor"><circle cx="498" cy="693" r="31"/><circle cx="690" cy="643" r="31"/></g></svg>
-  <div class="chatbar"><span id="chatTitle" class="dim"></span><span class="grow"></span>
-    <button id="histBtn" class="ghost" title="Past work"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5M12 7.5V12l3 2"/></svg></button>
-    <button id="reset" class="ghost" title="New conversation"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-  </div>
   <div id="historyPanel" hidden>
     <div id="historyList"></div>
     <div id="historyDetail" hidden>
@@ -39,15 +37,22 @@
   <div id="ask" role="dialog" aria-label="The orchestrator is asking" hidden></div>
   <div class="composer">
     <div id="permMenu" role="menu" hidden></div>
+    <div id="modeMenu" role="menu" hidden></div>
+    <div id="attached" hidden></div>
     <textarea id="input" rows="1" placeholder="Message the orchestrator"></textarea>
     <div class="bar">
-      <select id="model" title="Orchestrator model"></select>
-      <select id="effort" title="Reasoning effort"><option>low</option><option>medium</option><option>high</option></select>
-      <select id="mode" title="Solo: the orchestrator does everything itself. Delegation: it hands independent tasks, in parallel, to agents that do not talk to each other. Team: agents that discuss with each other on the forum. Hive: agents take tasks by themselves, see what the others do, and check each other."><option value="hive">Hive</option><option value="squad">Team</option><option value="subagents">Delegation</option><option value="agent">Solo</option></select>
-      <button id="perm" class="pill" title="What the orchestrator and the agents may do" aria-haspopup="menu" aria-expanded="false"></button>
-      <span class="grow"></span>
-      <button id="stop" class="round" title="Stop">■</button>
-      <button id="send" class="round" title="Send (Enter)">↑</button>
+      <button id="attach" class="tool" title="Attach documents or images. You can also paste them here, or drop them while holding Shift." aria-label="Attach files"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg></button>
+      <button id="modeBtn" class="tool" title="How the orchestrator works" aria-haspopup="menu" aria-expanded="false"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path id="modeIcon"/></svg><span id="modeText"></span></button>
+      <select id="mode" hidden><option value="hive">Hive</option><option value="squad">Team</option><option value="subagents">Delegation</option><option value="agent">Solo</option></select>
+      <span class="duo">
+        <select id="model" title="Orchestrator model"></select>
+        <select id="effort" title="Reasoning effort"><option>low</option><option>medium</option><option>high</option></select>
+      </span>
+      <span class="end">
+      <button id="perm" class="tool" title="What the orchestrator and the agents may do" aria-haspopup="menu" aria-expanded="false"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l5 1.9v3.6c0 3.2-2.1 5.6-5 6.9c-2.9-1.3-5-3.7-5-6.9V3.7z"/></svg><span id="permText"></span></button>
+      <button id="stop" class="round" title="Stop" aria-label="Stop"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5h7v7h-7z"/></svg></button>
+      <button id="send" class="round" title="Send (Enter)" aria-label="Send"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button>
+      </span>
     </div>
   </div>
 </section>
@@ -80,16 +85,6 @@
   <h3>Minimal code</h3>
   <label><input type="checkbox" id="lean"> Write as little code as possible</label>
   <p class="dim">Gives every agent that writes code the <a href="https://github.com/DietrichGebert/ponytail">Ponytail</a> rules: nothing that was not asked for, reuse before writing. A vague request then gets a smaller result. Applies to the next message.</p>
-  <h3>Hive agents</h3>
-  <label><input type="checkbox" id="ephemeral"> One agent per task</label>
-  <p class="dim">Each agent does one task, or checks the deliveries waiting, then stops; the orchestrator opens new ones, also when an agent asks for help. Less waiting and shorter contexts, but each new agent has a starting cost. Applies to the next hive.</p>
-  <h3>Team style</h3>
-  <select id="style">
-    <option value="normal">Normal</option>
-    <option value="office">The Office</option>
-    <option value="grail">The Holy Grail</option>
-  </select>
-  <p class="dim">The Office: your agents are colleagues from a sitcom (diva, worrier, gossip…). The Holy Grail: knights on an absurd quest, led by a weary King Arthur. For fun only: the work stays the same, with a few more tokens spent on banter. Applies to the next team.</p>
   <h3>Orchestrator policy</h3>
   <p class="dim">Read by the orchestrator only: routing, teams, frugality. The list of agents is added automatically. <span id="policySize"></span></p>
   <textarea id="policy" rows="14" spellcheck="false"></textarea>
@@ -100,7 +95,7 @@
   <div id="providers"></div>
   <div class="row"><button id="addProvider" class="alt">+ Provider</button></div>
   <h3>Models</h3>
-  <p class="dim">Tick the models the orchestrator may build agents from (saved at once). The orchestrator’s own model is chosen in the Chat tab, among all of them.</p>
+  <p class="dim">Tick the models the orchestrator may build agents from (saved at once). The orchestrator’s own model is chosen in the chat, among all of them.</p>
   <div id="models"></div>
   <div class="row"><button id="save">Save</button></div>
   <p class="dim">After adding an account: “Save”, “Sign in”, then install the skills and the forum.</p>

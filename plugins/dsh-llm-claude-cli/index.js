@@ -4,16 +4,18 @@
  *
  * The CLI gets no tool of its own: it only decides, as structured output, which
  * dsh tools to call; dsh executes them and calls the model again.
- * Limits: stateless (history resent each call), no token streaming, no images.
+ * Limits: stateless (history resent each call), no token streaming.
+ * Images (and PDF for claude) the user attached are passed to the CLI as such.
  */
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir, homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, extname, join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
+import { isLimit } from '../../forum/limits.mjs'
 
 export const name = 'llm-claude-cli'
 export const inject = ['llm']
@@ -27,6 +29,9 @@ export const Config = z.object({
   command: z.string().default(''),
   instructionsFile: z.string().default(''),
   timeoutMs: z.number().default(300000),
+  // Who answers when this account has no quota left, in order. The whole conversation is resent each call,
+  // so another model carries on where this one stopped.
+  fallbacks: z.array(z.object({ name: z.string(), runtime: z.union(['claude', 'codex']), model: z.string(), effort: z.string().default('medium'), configDir: z.string().default('') })).default([]),
 })
 
 const SCHEMA = JSON.stringify({
@@ -111,6 +116,25 @@ function render(options, instructions) {
   return { system: system.filter(Boolean).join('\n\n'), transcript }
 }
 
+const MEDIA = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.pdf': 'application/pdf' }
+
+// The attached files a model can look at: those listed by the user's messages, and only from the
+// attachments folder of the project (a path written in a message must not open anything else).
+export function attachments(messages, cwd = process.cwd()) {
+  const listed = messages.filter(m => m.role === 'user')
+    .flatMap(m => [...textOf(m).matchAll(/<attachments>\n([\s\S]*?)\n<\/attachments>/g)].flatMap(found => found[1].split('\n')))
+  const found = [...new Set(listed)].flatMap(name => {
+    const media = MEDIA[extname(name).toLowerCase()]
+    if (!media) return []
+    try {
+      const path = realpathSync(join(cwd, name))
+      if (dirname(path) !== join(realpathSync(cwd), '.scratch', 'attachments') || statSync(path).size > 10 * 1024 * 1024) return []
+      return [{ name, path, media }]
+    } catch { return [] }
+  })
+  return found.slice(-8) // resent with every call: the latest only
+}
+
 // The result of a `claude -p` stream, and the tools the model tried to call by itself. The CLI has
 // none, so such a call fails with "No such tool available" and the model then believes the tool is
 // missing, even when the same answer lists other calls.
@@ -145,7 +169,7 @@ class ClaudeCliAdapter extends LlmAdapter {
   }
 
   // Same contract as run(): resolves to { structured_output, usage, is_error, result }.
-  runCodex(model, system, transcript, signal) {
+  runCodex(model, system, transcript, signal, files = []) {
     const { config } = this
     const work = mkdtempSync(join(tmpdir(), 'dsh-codex-'))
     const schema = join(work, 'schema.json')
@@ -154,7 +178,8 @@ class ClaudeCliAdapter extends LlmAdapter {
     const env = { ...process.env, CODEX_HOME: config.configDir || join(homedir(), '.codex') }
     for (const key of Object.keys(env)) if (/^OPENAI_|^CODEX_API_KEY$/.test(key)) delete env[key]
     const off = ['shell_tool', 'unified_exec', 'multi_agent', 'apps', 'plugins'].flatMap(f => ['--disable', f])
-    const args = ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-s', 'read-only', ...off,
+    const images = files.filter(f => f.media !== 'application/pdf').map(f => `--image=${f.path}`)
+    const args = ['exec', ...images, '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-s', 'read-only', ...off,
       '-c', `model_reasoning_effort="${config.effort}"`, '-c', 'project_doc_max_bytes=0', '-m', model,
       '--output-schema', schema, '-o', answer, '--json', '-']
     return new Promise((resolve, reject) => {
@@ -183,7 +208,7 @@ class ClaudeCliAdapter extends LlmAdapter {
     }).finally(() => rmSync(work, { recursive: true, force: true }))
   }
 
-  run(model, system, transcript, signal) {
+  run(model, system, transcript, signal, files = []) {
     const { config } = this
     const work = mkdtempSync(join(tmpdir(), 'dsh-claude-'))
     const systemFile = join(work, 'system.txt')
@@ -193,7 +218,13 @@ class ClaudeCliAdapter extends LlmAdapter {
     for (const key of Object.keys(env)) if (/^ANTHROPIC_|^CLAUDE_CODE_(OAUTH|USE_)/.test(key)) delete env[key]
     const args = ['-p', '--model', model, '--effort', config.effort, '--tools', '', '--safe-mode', '--strict-mcp-config',
       '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence',
-      '--system-prompt-file', systemFile, '--json-schema', SCHEMA, '--output-format', 'stream-json', '--verbose']
+      '--system-prompt-file', systemFile, '--json-schema', SCHEMA, '--output-format', 'stream-json', '--verbose',
+      ...(files.length ? ['--input-format', 'stream-json'] : [])]
+    const prompt = `${transcript}\n${REMINDER}`
+    // Images and PDF travel as content blocks of one user message.
+    const input = !files.length ? prompt : `${JSON.stringify({ type: 'user', message: { role: 'user', content: [
+      ...files.flatMap(f => [{ type: 'text', text: `Attached file ${f.name}:` }, { type: f.media === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: f.media, data: readFileSync(f.path).toString('base64') } }]),
+      { type: 'text', text: prompt }] } })}\n`
     return new Promise((resolve, reject) => {
       const child = spawn(config.command || defaultCommand(), args, { cwd: work, env, signal, timeout: config.timeoutMs })
       let out = ''
@@ -207,8 +238,49 @@ class ClaudeCliAdapter extends LlmAdapter {
         if (result) resolve({ ...result, native })
         else reject(new Error(`claude exited with ${code}: ${(err || out).slice(-500)}`))
       })
-      child.stdin.end(`${transcript}\n${REMINDER}`)
+      child.stdin.end(input)
     }).finally(() => rmSync(work, { recursive: true, force: true }))
+  }
+
+  // One turn with one account.
+  async turn(route, system, transcript, options, files) {
+    const self = { config: route }
+    const run = route.runtime === 'codex' ? this.runCodex : this.run
+    const call = text => run.call(self, route === this.config ? options.model : route.model, system, text, options.signal, files)
+    let result = await call(transcript)
+    // A native tool call ran nothing: ask once more for the same calls through tool_calls.
+    if (result?.native?.length) {
+      const spent = result.usage
+      result = await call(`${transcript}\n<user>\nYour last answer was discarded: you emitted native tool_use blocks (${result.native.join(', ')}), which run nothing and fail with "No such tool available". Those tools exist: answer again, listing every call in tool_calls.\n</user>`)
+      result.usage = added(spent, result.usage)
+    }
+    // A refusal that no tool result supports: ask once more, pointing at the facts.
+    const said = result?.structured_output
+    if (options.tools?.length && said && !(said.tool_calls ?? []).length && CLAIMS_BLOCKED.test(said.text ?? '') && !/<tool_result|<tool /.test(transcript.split('<assistant>').at(-1) ?? '')) {
+      result = await call(`${transcript}\n<assistant>\n${said.text}\n</assistant>\n<user>\nNo tool was called, so that restriction is not real. The tools under <tools> work. Do what was asked now, with tool_calls.\n</user>`)
+    }
+    return result
+  }
+
+  // The account of the configuration, then the others while the previous ones have no quota left.
+  async answer(system, transcript, options, files) {
+    const routes = [this.config, ...(this.config.fallbacks ?? []).map(f => ({ ...f, command: '', timeoutMs: this.config.timeoutMs }))]
+    this.spent ??= new Map() // route → when to try it again
+    const open = routes.filter(r => !(this.spent.get(r.name ?? '') > Date.now()))
+    let limit
+    for (const route of open.length ? open : routes) {
+      try {
+        const result = await this.turn(route, system, transcript, options, files)
+        if (!(result?.is_error && isLimit(result.result))) return { result, route }
+        limit = new Error(String(result.result))
+      } catch (error) {
+        if (!isLimit(error.message)) throw error
+        limit = error
+      }
+      options.signal?.throwIfAborted()
+      this.spent.set(route.name ?? '', Date.now() + 15 * 60 * 1000)
+    }
+    throw limit
   }
 
   async * stream(options) {
@@ -216,23 +288,11 @@ class ClaudeCliAdapter extends LlmAdapter {
     const instructions = this.config.instructionsFile ? readFileSync(this.config.instructionsFile, 'utf8') : ''
     // Instructions are for the main agent loop, not for title or summary calls.
     const { system, transcript } = render(options, options.tools?.length ? instructions : '')
-    let result
+    let result, route
     try {
-      const run = this.config.runtime === 'codex' ? this.runCodex : this.run
-      result = await run.call(this, options.model, system, transcript, options.signal)
-      // A native tool call ran nothing: ask once more for the same calls through tool_calls.
-      if (result?.native?.length) {
-        const spent = result.usage
-        const retry = `${transcript}\n<user>\nYour last answer was discarded: you emitted native tool_use blocks (${result.native.join(', ')}), which run nothing and fail with "No such tool available". Those tools exist: answer again, listing every call in tool_calls.\n</user>`
-        result = await run.call(this, options.model, system, retry, options.signal)
-        result.usage = added(spent, result.usage)
-      }
-      // A refusal that no tool result supports: ask once more, pointing at the facts.
-      const said = result?.structured_output
-      if (options.tools?.length && said && !(said.tool_calls ?? []).length && CLAIMS_BLOCKED.test(said.text ?? '') && !/<tool_result|<tool /.test(transcript.split('<assistant>').at(-1) ?? '')) {
-        const retry = `${transcript}\n<assistant>\n${said.text}\n</assistant>\n<user>\nNo tool was called, so that restriction is not real. The tools under <tools> work. Do what was asked now, with tool_calls.\n</user>`
-        result = await run.call(this, options.model, system, retry, options.signal)
-      }
+      // Title and summary calls (no tools) do not need to look at the attached files.
+      const files = options.tools?.length ? attachments(options.messages) : []
+      ;({ result, route } = await this.answer(system, transcript, options, files))
     } catch (error) {
       options.signal?.throwIfAborted()
       throw new LlmError(`${this.config.runtime} CLI failed: ${error.message}`, 'TRANSPORT')
@@ -240,6 +300,11 @@ class ClaudeCliAdapter extends LlmAdapter {
     const output = result?.structured_output
     if (!result || result.is_error || !output) {
       throw new LlmError(`${this.config.runtime} CLI error: ${String(result?.result ?? 'no structured output').slice(0, 500)}`, 'PROVIDER_ERROR')
+    }
+    // Said once: who is answering instead of the chosen model.
+    if (route !== this.config && options.tools?.length && this.told !== route.name) {
+      this.told = route.name
+      output.text = `⚠️ ${this.config.model}: quota used up, ${route.name} is answering instead.\n\n${output.text ?? ''}`
     }
     let index = 0
     if (output.text) {

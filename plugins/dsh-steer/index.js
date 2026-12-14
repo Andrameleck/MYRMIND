@@ -40,7 +40,8 @@ export function apply(ctx) {
     const comments = take()
     if (!comments.length) return decision
     const extra = comments.map(text => createUserMessage({
-      content: [{ type: 'text', text: `[Comment from the user, written while you were working. Take it into account now, then carry on.]\n${text}` }],
+      // MYRMIND's own notices say so themselves; anything else is the user's.
+      content: [{ type: 'text', text: text.startsWith('[MYRMIND]') ? text : `[Comment from the user, written while you were working. Take it into account now, then carry on.]\n${text}` }],
       source: { kind: 'user' },
     }))
     return { ...decision, messages: [...decision.messages, ...extra] }

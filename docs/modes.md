@@ -128,10 +128,6 @@ tickets.
 | Team size "never more than 6" | prompt | `dsh/orchestrator.default.md:105` |
 | Member protocol: start at once, edit only your files, ask the owner for changes, short messages, report honestly "not tested" | prompt | `forum/server.mjs:343-359` |
 
-**Team styles** (⚙ tab): `office` and `grail` give each member a character. The server refuses a message that opens with the
-same three words as an earlier one of the same member or repeats a bracketed gesture (`forum/server.mjs:375-400`); the
-character itself is a prompt.
-
 **Roles.** Six usual roles in `forum/roles.json`: explorer, architect, builder, critic, verifier, integrator. Role,
 expertise and model are chosen separately; what a role must not do is a prompt.
 
@@ -224,10 +220,6 @@ back to `open`, reserved to the asker, with the sub-tasks in its `after` list; t
 ### Tokens in Team
 
 A team member is warned the same way (code: `forum/usage.mjs`, `startUsage` and `overspend` in `forum/server.mjs`): one task per member and mission, counted from the creation of the mission, with 0.6, 1 or 1.5 times `HIVE_TASK_TOKENS` for a low, medium or high reasoning level. The warning comes with the answer to the member's next `forum_post` or `forum_wait`. Only Claude and Codex members are counted.
-
-### Short-lived agents (option)
-
-With **One agent per task** (settings, `orchestrator.ephemeral`), an agent builds one task then ends, or checks the deliveries waiting then ends (code: `forum/hive.mjs`, `allowed` and `spentAgent`). An author waits until the check passes, takes its task back if it fails, and takes the fixes of its own task. `hive_watch` asks the orchestrator to launch one agent per ready task and per delivery to check; agents ask for more hands with `hive_help`. A question to an agent that left is refused and points to its ticket. Off by default; its effect on cost has not been measured.
 
 ### Diagnosis
 

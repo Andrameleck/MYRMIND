@@ -13,6 +13,31 @@ const ACTIVITIES = [
 ]
 const activity = tool => ACTIVITIES.find(([pattern]) => pattern.test(tool))?.[1] ?? 'Working'
 
+// Files the user attaches are copied into the project, so that every agent can open them by path.
+const ATTACHED = '.scratch/attachments'
+const MAX_ATTACHMENT = 20 * 1024 * 1024
+// files: [{ name, data (base64) }] or [{ path }]. Returns the paths relative to the project.
+function saveAttachments(cwd, files) {
+  const dir = path.join(cwd, ATTACHED)
+  fs.mkdirSync(dir, { recursive: true })
+  // They are the user's documents: never committed with the project.
+  if (!fs.existsSync(path.join(dir, '.gitignore'))) fs.writeFileSync(path.join(dir, '.gitignore'), '*\n')
+  return files.map(file => {
+    const name = path.basename(String(file.path ?? file.name ?? '')).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[.-]+/, '').slice(-80) || 'file'
+    const data = file.path ? null : Buffer.from(String(file.data ?? ''), 'base64')
+    if (file.path && !fs.statSync(file.path).isFile()) throw new Error(`${name} is not a file`)
+    if ((data ? data.length : fs.statSync(file.path).size) > MAX_ATTACHMENT) throw new Error(`${name} is larger than 20 MB`)
+    let target = path.join(dir, name)
+    for (let n = 2; fs.existsSync(target); n++) target = path.join(dir, `${path.parse(name).name}-${n}${path.extname(name)}`)
+    if (data) fs.writeFileSync(target, data)
+    else fs.copyFileSync(file.path, target)
+    return `${ATTACHED}/${path.basename(target)}`
+  })
+}
+
+// Added to the message. plugins/dsh-llm-claude-cli reads this block to show the images to the orchestrator.
+const attachmentNote = files => files.length ? `\n\n<attachments>\n${files.join('\n')}\n</attachments>\nFiles attached by the user, saved in the project. Images are shown to you directly when your model can see them; open the others with your tools (Office files are zip archives: extract their text with a command). The agents you launch see none of this: give them these paths.` : ''
+
 class Session {
   constructor(root, cwd, state, onChange) {
     this.root = root
@@ -37,8 +62,8 @@ class Session {
 
   get busy() { return this.child !== null }
 
-  send(text, writable = []) {
-    if (this.busy || !text.trim()) return
+  send(text, writable = [], files = []) {
+    if (this.busy || (!text.trim() && !files.length)) return
     const config = require(path.join(this.root, 'lib', 'config.js'))
     const loaded = config.generate()
     // The sandbox of the orchestrator and of the API agents (dsh/orchestrator.patch.yml).
@@ -49,9 +74,10 @@ class Session {
     const steer = `${events}.steer`
     fs.writeFileSync(steer, '', { mode: 0o600 })
     this.steerFile = steer
-    const request = { title: text.slice(0, 120), at: Date.now(), mode: loaded.orchestrator?.mode ?? 'hive', agents: [], threads: [] }
+    const names = files.map(f => path.basename(f))
+    const request = { title: (text.trim() || names.join(', ')).slice(0, 120), at: Date.now(), mode: loaded.orchestrator?.mode ?? 'hive', agents: [], threads: [] }
     this.state.requests.push(request)
-    this.state.messages.push({ who: 'user', text })
+    this.state.messages.push({ who: 'user', text, ...(files.length && { files: names }) })
     const patch = name => ['--patch', path.join(this.root, 'dsh', name)]
     const args = ['--profile', 'agents-cli', ...patch('agents.patch.yml'), ...patch('orchestrator.patch.yml'), ...patch('orchestrator.model.yml'),
       '--json', ...(this.state.sessionId ? ['--session-id', this.state.sessionId] : []), '-']
@@ -96,7 +122,7 @@ class Session {
     child.on('error', e => { errors = e.message; finish(-1) })
     child.on('close', finish)
     child.stdin.on('error', () => {})
-    child.stdin.end(this.resumeNote() + text)
+    child.stdin.end(this.resumeNote() + text + attachmentNote(files))
     this.state.resumed = false
     this.onChange()
   }
@@ -158,10 +184,10 @@ class Session {
   }
 
   // A comment for the running turn: picked up before the orchestrator's next step.
-  steer(text) {
-    if (!this.busy || !this.steerFile || !text.trim()) return false
-    fs.appendFileSync(this.steerFile, `${JSON.stringify(text.trim())}\n`)
-    this.state.messages.push({ who: 'user', text })
+  steer(text, files = []) {
+    if (!this.busy || !this.steerFile || (!text.trim() && !files.length)) return false
+    fs.appendFileSync(this.steerFile, `${JSON.stringify(text.trim() + attachmentNote(files))}\n`)
+    this.state.messages.push({ who: 'user', text, ...(files.length && { files: files.map(f => path.basename(f)) }) })
     this.onChange()
     return true
   }
@@ -172,6 +198,11 @@ class Session {
       const found = JSON.parse(fs.readFileSync(path.join(this.root, 'config', 'efforts.json'), 'utf8'))[id]
       return found?.levels.length ? level ?? 'medium' : level
     } catch { return level }
+  }
+
+  // An agent stopped for lack of quota: the human is told, the orchestrator has been asked to hand the task over.
+  exhausted(request, e) {
+    this.state.messages.push({ who: 'notice', text: `⚠️ ${e.agent}: quota used up (${e.message}). ${e.next ? `Its task is being handed to ${e.next}.` : 'No other provider can take its task over.'}` })
   }
 
   dshEvent(request, e) {
@@ -200,7 +231,7 @@ class Session {
     }
     if (e.type === 'tool_call') {
       if (e.tool === 'mcp__forum__forum_team') {
-        request.team = (e.input.members || []).map(m => ({ agent: m.agent, grade: m.grade, role: [m.role, m.expertise].filter(Boolean).join(' — '), personality: m.personality, duty: m.tasks, effort: this.effortOf(m.agent, m.effort) }))
+        request.team = (e.input.members || []).map(m => ({ agent: m.agent, grade: m.grade, role: [m.role, m.expertise].filter(Boolean).join(' — '), duty: m.tasks, effort: this.effortOf(m.agent, m.effort) }))
       }
       if (e.tool.startsWith('agent_')) {
         // agent_<model> or agent_<model>__<reasoning level>
@@ -209,7 +240,7 @@ class Session {
         // Copies of an agent are told apart by the "You are <name> (<id>)" of their task.
         const name = new RegExp(`You are ([^()\\n"\\\\]{1,40}) \\(${id}\\)`).exec(JSON.stringify(e.input))?.[1].trim()
         const member = request.team?.find(m => m.agent === id && m.name === name) ?? request.team?.find(m => m.agent === id)
-        request.agents.push({ id, name, effort: this.effortOf(id, level), grade: member?.grade, role: member?.role, personality: member?.personality, duty: member?.duty, callId: e.callId, task: e.input.description || '', status: 'requested' })
+        request.agents.push({ id, name, effort: this.effortOf(id, level), grade: member?.grade, role: member?.role, duty: member?.duty, callId: e.callId, task: e.input.description || '', status: 'requested' })
       }
       if (e.tool.startsWith('mcp__forum__') && e.input.thread && !request.threads.includes(e.input.thread)) request.threads.push(e.input.thread)
     }
@@ -228,12 +259,6 @@ class Session {
         const pairs = names[1].trim().split(', ').map(p => p.split('='))
         pairs.forEach(([, name], i) => { if (request.team?.[i]) request.team[i].name = name })
       }
-      // "The Office": the personalities actually given, by member name.
-      const traits = /\npersonalities: (\{.*\})/.exec(String(e.result))
-      if (traits) try {
-        const given = JSON.parse(traits[1])
-        for (const m of request.team ?? []) m.personality = given[m.name] ?? m.personality
-      } catch {}
     }
   }
 
@@ -250,6 +275,7 @@ class Session {
   }
 
   agentEvent(request, e) {
+    if (e.event === 'exhausted') return this.exhausted(request, e)
     if (e.event === 'tool') {
       const agent = request.agents.find(a => (e.runId ? a.runId === e.runId : a.id === e.agent && (!e.instance || a.name === e.instance)))
       this.step(e.instance ?? agent?.name ?? e.agent ?? agent?.id ?? 'agent', `${e.key}:${e.id}`, { name: e.name, title: e.title, input: e.input })
@@ -335,4 +361,4 @@ function hiveActivity(cwd, ids) {
   }))
 }
 
-module.exports = { Session, projectUsage, usageLines, usageTable, hiveActivity }
+module.exports = { Session, projectUsage, usageLines, usageTable, hiveActivity, saveAttachments, ATTACHED }

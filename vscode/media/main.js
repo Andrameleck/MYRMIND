@@ -107,22 +107,51 @@ function parseThread(thread) {
   return { id: thread.id, title: head.replace(/^# /, '').trim(), entries, members, board: thread.board ?? '', waiting: thread.waiting ?? [], waitsFor: thread.waitsFor ?? {} }
 }
 
-document.querySelectorAll('nav button').forEach(button => {
-  button.onclick = () => {
-    document.querySelectorAll('nav button, section').forEach(n => n.classList.remove('on'))
-    button.classList.add('on')
-    $(button.dataset.tab).classList.add('on')
-    if (button.dataset.tab === 'log') vscode.postMessage({ type: 'usageLog' })
-    if (button.dataset.tab === 'stats' && !state.quotas && !state.loadingQuotas) vscode.postMessage({ type: 'quotas' })
-  }
+// The chat is the view; each of the other views has a button that opens it, then closes it.
+function showTab(tab) {
+  document.querySelectorAll('nav button[data-tab], section').forEach(n => n.classList.toggle('on', n.id === tab || n.dataset.tab === tab))
+  if (tab === 'log') vscode.postMessage({ type: 'usageLog' })
+  if (tab === 'stats' && !state.quotas && !state.loadingQuotas) vscode.postMessage({ type: 'quotas' })
+}
+document.querySelectorAll('nav button[data-tab]').forEach(button => {
+  button.onclick = () => showTab(button.classList.contains('on') ? 'chat' : button.dataset.tab)
 })
 
 const grow = () => { $('input').style.height = 'auto'; $('input').style.height = `${$('input').scrollHeight}px` }
+let files = [] // saved in the project by the extension, sent with the next message
+const showFiles = () => {
+  $('attached').hidden = !files.length
+  $('attached').replaceChildren(...files.map(f => el('button', { className: 'file', title: `Remove ${f}`, textContent: `${f.split('/').pop()} ✕`, onclick: () => { files = files.filter(x => x !== f); showFiles() } })))
+}
+const attachBlobs = async list => {
+  const read = blob => new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve({ name: blob.name, data: reader.result.split(',')[1] })
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+  vscode.postMessage({ type: 'attachData', files: await Promise.all([...list].filter(b => b.size <= 20 * 1024 * 1024).map(read)) })
+}
+$('attach').onclick = () => vscode.postMessage({ type: 'attach' })
+$('input').onpaste = e => {
+  if (!e.clipboardData.files.length) return
+  e.preventDefault()
+  attachBlobs(e.clipboardData.files)
+}
+document.addEventListener('dragover', e => e.preventDefault())
+document.addEventListener('drop', e => {
+  e.preventDefault()
+  if (e.dataTransfer.files.length) return attachBlobs(e.dataTransfer.files)
+  const uris = e.dataTransfer.getData('text/uri-list').split(/\r?\n/).filter(u => u && !u.startsWith('#') && !/^https?:/.test(u))
+  if (uris.length) vscode.postMessage({ type: 'attachUris', uris })
+})
 const submit = () => {
   const text = $('input').value.trim()
-  if (!text || !state.folder) return
+  if ((!text && !files.length) || !state.folder) return
   // While the orchestrator works, the text is a comment injected into the running turn.
-  vscode.postMessage({ type: state.busy ? 'steer' : 'send', text })
+  vscode.postMessage({ type: state.busy ? 'steer' : 'send', text, files })
+  files = []
+  showFiles()
   $('input').value = ''
   grow()
 }
@@ -131,16 +160,53 @@ $('input').oninput = grow
 $('input').onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() }
 }
+// [mode, name, what it means, drawing]: a honeycomb, agents talking, a hand-out to several, a lone agent.
+const MODE_LIST = [
+  ['hive', 'Hive', 'Agents take tasks by themselves, see what the others do, and check each other.', 'M8 1.5l2.8 1.6v3.2L8 7.9L5.2 6.3V3.1zM5.2 7.9L8 9.5v3.2l-2.8 1.6l-2.8-1.6V9.5zM10.8 7.9l2.8 1.6v3.2l-2.8 1.6L8 12.7V9.5z'],
+  ['squad', 'Team', 'Agents discuss with each other on the forum.', 'M1.8 2.8h8.4v6H6.4L3.6 11V8.8H1.8zM12 6h2.2v6h-1.6v2.2L9.8 12H7.4v-1'],
+  ['subagents', 'Delegation', 'Independent tasks go, in parallel, to agents that do not talk to each other.', 'M8 2v4M3 10V8.5L8 6l5 2.5V10M8 6v4M3 11.2v2M8 11.2v2M13 11.2v2'],
+  ['agent', 'Solo', 'The orchestrator does everything itself.', 'M8 2.3a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4M3 14c0-2.8 2.2-4.6 5-4.6s5 1.8 5 4.6'],
+]
+const modeIcon = d => {
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  const path = document.createElementNS(ns, 'path')
+  svg.setAttribute('class', 'icon')
+  svg.setAttribute('viewBox', '0 0 16 16')
+  path.setAttribute('d', d)
+  svg.append(path)
+  return svg
+}
+function showModes(open) {
+  $('modeMenu').hidden = !open
+  $('modeBtn').setAttribute('aria-expanded', open)
+}
+// The hidden list holds the value; the button and its menu show it with its drawing.
+function renderMode() {
+  const [, name, , d] = MODE_LIST.find(m => m[0] === $('mode').value) ?? MODE_LIST[0]
+  $('modeIcon').setAttribute('d', d)
+  $('modeText').textContent = name
+  $('modeBtn').disabled = $('mode').disabled
+  if ($('mode').disabled) showModes(false)
+  $('modeMenu').replaceChildren(...MODE_LIST.map(([id, label, help, path]) => el('button', { className: `choice${id === $('mode').value ? ' on' : ''}`, onclick: () => {
+    showModes(false)
+    $('mode').value = id
+    renderMode()
+    choose()
+  } }, modeIcon(path), el('div', {}, el('b', { textContent: label }), el('span', { className: 'dim', textContent: help })))))
+}
+$('modeBtn').onclick = e => { e.stopPropagation(); showPermissions(false); showModes($('modeMenu').hidden) }
+document.addEventListener('click', e => { if (!$('modeMenu').contains(e.target)) showModes(false) })
+document.addEventListener('keydown', e => { if (e.key === 'Escape') showModes(false) })
 const choose = () => vscode.postMessage({ type: 'orchestrator', agent: $('model').value, effort: $('effort').value, mode: $('mode').value })
 $('model').onchange = choose
 $('effort').onchange = choose
 $('mode').onchange = choose
-for (const [id, type] of [['stop', 'stop'], ['reset', 'reset'], ['refresh', 'quotas'], ['install', 'install'], ['addSkill', 'addSkill']]) {
+for (const [id, type] of [['stop', 'stop'], ['refresh', 'quotas'], ['install', 'install'], ['addSkill', 'addSkill']]) {
   $(id).onclick = () => vscode.postMessage({ type })
 }
+$('reset').onclick = () => { showTab('chat'); vscode.postMessage({ type: 'reset' }) }
 $('lean').onchange = () => vscode.postMessage({ type: 'lean', on: $('lean').checked })
-$('ephemeral').onchange = () => vscode.postMessage({ type: 'ephemeral', on: $('ephemeral').checked })
-$('style').onchange = () => vscode.postMessage({ type: 'style', style: $('style').value })
 $('addProvider').onclick = () => { draft.providers.push({ id: '', type: '' }); renderSettings() }
 $('save').onclick = () => vscode.postMessage({ type: 'save', config: draft })
 const reply = () => {
@@ -264,7 +330,7 @@ function consoleOf({ node, steps }) {
 }
 
 function chatMessage(m) {
-  if (m.who !== 'agent') return el('div', { className: `msg ${m.who}` }, ...(m.who === 'orchestrator' ? markdown(readable(m.text)) : [m.text]))
+  if (m.who !== 'agent') return el('div', { className: `msg ${m.who}` }, ...(m.who === 'orchestrator' ? markdown(readable(m.text)) : [m.text, ...(m.files ?? []).map(name => el('span', { className: 'file', textContent: `📎 ${name}` }))]))
   // A reaction looks like any message. It gets an emoji when the agent put none.
   if (m.type === 'REACTION' && !/^\p{Extended_Pictographic}/u.test(m.text)) m = { ...m, text: `💬 ${m.text}` }
   const name = m.author.replace(/ \(.*\)$/, '')
@@ -287,7 +353,7 @@ function renderChat() {
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || messages.at(-1)?.who === 'user'
     box.replaceChildren(...(messages.length
       ? conversation(messages)
-      : [el('p', { className: 'empty dim', textContent: empty ? 'Welcome. Add a provider in the ⚙ tab (subscription, API key or local server), then “Save”.' : state.folder ? 'The colony is ready: what do you want to build?' : 'Open a project folder to start.' })]))
+      : [el('p', { className: 'empty dim', textContent: empty ? 'Welcome. Add a provider in ⚙ Settings (subscription, API key or local server), then “Save”.' : state.folder ? 'The colony is ready: what do you want to build?' : 'Open a project folder to start.' })]))
     if (atEnd) box.scrollTop = box.scrollHeight
   }
   const request = state.session?.requests.at(-1)
@@ -305,7 +371,7 @@ function renderChat() {
 function renderPicker() {
   const config = state.config
   if (!config) return
-  const down = new Set((state.quotas?.list ?? []).filter(q => q.error).map(q => q.id))
+  const down = new Set((state.quotas?.list ?? []).filter(q => q.signedOut).map(q => q.id))
   const silent = id => state.health?.[id]?.ok === false
   const absent = a => state.clients?.[a.type]?.found === false
   if (changed('picker', [config.agents, [...down], config.agents.map(a => silent(a.id)), state.clients])) {
@@ -326,6 +392,7 @@ function renderPicker() {
   $('effort').disabled = state.busy || !levels.length
   $('mode').value = config.orchestrator.mode ?? 'hive'
   $('mode').disabled = state.busy
+  renderMode()
   renderPermissions()
 }
 
@@ -341,7 +408,7 @@ function showPermissions(open) {
 }
 function renderPermissions() {
   const level = state.permissions ?? 'project'
-  $('perm').textContent = PERMISSIONS.find(p => p[0] === level)[1]
+  $('permText').textContent = PERMISSIONS.find(p => p[0] === level)[1]
   $('perm').classList.toggle('danger', level === 'full')
   $('perm').disabled = state.busy
   if (state.busy) showPermissions(false)
@@ -352,7 +419,7 @@ function renderPermissions() {
       if (id !== level) vscode.postMessage({ type: 'permissions', level: id })
     } }, el('b', { textContent: `${name}${id === level ? '  ✓' : ''}` }), el('span', { className: 'dim', textContent: text }))))
 }
-$('perm').onclick = e => { e.stopPropagation(); showPermissions($('permMenu').hidden) }
+$('perm').onclick = e => { e.stopPropagation(); showModes(false); showPermissions($('permMenu').hidden) }
 document.addEventListener('click', e => { if (!$('permMenu').contains(e.target)) showPermissions(false) })
 document.addEventListener('keydown', e => { if (e.key === 'Escape') showPermissions(false) })
 
@@ -439,7 +506,6 @@ function memberRow(a, name, usage, teamSpent) {
     el('div', { className: 'who' },
       el('div', { className: 'line' }, el('b', { textContent: name }), tag(a.id), effortTag(a.effort)),
       el('div', { className: 'dim role', textContent: role }),
-      a.personality ? el('div', { className: 'dim role', textContent: `🎭 ${a.personality}` }) : null,
       now || warned ? el('div', { className: 'labels' }, now ? label(now) : null, warned ? label(`over budget${warned > 1 ? ` ×${warned}` : ''}`, 'warn') : null) : null,
       measures ? el('div', { className: 'numbers', textContent: measures, title: 'Model calls, mean input per call, duration' }) : null,
       el('progress', { className: 'share', max: Math.max(teamSpent, 1), value: used }),
@@ -463,7 +529,7 @@ function renderTeam() {
   for (const r of state.session?.requests ?? []) {
     // The team exists as soon as forum_team answers: members not launched yet show as "planned".
     const planned = (r.team ?? []).filter(m => m.name && !r.agents.some(a => (a.name ?? a.id) === m.name))
-      .map(m => ({ id: m.agent, name: m.name, effort: m.effort, grade: m.grade, role: m.role, personality: m.personality, duty: m.duty, task: m.duty, status: 'planned' }))
+      .map(m => ({ id: m.agent, name: m.name, effort: m.effort, grade: m.grade, role: m.role, duty: m.duty, task: m.duty, status: 'planned' }))
     const members = [...r.agents, ...planned]
     if (!members.length) continue
     // One card per team; sub-agent and solo runs of the conversation share a single "Delegation" card.
@@ -616,7 +682,7 @@ function showHistory(index, st) {
   renderHistory()
 }
 const closeHistory = () => { viewed = null; $('historyPanel').hidden = true; renderHistory() }
-$('histBtn').onclick = () => { if ($('historyPanel').hidden) { viewed = null; $('historyPanel').hidden = false; renderHistory() } else closeHistory() }
+$('histBtn').onclick = () => { if (!$('chat').classList.contains('on')) { showTab('chat'); $('historyPanel').hidden = true }; if ($('historyPanel').hidden) { viewed = null; $('historyPanel').hidden = false; renderHistory() } else closeHistory() }
 $('historyBack').onclick = () => { viewed = null; renderHistory() }
 $('historyResume').onclick = () => { if (viewed !== null) { vscode.postMessage({ type: 'historyResume', index: viewed }); viewed = null; closeHistory() } }
 
@@ -648,11 +714,11 @@ function localState(provider) {
 function renderQuota() {
   $('refresh').disabled = state.loadingQuotas
   if (!changed('quota', [state.quotas, state.loadingQuotas, state.health])) return
-  $('quotas').replaceChildren(...(state.loadingQuotas ? [el('p', { className: 'dim', textContent: 'Checking the accounts…' })] : (state.quotas?.list ?? []).map(q =>
+  $('quotas').replaceChildren(...(state.loadingQuotas && !state.quotas ? [el('p', { className: 'dim', textContent: 'Checking the accounts…' })] : (state.quotas?.list ?? []).map(q =>
     el('div', { className: 'gauge', title: q.error ?? (q.local ?? q.plan ?? '') },
       el('div', { className: 'name', textContent: q.id }),
       el('div', { className: 'tubes' }, ...(q.windows ?? []).map(tube),
-        q.windows ? null : el('div', { className: 'dim state', textContent: q.api ? localState(q.id) : '⚠ unavailable' }))))))
+        q.windows?.length ? null : el('div', { className: 'dim state', textContent: q.api ? localState(q.id) : q.windows ? 'no usage reported' : q.signedOut ? '⚠ not signed in' : '⚠ unavailable' }))))))
 }
 
 let wikiOn = false, wikiFor = null
@@ -851,7 +917,7 @@ function providerCard(p) {
 function renderSettings() {
   if (!draft) return
   const o = draft.orchestrator
-  $('orchestrator').replaceChildren(o.agent ? `Orchestrator: ${o.agent} (${o.effort}), chosen in the Chat tab.` : 'No orchestrator yet: add a provider below, then “Save”.')
+  $('orchestrator').replaceChildren(o.agent ? `Orchestrator: ${o.agent} (${o.effort}), chosen in the chat.` : 'No orchestrator yet: add a provider below, then “Save”.')
   $('providers').replaceChildren(...draft.providers.map(providerCard))
   draft.models = draft.models.filter(m => draft.providers.some(p => p.id === m.provider))
   draft.providers.forEach(fetchModels)
@@ -896,7 +962,7 @@ function renderSetup(s) {
     repair('dsh'),
     ready && boxes.length ? el('p', { textContent: 'Models found on this machine:' }) : null,
     ...(ready ? boxes.map(({ p, box }) => el('label', { className: 'choice' }, box, el('span', {}, p.label, el('span', { className: 'dim', textContent: ` (${p.note})` })))) : []),
-    ready ? el('p', { className: 'dim', textContent: `${boxes.length ? 'You can add others' : 'Then add the models of your choice'} in the ⚙ tab: an API, a local server or a subscription.` }) : null,
+    ready ? el('p', { className: 'dim', textContent: `${boxes.length ? 'You can add others' : 'Then add the models of your choice'} in ⚙ Settings: an API, a local server or a subscription.` }) : null,
     el('div', { className: 'row' },
       ready ? el('button', { textContent: 'Start', onclick: e => {
         e.target.disabled = true
@@ -920,13 +986,14 @@ function renderSetup(s) {
 window.addEventListener('message', ({ data }) => {
   if (data.type === 'setup') return renderSetup(data)
   if (data.type === 'models') return receiveModels(data)
+  if (data.type === 'attached') { files = [...new Set([...files, ...data.files])]; return showFiles() }
   if (data.type === 'policy') return setPolicy(data.text)
   if (data.type === 'saved') {
     for (const p of draft?.providers ?? []) delete p.key
     catalogs.clear() // a server that refused without a key may answer now
     return renderSettings()
   }
-  if (data.type === 'restore') { if (!$('input').value) { $('input').value = data.text; grow() } return }
+  if (data.type === 'restore') { if (!$('input').value) { $('input').value = data.text; grow() } files = [...new Set([...files, ...(data.files ?? [])])]; return showFiles() }
   if (data.type === 'forumPosted') return ($('reply').value = '') // kept if the post failed
   if (data.type === 'copied') {
     $('logCopy').textContent = data.count ? `Copied (${data.count})` : 'Nothing to copy'
@@ -952,14 +1019,11 @@ window.addEventListener('message', ({ data }) => {
   // Rebuild the form only when the saved file changes, not on every refresh.
   // Ticking a model does not rebuild it: edits not saved yet stay in the form.
   if (data.config) $('lean').checked = data.config.orchestrator?.lean === true
-  if (data.config) $('ephemeral').checked = data.config.orchestrator?.ephemeral === true
-  if (data.config) $('style').value = data.config.style ?? 'normal'
-  const { agents, models, style, ...rest } = data.config ?? {} // agents: derived from the models; style: saved at once
+  const { agents, models, ...rest } = data.config ?? {} // agents: derived from the models
   if (data.config && changed('config', [rest, models.map(({ worker, ...m }) => m), data.savedKeys])) {
     draft = JSON.parse(JSON.stringify(data.config))
     renderSettings()
   } else if (data.config && draft) {
-    draft.style = data.config.style // not undone by a later “Save”
     draft.orchestrator = data.config.orchestrator
   }
 })

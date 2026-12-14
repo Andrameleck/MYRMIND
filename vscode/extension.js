@@ -234,6 +234,13 @@ function activate(context) {
     push()
   }
 
+  // Read again while the view is open: a quota moves during a task and comes back hours later. No model is called.
+  const QUOTA_EVERY = 3 * 60 * 1000
+  const stale = () => !needsSetup() && views.size && Date.now() - (quotas?.at ?? 0) >= QUOTA_EVERY
+  const quotaTimer = setInterval(() => { if (stale()) refreshQuotas() }, 30000)
+  quotaTimer.unref?.()
+  context.subscriptions.push({ dispose: () => clearInterval(quotaTimer) })
+
   async function refreshQuotas() {
     if (loadingQuotas) return
     loadingQuotas = true
@@ -300,8 +307,22 @@ function activate(context) {
     return true
   }
 
+  // Paths sent back by the view: only files we saved ourselves are passed on.
+  const attached = list => (Array.isArray(list) ? list : []).filter(f => typeof f === 'string' && path.posix.dirname(f) === require('./session.js').ATTACHED && fs.existsSync(path.join(folder(), f)))
+  const attachFiles = files => {
+    if (!folder()) return fail(new Error('open a project folder first'))
+    post({ type: 'attached', files: require('./session.js').saveAttachments(folder(), files) })
+  }
+
   const handlers = {
     prepare,
+    attach: async () => {
+      const picked = await vscode.window.showOpenDialog({ canSelectMany: true, title: 'Files to send to the agents', openLabel: 'Attach' })
+      if (picked) attachFiles(picked.map(u => ({ path: u.fsPath })))
+    },
+    // Pasted or dropped in the view: its content, or the address of a file dragged from the explorer.
+    attachData: m => attachFiles(m.files),
+    attachUris: m => attachFiles(m.uris.map(u => ({ path: vscode.Uri.parse(u, true).fsPath }))),
     // Only the commands found here are run, never one sent by the view.
     fix: m => { const fix = found?.fixes.find(f => f.name === m.name); if (fix) repair(fix) },
     recheck: () => { found = null; setupError = ''; pushSetup() },
@@ -330,27 +351,15 @@ function activate(context) {
     send: async m => {
       if (!folder()) return fail(new Error('open a project folder first'))
       if (!vscode.workspace.isTrusted) return fail(new Error('the folder must be trusted (Workspace Trust)'))
-      if (!lib('config.js').load().agents.length) { post({ type: 'restore', text: m.text }); return fail(new Error('no model yet: add a provider in the ⚙ tab, then “Save”')) }
+      if (!lib('config.js').load().agents.length) { post({ type: 'restore', text: m.text, files: m.files }); return fail(new Error('no model yet: add a provider in ⚙ Settings, then “Save”')) }
       const { permissionsOf, load } = lib('config.js')
-      if (!await ensureRuntimes(load().providers)) return post({ type: 'restore', text: m.text })
-      if (permissionsOf(load()) !== 'full' && !await allowFolders(m.text)) { post({ type: 'restore', text: m.text }); return vscode.window.showInformationMessage('MYRMIND: message not sent (folder not allowed).') }
-      getSession().send(m.text, [...new Set([...once, ...always()].map(real).filter(Boolean))])
-    },
-    ephemeral: m => {
-      const config = lib('config.js').load()
-      config.orchestrator = { ...config.orchestrator, ephemeral: Boolean(m.on) }
-      lib('config.js').save(config)
-      push()
+      if (!await ensureRuntimes(load().providers)) return post({ type: 'restore', text: m.text, files: m.files })
+      if (permissionsOf(load()) !== 'full' && !await allowFolders(m.text)) { post({ type: 'restore', text: m.text, files: m.files }); return vscode.window.showInformationMessage('MYRMIND: message not sent (folder not allowed).') }
+      getSession().send(m.text, [...new Set([...once, ...always()].map(real).filter(Boolean))], attached(m.files))
     },
     lean: m => {
       const config = lib('config.js').load()
       config.orchestrator = { ...config.orchestrator, lean: Boolean(m.on) }
-      lib('config.js').save(config)
-      push()
-    },
-    style: m => {
-      const config = lib('config.js').load()
-      config.style = ['office', 'grail'].includes(m.style) ? m.style : 'normal'
       lib('config.js').save(config)
       push()
     },
@@ -367,10 +376,10 @@ function activate(context) {
       push()
     },
     steer: m => {
-      if (!session?.steer(m.text)) return
+      if (!session?.steer(m.text, attached(m.files))) return
       // The thread gets it too: it reaches the members of a team, and wakes the orchestrator of a hive.
       const thread = session.state.requests.at(-1)?.squadThread
-      if (thread && m.text.trim().length <= 600) handlers.forumPost({ id: thread, text: m.text })
+      if (thread && m.text.trim() && m.text.trim().length <= 600) handlers.forumPost({ id: thread, text: m.text })
     },
     stop: () => session?.stop(),
     reset: async () => {

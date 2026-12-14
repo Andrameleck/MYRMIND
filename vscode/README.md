@@ -19,7 +19,7 @@ The engine is [dsh (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-h
 
 1. Install [Node.js](https://nodejs.org) 20 or later, then dsh, the engine MYRMIND runs on: `npm install -g @deepseek-ai/dsh@0.2.2-rc.5`
 2. Install this extension and open the MYRMIND view. It checks both (at each launch, with an **Install** or **Update** button if needed), shows the models you can already use (local servers, API keys, subscriptions), and you click **Start**.
-3. Add other providers in the ⚙ tab: for an API, just paste your key. It stays on your computer, in a file only you can read.
+3. Add other providers in ⚙ Settings: for an API, just paste your key. It stays on your computer, in a file only you can read.
 
 No provider is required: use an API (Gemini, Mistral, OpenAI…), a local server (Ollama, LM Studio…) or a [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://github.com/openai/codex) subscription. The connector of a subscription is only downloaded if you add it.
 
@@ -38,9 +38,17 @@ Hive is the current default setting; none has been shown to perform better than 
 
 Agents talk in the chat, with the command each one is running under its message; the orchestrator's messages are blue. File paths are clickable. You can write while they work. In Hive mode, the orchestrator is instructed to ask for plan approval. While it supervises, a usage notification for instrumented Claude/Codex agents can ask whether to continue or wrap up; this is not a hard token cap.
 
+## Send documents and images
+
+Attach files with 📎, paste them, or drop them on the message box while holding Shift (20 MB per file). They are copied to `.scratch/attachments/`, which is excluded from git, so that every agent can open them by path. A Claude orchestrator sees images and PDF files directly, a Codex one sees images. Office files are archives: the agents extract their text with a command, within your permissions.
+
 ## You decide which models work
 
-In the ⚙ tab, tick the models the agents may use, for example only the free ones. The orchestrator's own model is your choice, in the chat.
+In ⚙ Settings, tick the models the agents may use, for example only the free ones. The orchestrator's own model is your choice, in the chat.
+
+## When a quota runs out
+
+Quotas are read again every few minutes while the view is open. When a subscription runs out during a task, a Claude or Codex orchestrator is relayed by another subscription, and an agent's task is handed to a similar agent of another provider, free or paid: the conversation says so. Agents reached through an API are not watched.
 
 ## You decide what the agents may do
 
@@ -48,7 +56,7 @@ A selector under the message box applies to the orchestrator and every agent: **
 
 ## Agent skills
 
-The agents use [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT licence): test-driven development, bug diagnosis, code review, design and more. They come with the extension; skills of yours with the same name are kept. You can add your own from the ⚙ tab (a folder with a `SKILL.md` file), which also shows how many the agents have.
+The agents use [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT licence): test-driven development, bug diagnosis, code review, design and more. They come with the extension; skills of yours with the same name are kept. You can add your own from ⚙ Settings (a folder with a `SKILL.md` file), which also shows how many the agents have.
 
 ## It asks before it guesses
 

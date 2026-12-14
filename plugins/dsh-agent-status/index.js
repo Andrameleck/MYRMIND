@@ -2,7 +2,9 @@
 import { actions } from './diag.js'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { delimiter } from 'node:path'
+import { createRequire } from 'node:module'
 import { identify, meter } from './meter.js'
+import { limitError, replacements } from '../../forum/limits.mjs'
 import { ended, reader as steps, started } from './steps.js'
 
 export const name = 'agent-status'
@@ -36,7 +38,31 @@ const leanRules = () => {
 // A model that dsh runs itself writes code when it has editing tools; a director delegates and has agent_ tools.
 const writes = options => options.tools?.some(t => /^(edit|write|bash)$/.test(t.name)) && !options.tools.some(t => t.name.startsWith('agent_'))
 
+// The agent that takes over from one whose provider has no quota left (undefined: none can).
+const standIn = (id, out) => {
+  try {
+    const config = createRequire(import.meta.url)(`${process.env.HARNESS_ROOT}/lib/config.js`)
+    const loaded = config.load()
+    out.add(loaded.agents.find(a => a.id === id)?.provider)
+    return replacements(config.workersOf(loaded), id, out, config.tierOf)[0]
+  } catch { return undefined }
+}
+
 export function apply(ctx) {
+  const out = new Set() // providers without quota, for the rest of this turn
+  const told = new Set()
+  const exhausted = (agent, message, append) => {
+    if (told.has(agent)) return
+    told.add(agent)
+    const next = standIn(agent, out)
+    append({ event: 'exhausted', at: Date.now(), agent, message, next: next?.id })
+    const tool = next && `agent_${next.id.replace(/-/g, '_')}`
+    const order = `[MYRMIND] The agent "${agent}" stopped: its provider has no quota left (${message}). Do not launch it again, nor another model of the same provider. ${next
+      ? `Give its unfinished task now to ${tool} ("${next.id}"), with the same instructions, and tell it to look first at what is already written in the files and to continue from there.`
+      : 'No other provider can take over: finish what you can yourself and say what is left.'}`
+    if (process.env.HARNESS_STEER) try { appendFileSync(process.env.HARNESS_STEER, `${JSON.stringify(order)}\n`) } catch {}
+  }
+
   ctx.on('llm/stream', (options, next) => {
     const rules = writes(options) && !String(options.system ?? '').includes(LEAN_TITLE) && leanRules()
     return rules ? ctx.llm.stream({ ...options, system: [options.system, rules].filter(Boolean).join('\n\n') }) : next()
@@ -117,6 +143,15 @@ export function apply(ctx) {
       const key = `${process.pid}-${Date.now()}-${++count}`
       let instance
       identify(child.stdin, agent, found => { instance ??= found })
+      let rest = ''
+      child.stdout.on('data', data => {
+        const lines = (rest + data).split('\n')
+        rest = lines.pop()
+        for (const line of lines) {
+          const message = limitError(line)
+          if (message) exhausted(agent, message, append)
+        }
+      })
       meter(child.stdout, usage => append({ event: 'usage', agent, instance, key, ...usage }), steps(step => append({ ...step, agent, instance, key })), actions(action => append({ event: 'action', at: Date.now(), agent, instance, ...action })))
     }
     return child

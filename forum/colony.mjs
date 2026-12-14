@@ -91,8 +91,6 @@ export async function run({ cwd, id, models, start = starter(cwd, id), max = 3, 
   const file = join(cwd, '.scratch', id, 'hive.json')
   const read = () => JSON.parse(readFileSync(file, 'utf8'))
   const write = change => locked(file, () => { const hive = read(); change(hive); writeFileSync(file, JSON.stringify(hive, null, 1)) })
-  // Rejected tickets go to a new agent, not back to their author.
-  write(hive => { hive.ephemeral = false })
   const running = []
   const authors = {}
   const lost = {}

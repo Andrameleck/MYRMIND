@@ -46,4 +46,5 @@ jobs:
       # the user installs dsh; the extension only looks for it
       - run: npm install -g @deepseek-ai/dsh@0.2.2-rc.5
       - run: node scripts/ci/test-colony.mjs
+      - run: node scripts/ci/test-limits.mjs
       - run: node scripts/ci/test-extension.js unzipped/extension

@@ -1,6 +1,6 @@
 // Appends subagent start/end and token usage events to $HARNESS_EVENTS (JSON lines) for the UI.
 import { actions } from './diag.js'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { delimiter } from 'node:path'
 import { identify, meter } from './meter.js'
 import { ended, reader as steps, started } from './steps.js'
@@ -21,7 +21,27 @@ const DELEGATE = {
 }
 const long = tool => tool.name.startsWith('agent_') && tool.description !== SHORT
 
+// "Minimal code" (settings): the Ponytail rules (dsh/lean.md), given to every agent that writes code.
+const LEAN_TITLE = '# Ponytail, lazy senior dev mode'
+// HARNESS_ROOT, not import.meta.url: this plugin is loaded through a link in the dsh profile.
+const leanRules = () => {
+  try {
+    const root = process.env.HARNESS_ROOT
+    const config = JSON.parse(readFileSync(`${root}/config/providers.json`, 'utf8'))
+    return config.orchestrator?.lean === true ? readFileSync(`${root}/dsh/lean.md`, 'utf8') : ''
+  } catch {
+    return ''
+  }
+}
+// A model that dsh runs itself writes code when it has editing tools; a director delegates and has agent_ tools.
+const writes = options => options.tools?.some(t => /^(edit|write|bash)$/.test(t.name)) && !options.tools.some(t => t.name.startsWith('agent_'))
+
 export function apply(ctx) {
+  ctx.on('llm/stream', (options, next) => {
+    const rules = writes(options) && !String(options.system ?? '').includes(LEAN_TITLE) && leanRules()
+    return rules ? ctx.llm.stream({ ...options, system: [options.system, rules].filter(Boolean).join('\n\n') }) : next()
+  })
+
   // The request is read-only: send a shortened copy instead (which this hook then lets through).
   ctx.on('llm/stream', (options, next) => options.tools?.some(long)
     ? ctx.llm.stream({ ...options, tools: options.tools.map(t => long(t) ? { ...t, description: SHORT, parameters: DELEGATE } : t) })
@@ -72,17 +92,19 @@ export function apply(ctx) {
     if (spec.env?.HARNESS_AGENT && spec.argv) {
       // Folders the human allowed (HARNESS_WRITABLE, set by the extension).
       const dirs = (process.env.HARNESS_WRITABLE || '').split(delimiter).filter(Boolean)
-      // A hive agent works from its task: it gets the hive server and nothing else. The list of skills alone would
-      // cost a Claude agent about 7,000 tokens at every step.
+      // A hive agent gets the hive server and no other. It keeps the skills, like every agent, although their list
+      // costs a Claude agent about 7,000 tokens at every step (mostly read from cache).
       const hive = spec.env.HARNESS_HIVE
+      const lean = leanRules()
       if (spec.env.CLAUDE_CONFIG_DIR) {
         const tools = hive
-          ? [CLAUDE_TOOLS.replace(',Skill', ''), '--disable-slash-commands', '--strict-mcp-config', '--mcp-config',
+          ? [CLAUDE_TOOLS, '--strict-mcp-config', '--mcp-config',
               JSON.stringify({ mcpServers: { forum: { command: process.execPath, args: [hive], env: { FORUM_AGENT: 'claude', ...(spec.env.HARNESS_NO_RUN ? { FORUM_CANNOT_RUN: '1' } : {}) } } } })]
           : [CLAUDE_TOOLS]
-        spec = { ...spec, argv: [...spec.argv, '--tools', ...tools, ...dirs.flatMap(d => ['--add-dir', d])] }
+        spec = { ...spec, argv: [...spec.argv, '--tools', ...tools, ...dirs.flatMap(d => ['--add-dir', d]), ...(lean ? ['--append-system-prompt', lean] : [])] }
       }
       else {
+        if (lean) spec = { ...spec, argv: [...spec.argv, '-c', `developer_instructions=${JSON.stringify(lean)}`] }
         if (hive) spec = { ...spec, argv: [...spec.argv, '-c', `mcp_servers.forum.command=${JSON.stringify(process.execPath)}`, '-c', `mcp_servers.forum.args=${JSON.stringify([hive])}`, '-c', 'mcp_servers.forum.env.FORUM_AGENT="codex"', '-c', 'mcp_servers.forum.tool_timeout_sec=600'] }
         if (spec.env.HARNESS_CODEX_SANDBOX) spec = { ...spec, argv: [...spec.argv, '-c', `sandbox_mode=${JSON.stringify(spec.env.HARNESS_CODEX_SANDBOX)}`] }
         if (dirs.length) spec = { ...spec, argv: [...spec.argv, '-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(dirs)}`] }

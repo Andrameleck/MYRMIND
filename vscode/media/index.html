@@ -77,6 +77,9 @@
   <div id="usageLog"></div>
 </div></section>
 <section id="settings"><div class="scroll">
+  <h3>Minimal code</h3>
+  <label><input type="checkbox" id="lean"> Write as little code as possible</label>
+  <p class="dim">Gives every agent that writes code the <a href="https://github.com/DietrichGebert/ponytail">Ponytail</a> rules: nothing that was not asked for, reuse before writing. A vague request then gets a smaller result. Applies to the next message.</p>
   <h3>Hive agents</h3>
   <label><input type="checkbox" id="ephemeral"> One agent per task</label>
   <p class="dim">Each agent does one task, or checks the deliveries waiting, then stops; the orchestrator opens new ones, also when an agent asks for help. Less waiting and shorter contexts, but each new agent has a starting cost. Applies to the next hive.</p>

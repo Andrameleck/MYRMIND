@@ -138,6 +138,7 @@ $('mode').onchange = choose
 for (const [id, type] of [['stop', 'stop'], ['reset', 'reset'], ['refresh', 'quotas'], ['install', 'install'], ['addSkill', 'addSkill']]) {
   $(id).onclick = () => vscode.postMessage({ type })
 }
+$('lean').onchange = () => vscode.postMessage({ type: 'lean', on: $('lean').checked })
 $('ephemeral').onchange = () => vscode.postMessage({ type: 'ephemeral', on: $('ephemeral').checked })
 $('style').onchange = () => vscode.postMessage({ type: 'style', style: $('style').value })
 $('addProvider').onclick = () => { draft.providers.push({ id: '', type: '' }); renderSettings() }
@@ -950,6 +951,7 @@ window.addEventListener('message', ({ data }) => {
   if (data.policy && changed('policy', data.policy)) setPolicy(data.policy)
   // Rebuild the form only when the saved file changes, not on every refresh.
   // Ticking a model does not rebuild it: edits not saved yet stay in the form.
+  if (data.config) $('lean').checked = data.config.orchestrator?.lean === true
   if (data.config) $('ephemeral').checked = data.config.orchestrator?.ephemeral === true
   if (data.config) $('style').value = data.config.style ?? 'normal'
   const { agents, models, style, ...rest } = data.config ?? {} // agents: derived from the models; style: saved at once

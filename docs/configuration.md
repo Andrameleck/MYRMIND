@@ -164,6 +164,12 @@ one round of at most 5 numbered questions, each with a recommended answer, then 
 extension shows them as a form. To skip it, say "go ahead without asking" or edit the *Framing the task first* section of
 the Team policy. These are prompts, not code.
 
+## Minimal code
+
+**⚙ → Minimal code** (`orchestrator.lean`) gives the [Ponytail](https://github.com/DietrichGebert/ponytail) rules (MIT,
+`dsh/lean.md`) to every agent that writes code, in every mode: nothing that was not asked for, reuse before writing.
+Off by default. Its effect on cost and quality has not been established.
+
 ## Your own skills
 
 A skill is a folder with a `SKILL.md`: a name, a one-line description telling agents when to use it, then instructions.

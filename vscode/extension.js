@@ -342,6 +342,12 @@ function activate(context) {
       lib('config.js').save(config)
       push()
     },
+    lean: m => {
+      const config = lib('config.js').load()
+      config.orchestrator = { ...config.orchestrator, lean: Boolean(m.on) }
+      lib('config.js').save(config)
+      push()
+    },
     style: m => {
       const config = lib('config.js').load()
       config.style = ['office', 'grail'].includes(m.style) ? m.style : 'normal'

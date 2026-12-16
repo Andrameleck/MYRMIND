@@ -25,7 +25,7 @@ export function seedMission(engine, mission, mode, options) {
     if (!r.ok) throw new Error(`${type}: ${r.why}`)
   }
   run('create', 'mission.create', 'user', { mode, objective: `scenario ${options.seed}`, criteria: problem.criteria, budget: options.budget, seed: options.seed, params: options.params ?? {} })
-  for (const t of problem.tasks) run(`task:${t.task}`, 'task.propose', 'engine', { ...t, requirements: { ...options.requirements, need: t.need } })
+  for (const t of problem.tasks) run(`task:${t.task}`, 'task.propose', 'engine', { ...t, requirements: { ...options.requirements, need: t.need, tradeoff: t.tradeoff, competencies: t.competencies } })
   // Notes that are wrong or out of date, but stand as established: only the experiment knows which.
   const notes = options.wrongNotes ?? (options.shape === 'evolving' ? 2 : 0)
   for (let i = 0; i < notes; i++) {
@@ -45,7 +45,7 @@ export async function simulate(mode, overrides = {}, { path, world = {}, faults 
   const mission = `sim-${mode}-${options.seed}`
   const problem = seedMission(engine, mission, mode, options)
   // Discovered tasks carry their requirements like the others.
-  const hidden = { ...problem.hidden, discoveries: Object.fromEntries(Object.entries(problem.hidden.discoveries).map(([k, v]) => [k, v.map(t => ({ ...t, requirements: { ...options.requirements } }))])) }
+  const hidden = { ...problem.hidden, discoveries: Object.fromEntries(Object.entries(problem.hidden.discoveries).map(([k, v]) => [k, v.map(t => ({ ...t, requirements: { ...options.requirements, tradeoff: t.tradeoff, competencies: t.competencies } }))])) }
   const adapter = createScripted({ clock, seed: options.seed, world, problem: hidden })
   const runtime = createRuntime({ engine, adapter, mission, policy: POLICIES[mode](options), capabilities: adapter.capabilities(), faults, deadlineMs: 600000 })
   const result = await runtime.drive()

@@ -27,6 +27,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     run('activation.finish', 'engine', { activation: a.id, outcome: done.status, usage: done.usage ?? null }, `finish:${mission}:${a.id}`)
     if (done.status !== 'ok') return
     const output = done.output ?? {}
+    const after = followUps.get(a.id)
+    if (after) run(after.type, a.agent, after.payload, `then:${mission}:${a.id}`)
     if (a.action === 'reply') answer(a, output)
     if (!task) return
     if (WORK.includes(a.action)) {
@@ -53,6 +55,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     if (asked) run('message.send', a.agent, { to: asked.sender, intent: 'INFORM', thread: asked.thread, task: asked.task, content: output.text ?? 'Advice given.' }, `reply:${mission}:${a.id}`)
   }
   const threads = new Map()
+  const followUps = new Map() // what an agent says once its call is over
 
   /** After a restart, or while calls are unknown: ask the adapter what became of them. */
   function reconcile() {
@@ -82,7 +85,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       token = view().task(request.task).lease.token
     }
     const activation = `act-${engine.lastSeq() + 1}`
-    const { thread, ...asked } = request
+    const { thread, then, ...asked } = request
+    if (then) followUps.set(activation, then)
     if (thread) threads.set(activation, thread)
     const started = run('activation.start', 'engine', { activation, ...asked, capabilities }, `start:${mission}:${activation}`)
     if (!started.ok) {
@@ -97,6 +101,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       call.prompt = context.text
       call.claims = context.claims
     }
+    call.debated = !!(task && engine.db.prepare("SELECT 1 FROM decisions WHERE mission = ? AND task = ? AND data LIKE '%\"debated\":true%'").get(mission, task.id))
     // A sub-agent or peer answered a request about this task.
     call.helped = !!(task && engine.db.prepare("SELECT 1 FROM messages WHERE mission = ? AND task = ? AND intent = 'INFORM' AND recipient = ?").get(mission, task.id, request.agent))
     faults.afterRecord?.(call)

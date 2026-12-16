@@ -2,6 +2,7 @@
 import { HELD, MODEL_KINDS } from './state.mjs'
 import { requirements } from './router.mjs'
 import { failureClaim } from './knowledge.mjs'
+import { ineligibility } from './competency.mjs'
 import { canonical } from './util.mjs'
 import { Reject, need, id, text, list, int, number } from './validate.mjs'
 
@@ -88,6 +89,28 @@ export const taskCommands = {
       out.push(release(task, true))
     }
     return out
+  },
+
+  /** The orchestrator decides who; the engine refuses a choice that is not eligible. */
+  'task.assign'({ state, payload, author, db }) {
+    need(state.mode === 'squad' && state.agent(author)?.role === 'orchestrator', 'team: only the orchestrator assigns')
+    const task = knownTask(state, payload.task)
+    need(!task.lease && task.state !== 'done', `task: can not be assigned while ${task.state}`)
+    const agent = state.agent(payload.agent)
+    need(agent, `agent: unknown: ${payload.agent}`)
+    const why = ineligibility(db, agent, task)
+    need(!why, `assignment: ${why}`)
+    return [{ type: 'task.assigned', version: task.revision, payload: { task: task.id, agent: agent.id } }]
+  },
+
+  /** The old mandate on the task is revoked before the new holder gets it. */
+  'task.transfer'(ctx) {
+    const { state, payload } = ctx
+    const task = knownTask(state, payload.task)
+    text(payload.reason, 'reason')
+    need(!state.inFlight().some(a => a.task === task.id), 'task: a call on it has not ended')
+    const assigned = taskCommands['task.assign']({ ...ctx, state: { ...state, task: () => ({ ...task, lease: null }) } })
+    return task.lease ? [release(task, false), ...assigned] : assigned
   },
 
   'task.release'({ state, payload }) {

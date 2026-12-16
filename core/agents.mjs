@@ -1,6 +1,9 @@
 // Identities, and the simple Bayesian estimate of competence (the observations keep more than it uses).
 import { RULES } from '../strategies/rules.mjs'
-import { need, id, int, text } from './validate.mjs'
+import { need, id, int, text, list } from './validate.mjs'
+import { path } from './tasks.mjs'
+
+const organiser = (state, author) => need(state.mode === 'squad' && (author === 'user' || state.agent(author)?.role === 'orchestrator'), 'team: only the orchestrator organises')
 
 export const agentCommands = {
   'agent.create'({ state, payload }) {
@@ -22,6 +25,24 @@ export const agentCommands = {
   'agent.wake'({ state, payload }) {
     need(state.agent(payload.agent)?.state === 'dormant', 'agent: not dormant')
     return [{ type: 'agent.state', version: 1, payload: { agent: payload.agent, state: 'available' } }]
+  },
+
+  /** A new version of a mandate or post; the history stays in the journal. */
+  'mandate.set'({ state, payload, author }) {
+    organiser(state, author)
+    const agent = state.agent(payload.agent)
+    need(agent?.role === 'member', 'mandate: only a member has one')
+    const scope = list(payload.scope, 'scope').map(path)
+    const version = (agent.profile?.mandate?.version ?? 0) + 1
+    return [{ type: 'agent.profiled', version, payload: { agent: agent.id, profile: { ...agent.profile, mandate: { ...agent.profile?.mandate, scope, version }, ...(payload.model ? { model: text(payload.model, 'model') } : {}) } } }]
+  },
+
+  'agent.archive'({ state, payload, author }) {
+    organiser(state, author)
+    const agent = state.agent(payload.agent)
+    need(agent && agent.role === 'member' && agent.state !== 'archived', 'agent: nothing to archive')
+    need(!state.inFlight().some(a => a.agent === agent.id) && !state.tasks.some(t => t.lease?.agent === agent.id), 'agent: still busy')
+    return [{ type: 'agent.state', version: 1, payload: { agent: agent.id, state: 'archived' } }]
   },
 
   'population.evaluate'({ payload }) {

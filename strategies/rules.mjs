@@ -40,6 +40,9 @@ export const RULES = {
         if (!orchestrator) return 'team: only the orchestrator recruits'
         if (payload.role === 'orchestrator' && state.agents.some(a => a.role === 'orchestrator')) return 'team: one orchestrator'
       }
+      // A member works on what it was given; a script run by the engine needs no assignment.
+      if (type === 'task.lease' && payload.agent !== 'engine' && state.task(payload.task)?.assignee !== payload.agent) return 'team: the task is not assigned to this agent'
+      if (type === 'task.propose' && !orchestrator) return 'team: only the orchestrator changes the plan'
       return null
     },
   },

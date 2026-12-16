@@ -79,7 +79,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
       const stored = produced.map(event)
       for (const e of stored) apply(db, e)
       // Statuses follow from the evidence: recomputed after any change to knowledge, in the same transaction.
-      if (stored.some(e => /^(claim|evidence|batch)\./.test(e.type))) {
+      if (stored.some(e => /^(claim|evidence|batch|decision)\./.test(e.type))) {
         for (const change of statusChanges(db)) {
           const e = event(change, stored.length)
           apply(db, e)

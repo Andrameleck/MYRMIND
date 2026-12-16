@@ -1,4 +1,4 @@
-# MYRMIND : spécification du socle commun (v0.7)
+# MYRMIND : spécification du socle commun (v0.8)
 
 **[CORE](models/MYRMIND_CORE_vision_et_efficience_cognitive.pdf) définit la finalité de MYRMIND : l'efficience globale. Les quatre documents organisationnels décrivent les stratégies pour l'atteindre.**
 
@@ -655,3 +655,23 @@ L'**isolation logique** porte sur les commandes du moteur : ce qu'un agent lit d
 
 Formes de problèmes : `mixed`, `sequential`, `parallel`, `interdisciplinary`, `uncertain`, `repetitive`, `evolving`. Hypothèses paramétrables, **toutes nulles par défaut** et sans valeur empirique : `d`, `repeatGain`, `reuseGain`, `misledPenalty`, `helpGain`, `contextSaving`, `maintenanceTokens`. `wiki: false`, `messaging: false` coupent les mécanismes.
 
+## 19. Décisions de la phase 6 (v0.8)
+
+### 19.1 Qui fait quoi dans TEAM
+
+| Composant | Fichier | Décide | Ne décide pas |
+|---|---|---|---|
+| Orchestrateur | `strategies/team/index.mjs` | postes créés, attribution, transfert, arbitrage, réorganisation | ne produit ni ne relit |
+| Membres | idem | exécuter leur mandat, demander de l'aide, débattre, relire un pair | ne recrutent pas, ne créent pas de tâche, ne s'attribuent rien |
+| Postes | `strategies/team/posts.mjs` | compétences partiellement recouvrantes, priorités divergentes, mandat | |
+| Éligibilité | `core/competency.mjs` | le moteur refuse une attribution hors compétence ou hors périmètre | le score n'est qu'un conseil |
+
+Commandes ajoutées au noyau (`squad` seulement) : `task.assign`, `task.transfer` (le bail est révoqué d'abord), `mandate.set` (versionné), `agent.archive`, `decision.record` (options, critères, preuves, choix, désaccords ; écrite au wiki). Seul le titulaire d'une tâche peut en prendre le bail. Schéma de base : version 4.
+
+### 19.2 Compétence et éligibilité
+
+`q = (4 × déclaré + succès) / (4 + observations)`. Un membre est éligible si `q` atteint le niveau requis dans chaque domaine et si son mandat couvre les fichiers de la tâche.
+
+### 19.3 Le coût d'organisation est une hypothèse
+
+La planification de l'orchestrateur est un appel `organize`, enregistré pour TEAM comme pour DELEGATION. Son coût relatif `coordinationFactor` vaut 0 par défaut et s'applique aux deux. L'effet d'un débat, `debateGain`, vaut 0 par défaut. `debate: false` le coupe.

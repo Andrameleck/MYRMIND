@@ -12,6 +12,8 @@ export const DEFAULT_WORLD = {
   misledPenalty: 0, // success lost, per wrong or outdated claim read
   helpGain: 0, // success, after a reply to a request for help
   contextSaving: 0, // share of the input tokens saved, per relevant claim read (five at most)
+  debateGain: 0, // success, when the design choice behind the task was debated
+  coordinationFactor: 0, // cost and time of an organisational call, relative to another call
   maintenanceTokens: 0, // input tokens charged for each claim a call adds
   skill: 0.5,
   detect: 0.9, // a wrong artefact is refused: the same for a self-check and for a review by another agent
@@ -40,7 +42,11 @@ export function createScripted({ clock, seed, world = {}, problem = {} }) {
     const learnt = call.action === 'produce' || call.action === 'explore' ? problem.methods?.[call.task] : undefined
     const usage = noModel || !w.usageKnown ? null
       : { input: Math.round(w.input * m.inputFactor * (0.5 + u('in')) * Math.max(0.1, 1 - w.contextSaving * relevant)) + (learnt ? w.maintenanceTokens : 0), cacheRead: 0, cacheWrite: 0, output: Math.round(w.output * m.outputFactor * (0.5 + u('out'))), reasoning: null }
-    const durationMs = Math.round(w.durationMs * m.durationFactor * (0.5 + u('duration')))
+    let durationMs = Math.round(w.durationMs * m.durationFactor * (0.5 + u('duration')))
+    if (call.action === 'organize') {
+      durationMs = Math.round(durationMs * w.coordinationFactor)
+      if (usage) { usage.input = Math.round(usage.input * w.coordinationFactor); usage.output = Math.round(usage.output * w.coordinationFactor) }
+    }
     if (u('hang') < w.hangRate) return { durationMs: Infinity, status: 'timeout', usage }
     if (u('error') < w.errorRate) return { durationMs, status: 'error', usage }
     if (call.action === 'verify') {
@@ -53,7 +59,7 @@ export function createScripted({ clock, seed, world = {}, problem = {} }) {
     }
     const logit = w.a + w.b * m.skill - w.c * (call.difficulty ?? 1) + w.d * relevant
       + (read.some(c => c.kind === 'failure') ? w.repeatGain : 0) + (read.some(c => c.kind === 'method') ? w.reuseGain : 0)
-      - w.misledPenalty * read.filter(c => (problem.wrong ?? []).includes(c.id)).length + (call.helped ? w.helpGain : 0)
+      - w.misledPenalty * read.filter(c => (problem.wrong ?? []).includes(c.id)).length + (call.helped ? w.helpGain : 0) + (call.debated ? w.debateGain : 0)
     const artifact = `artifact:${call.activation}`
     const right = noModel || u('success') < 1 / (1 + Math.exp(-logit))
     truth.set(artifact, right)

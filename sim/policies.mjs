@@ -1,10 +1,11 @@
-// The four modes in the simulator. Solo and delegation are minimal policies (their strategies are phase 4 ter); hive
-// is the strategy of phase 5. Differences between them do not rank the organisations.
+// The four modes in the simulator. Solo and delegation are minimal policies (their strategies are phase 4 ter); team
+// and hive are the strategies of phases 6 and 5. Differences between them do not rank the organisations.
 
 const WORKERS = 4
 
 import { route } from '../core/router.mjs'
 import { hive } from '../strategies/hive/index.mjs'
+import { team } from '../strategies/team/index.mjs'
 
 const ready = view => view.tasks.filter(t => t.state === 'ready')
 const toVerify = view => view.tasks.filter(t => t.state === 'review' && !view.inFlight().some(a => a.task === t.id))
@@ -60,6 +61,11 @@ export const POLICIES = {
       const commands = []
       const open = view.batches.find(b => b.state === 'open')
       // One batch at a time: freeze the ready tasks, integrate them all, then open the next.
+      // The parent's planning is an organisational call too, at the same price as the team's.
+      const planned = view.activations.filter(a => a.agent === 'orch').length
+      if (open && planned < view.batches.length && !view.modelCalls().some(a => a.agent === 'orch')) {
+        return { commands, activations: [{ agent: 'orch', action: 'organize', model: params.model, estimate: params.estimate }] }
+      }
       if (!open && ready(view).length) commands.push({ type: 'batch.open', author: 'orch', payload: { batch: `batch-${view.batches.length + 1}`, tasks: ready(view).map(t => t.id) } })
       if (open && open.tasks.every(t => ['done', 'failed'].includes(view.task(t).state)) && !view.inFlight().length) commands.push({ type: 'batch.join', author: 'orch', payload: { batch: open.id } })
       for (let i = workers.length; i < size(view); i++) commands.push(create('orch', `sub-${i + 1}`, 'worker', 'orch'))
@@ -70,18 +76,7 @@ export const POLICIES = {
     },
   }),
 
-  squad: params => ({
-    proposer: () => 'orch',
-    propose(view) {
-      if (!view.agents.length) return { commands: [create('engine', 'orch', 'orchestrator')] }
-      const members = view.agents.filter(a => a.role === 'member')
-      const commands = []
-      const wanted = Math.min(WORKERS, Math.max(2, size(view)))
-      for (let i = members.length; i < wanted; i++) commands.push(create('orch', `member-${i + 1}`, 'member', 'orch'))
-      const idle = free(view, ['member'])
-      return { commands, activations: assign(view, idle, (task, taken) => idle.find(a => a.id !== task.producer && !taken.has(a.id)), params) }
-    },
-  }),
+  squad: team,
 
   hive,
 }

@@ -91,6 +91,31 @@ const assert = (ctx, payload) => {
 export const knowledgeCommands = {
   'claim.assert': ctx => [assert(ctx, ctx.payload)],
 
+  /** TEAM p.17: options, criteria, evidence, choice and dissent. It goes to the common wiki. */
+  'decision.record'(ctx) {
+    const { state, payload, author, db, mission } = ctx
+    need(state.mode === 'squad' && state.agent(author)?.role === 'orchestrator', 'team: the orchestrator records decisions')
+    const name = id(payload.decision, 'decision')
+    need(!db.prepare('SELECT 1 FROM decisions WHERE mission = ? AND id = ?').get(mission, name), 'decision: already recorded')
+    const options = list(payload.options, 'options')
+    need(options.length >= 2 && options.includes(payload.selected), 'decision: the choice is one of at least two options')
+    const criteria = list(payload.criteria, 'criteria')
+    const evidence = list(payload.evidence, 'evidence')
+    need(criteria.length > 0 && evidence.length > 0, 'decision: criteria and evidence are required')
+    const task = payload.task ? state.task(payload.task) : null
+    const data = { decision: name, task: task?.id ?? null, question: text(payload.question, 'question'), options, criteria, evidence,
+      constraints: list(payload.constraints, 'constraints'), selected: payload.selected, dissent: list(payload.dissent, 'dissent'),
+      debated: payload.debated === true, reviewTrigger: payload.reviewTrigger ?? null }
+    const claim = `${name}-${mission}`
+    return [
+      { type: 'decision.recorded', version: 1, payload: data },
+      { type: 'claim.asserted', version: 1, payload: { claim, author, scope: 'mission', kind: 'decision', batch: null, files: [], reviewAfter: null,
+        text: `Decision on ${task ? `"${task.title}"` : data.question}: ${data.selected} (among ${options.join(', ')})${data.dissent.length ? `. Dissent: ${data.dissent.join('; ')}` : ''}`,
+        conditions: { mission } } },
+      { type: 'evidence.attached', version: 1, payload: { evidence: `evidence-${claim}`, claim, revision: 1, type: 'report', ref: evidence[0], author, strength: 1 } },
+    ]
+  },
+
   /** A contradiction is an assertion of its own; it weighs only as much as its evidence. */
   'claim.challenge'(ctx) {
     const target = seen(ctx, ctx.payload.target)

@@ -60,4 +60,4 @@ jobs:
           node-version: 22
       - run: npm ci --prefix tools/typecheck --no-audit --no-fund
       - run: npm run --prefix tools/typecheck check
-      - run: node --test scripts/ci/test-core.mjs scripts/ci/test-sim.mjs scripts/ci/test-knowledge.mjs scripts/ci/test-hive-core.mjs scripts/ci/test-team-core.mjs
+      - run: node --test scripts/ci/test-core.mjs scripts/ci/test-sim.mjs scripts/ci/test-knowledge.mjs scripts/ci/test-hive-core.mjs scripts/ci/test-team-core.mjs scripts/ci/test-invariants.mjs

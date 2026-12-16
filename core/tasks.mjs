@@ -2,7 +2,7 @@
 import { HELD, MODEL_KINDS } from './state.mjs'
 import { requirements } from './router.mjs'
 import { failureClaim } from './knowledge.mjs'
-import { ineligibility } from './competency.mjs'
+import { ineligibility, inScope } from './competency.mjs'
 import { canonical } from './util.mjs'
 import { Reject, need, id, text, list, int, number } from './validate.mjs'
 
@@ -53,7 +53,10 @@ export const taskCommands = {
   'task.lease'({ state, payload, now }) {
     const task = knownTask(state, payload.task)
     need(state.agent(payload.agent) || (payload.agent === 'engine' && !MODEL_KINDS.includes(task.kind)), `agent: unknown: ${payload.agent}`)
-    need(state.agent(payload.agent)?.state !== 'dormant', 'agent: dormant')
+    need(!['dormant', 'archived'].includes(state.agent(payload.agent)?.state), `agent: ${state.agent(payload.agent)?.state}`)
+    // The mandate in force now, not the one that stood when the task was given.
+    const holder = state.agent(payload.agent)
+    need(state.mode !== 'squad' || !holder || inScope(task.writeSet, holder.profile?.mandate?.scope ?? []), 'mandate: does not cover the files')
     need(task.state === 'ready', `task: not ready (${task.state})`)
     const flying = state.inFlight()
     need(!flying.some(a => a.task === task.id), 'task: an activation on it has not ended; reconcile it first')

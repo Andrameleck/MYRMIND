@@ -9,7 +9,7 @@ export const ACCESS = ['local', 'free_api', 'paid_api', 'subscription', 'private
 const LEVELS = ['low', 'normal', 'high']
 
 /**
- * @typedef {{competencies: Record<string, number>, tradeoff?: any, need: 'explore'|'build', kind: string, capabilities: string[], minContext: number, criticality: string, verifiability: 'test'|'review'|'none',
+ * @typedef {{competencies: Record<string, number>, strictCompetencies?: string[], tradeoff?: any, need: 'explore'|'build', kind: string, capabilities: string[], minContext: number, criticality: string, verifiability: 'test'|'review'|'none',
  *            reversible: boolean, uncertainty: number, rights: string[], ceilingTokens: number|null}} ActionRequirements
  * @typedef {{id: string, model: string, version: string|null, provider: string, access: string, adapter: string,
  *            capabilities: string[], contextWindow: number, maxParallel: number, confinement?: import('./permissions.mjs').Capabilities}} Resource
@@ -28,12 +28,13 @@ export function requirements(r) {
   need(['explore', 'build'].includes(r.need ?? 'build'), 'requirements: need is explore or build')
   const competencies = r.competencies ?? {}
   for (const [domain, level] of Object.entries(competencies)) need(number(level, `competencies.${domain}`, 0) <= 1, `competencies.${domain}: at most 1`)
+  const strict = list(r.strictCompetencies, 'strictCompetencies')
   if (r.tradeoff !== undefined) {
     text(r.tradeoff?.question, 'tradeoff.question')
     need(Object.keys(r.tradeoff.options ?? {}).length >= 2, 'tradeoff: at least two options')
   }
   return {
-    competencies, ...(r.tradeoff === undefined ? {} : { tradeoff: r.tradeoff }),
+    competencies, ...(strict.length ? { strictCompetencies: strict } : {}), ...(r.tradeoff === undefined ? {} : { tradeoff: r.tradeoff }),
     need: r.need ?? 'build', kind, capabilities: list(r.capabilities, 'capabilities'), rights: list(r.rights, 'rights'),
     minContext: int(r.minContext ?? 0, 'minContext', 0), criticality: r.criticality ?? 'normal', verifiability: r.verifiability ?? 'review',
     reversible: r.reversible !== false, uncertainty, ceilingTokens: r.ceilingTokens === undefined || r.ceilingTokens === null ? null : int(r.ceilingTokens, 'ceilingTokens', 1),

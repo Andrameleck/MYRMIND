@@ -1,5 +1,6 @@
-// Who is eligible and how well suited (TEAM p.7, p.12). Declared competence is only a prior: verified results move it.
-// Eligibility is a hard rule the engine applies; the score is advice the orchestrator may follow.
+// Who may take a task, and how well suited (TEAM p.7, p.12). Three things are kept apart: what the post requires, what
+// the profile declares, and what verified results show. A weak estimate lowers the score and raises the risk; it forbids
+// only where the task says the competence is strict.
 
 const PRIOR = 4
 export const WEIGHTS = { fit: 0.6, experience: 0.2, load: 0.15, cost: 0.2, risk: 0.3 }
@@ -17,13 +18,17 @@ export function level(db, agent, domain) {
 
 export const inScope = (writeSet, scope) => writeSet.every(p => scope.some(s => p === s || (s.endsWith('/') && p.startsWith(s))))
 
-/** Why this member may not take this task, or null. */
+const below = (db, agent, task, domains) => domains.filter(d => level(db, agent, d) < (required(task)[d] ?? DEFAULT_LEVEL) - 1e-9)
+/** Every requirement reached, by the current estimate. */
+export const meets = (db, agent, task) => !below(db, agent, task, Object.keys(required(task))).length
+
+/** Why this member may not take this task, or null: only what is imposed, never an estimate on its own. */
 export function ineligibility(db, agent, task) {
   if (agent.role !== 'member') return 'not a member'
   if (agent.state === 'archived') return 'archived'
   if (!inScope(task.writeSet, agent.profile?.mandate?.scope ?? [])) return 'mandate does not cover the files'
-  const weak = Object.entries(required(task)).filter(([d, r]) => level(db, agent, d) < r - 1e-9).map(([d]) => d)
-  return weak.length ? `competence too low: ${weak.join(', ')}` : null
+  const weak = below(db, agent, task, task.requirements?.strictCompetencies ?? [])
+  return weak.length ? `strict competence not reached: ${weak.join(', ')}` : null
 }
 
 export function score(db, view, agent, task) {
@@ -31,14 +36,17 @@ export function score(db, view, agent, task) {
   const fit = needs.reduce((sum, [d, r]) => sum + Math.min(1, level(db, agent, d) / (r || 1)), 0) / needs.length
   const experience = Math.min(1, Number(observed(db, agent.id, task.domain)?.n) / 5)
   const load = Math.min(1, view.tasks.filter(t => t.assignee === agent.id && !['done', 'failed', 'cancelled'].includes(t.state)).length / 3)
-  const risk = task.critical ? 1 - fit : 0
+  const risk = (1 - fit) * (task.critical ? 1 : 0.5)
   return WEIGHTS.fit * fit + WEIGHTS.experience * experience - WEIGHTS.load * load - WEIGHTS.risk * risk
 }
 
 /** Transactive memory: who knows what, how loaded, on what evidence. */
 export const directory = (db, view) => view.agents.filter(a => a.role === 'member').map(a => ({
   agent: a.id, position: a.profile?.position, state: a.state,
-  levels: Object.fromEntries(Object.keys(a.profile?.competencies ?? {}).map(d => [d, level(db, a, d)])),
+  required: a.profile?.requires ?? {},
+  declared: a.profile?.competencies ?? {},
+  observed: Object.fromEntries(db.prepare('SELECT domain, COUNT(*) AS n, SUM(ok) AS s FROM observations WHERE agent = ? GROUP BY domain').all(a.id).map(r => [String(r.domain), { n: Number(r.n), successes: Number(r.s) }])),
+  estimate: Object.fromEntries(Object.keys(a.profile?.competencies ?? {}).map(d => [d, level(db, a, d)])),
   load: view.tasks.filter(t => t.assignee === a.id && !['done', 'failed', 'cancelled'].includes(t.state)).length,
 }))
 

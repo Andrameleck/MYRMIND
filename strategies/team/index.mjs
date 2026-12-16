@@ -3,7 +3,7 @@
 import { route } from '../../core/router.mjs'
 import { MODEL_KINDS } from '../../core/state.mjs'
 import { toMessage } from '../../core/social.mjs'
-import { ineligibility, level, required, score } from '../../core/competency.mjs'
+import { ineligibility, level, meets, required, score } from '../../core/competency.mjs'
 import { post, preferred, appraise, PROJECT_WEIGHTS, CRITERIA } from './posts.mjs'
 
 export const MAX_EXECUTORS = 4
@@ -42,7 +42,13 @@ export const team = params => ({
     if (!view.activations.some(a => a.agent === 'orch') && !busy.has('orch')) call('orch', 'organize', undefined)
 
     for (const task of view.tasks) {
-      if (over(task) || !MODEL_KINDS.includes(task.kind)) continue
+      if (over(task)) continue
+      // What needs no model is run and checked by the engine: no post for it.
+      if (!MODEL_KINDS.includes(task.kind)) {
+        if (task.kind !== 'human' && task.state === 'ready') activations.push({ agent: 'engine', task: task.id, action: 'produce', kind: task.kind })
+        if (task.state === 'review' && task.requirements.verifiability === 'test' && !view.inFlight().some(a => a.task === task.id)) activations.push({ agent: 'engine', task: task.id, action: 'verify', kind: 'deterministic' })
+        continue
+      }
       const tradeoff = task.requirements.tradeoff
       if (task.state === 'ready' && tradeoff && !db.prepare('SELECT 1 FROM decisions WHERE mission = ? AND task = ?').get(view.mission, task.id)) {
         deliberate(task, tradeoff)
@@ -52,10 +58,11 @@ export const team = params => ({
         const eligible = members.filter(a => !leaving.has(a.id) && !ineligibility(db, a, task))
         const owner = task.assignee && view.agent(task.assignee)
         if (!owner || ineligibility(db, owner, task)) {
-          const best = eligible.filter(a => !busy.has(a.id) && !view.tasks.some(t => t.id !== task.id && t.assignee === a.id && !over(t)))
+          const best = eligible.filter(a => meets(db, a, task) && !busy.has(a.id) && !view.tasks.some(t => t.id !== task.id && t.assignee === a.id && !over(t)))
             .sort((a, b) => score(db, view, b, task) - score(db, view, a, task) || (a.id < b.id ? -1 : 1))[0]
           if (best) commands.push(orch('task.assign', { task: task.id, agent: best.id }))
-          // No one eligible, or all taken and room left: a post is created for the need.
+          // The need is not covered by a free member and there is room: a post is created. Else the best one allowed
+          // takes it, its weakness counted in the score.
           else if (members.length < MAX_EXECUTORS && !commands.some(c => c.type === 'agent.create')) recruit(required(task))
           else if (eligible.length) commands.push(orch('task.assign', { task: task.id, agent: eligible.sort((a, b) => score(db, view, b, task) - score(db, view, a, task))[0].id }))
           else if (members.length >= MAX_EXECUTORS && !commands.some(c => c.type === 'agent.archive')) reorganise(task)

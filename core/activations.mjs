@@ -26,7 +26,7 @@ export const activationCommands = {
     // The engine itself runs what needs no model; a call to a model is always an agent's.
     need(state.agent(payload.agent) || (!usesModel && payload.agent === 'engine'), `agent: unknown: ${payload.agent}`)
     need(ACTIONS.includes(payload.action), `activation: unknown action: ${payload.action}`)
-    need(!usesModel || state.agent(payload.agent)?.state !== 'dormant', 'agent: dormant')
+    need(!usesModel || !['dormant', 'archived'].includes(state.agent(payload.agent)?.state), `agent: ${state.agent(payload.agent)?.state}`)
     let model = null
     let estimate = 0
     if (usesModel) {

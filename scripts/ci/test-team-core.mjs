@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from './core/setup.mjs'
 import { simulate } from '../../sim/run.mjs'
-import { coverage, level, overlapIndex } from '../../core/competency.mjs'
+import { coverage, directory, ineligibility, level, overlapIndex, score } from '../../core/competency.mjs'
 import { PRIORITIES, post, preferred } from '../../strategies/team/posts.mjs'
 
 const of = (journal, type) => journal.filter(e => e.type === type)
@@ -33,18 +33,39 @@ test('authority and mandate: only the orchestrator organises, and only an eligib
   s.no(/only the orchestrator/, 'task.propose', 'h', { task: 'more' })
   s.no(/only the orchestrator assigns/, 'task.assign', 'h', { task: 't1', agent: 'h' })
   s.no(/not assigned/, 'task.lease', 'engine', { task: 't1', agent: 'h' })
-  s.no(/competence too low/, 'task.assign', 'orch', { task: 't1', agent: 'r' })
+  // A weak estimate is not a prohibition: it shows in the score.
+  const [task, view0] = [s.view().task('t1'), s.view()]
+  assert.ok(score(s.engine.db, view0, view0.agent('h'), task) > score(s.engine.db, view0, view0.agent('r'), task))
+  assert.equal(ineligibility(s.engine.db, view0.agent('r'), task), null)
   s.ok('mandate.set', 'orch', { agent: 'h', scope: ['docs/'] })
   s.no(/does not cover/, 'task.assign', 'orch', { task: 't1', agent: 'h' })
   s.ok('mandate.set', 'orch', { agent: 'h', scope: ['src/'] })
   s.ok('task.assign', 'orch', { task: 't1', agent: 'h' })
   s.ok('task.lease', 'engine', { task: 't1', agent: 'h' })
-  s.no(/can not be assigned|not eligible|competence/, 'task.assign', 'orch', { task: 't1', agent: 'r' })
+  s.no(/can not be assigned/, 'task.assign', 'orch', { task: 't1', agent: 'r' })
   const view = s.view()
   assert.equal(view.agent('h').profile.mandate.version, 3)
   const covered = coverage(s.engine.db, view.agents.filter(a => a.role === 'member'), { hydrology: 0.8, rcpp: 0.8 })
   assert.equal(covered, 1)
   assert.ok(level(s.engine.db, view.agent('h'), 'hydrology') >= 0.85)
+})
+
+test('only a strict competence forbids; required, declared and observed stay apart', () => {
+  const s = setup({ mode: 'squad', agents: [], tasks: [{ domain: 'hydrology', writeSet: ['src/a/'], requirements: { competencies: { hydrology: 0.7 }, strictCompetencies: ['hydrology'] } }] })
+  s.ok('agent.create', 'orch', { agent: 'h', role: 'member', parent: 'orch', profile: hydrology })
+  s.ok('agent.create', 'orch', { agent: 'r', role: 'member', parent: 'orch', profile: rcpp })
+  s.no(/strict competence/, 'task.assign', 'orch', { task: 't1', agent: 'r' })
+  s.ok('task.assign', 'orch', { task: 't1', agent: 'h' })
+  const [entry] = directory(s.engine.db, s.view())
+  assert.deepEqual(entry.required, { hydrology: 0.85 })
+  assert.equal(entry.declared.hydrology, 0.85)
+  assert.deepEqual(entry.observed, {})
+  s.deliver('t1', 'h', 'a1')
+  s.ok(...s.verdict('t1', 'r', 'independent_review', 'fail'))
+  const [after] = directory(s.engine.db, s.view())
+  assert.deepEqual(after.observed.hydrology, { n: 1, successes: 0 })
+  assert.equal(after.declared.hydrology, 0.85)
+  assert.ok(after.estimate.hydrology < entry.estimate.hydrology)
 })
 
 test('a transfer revokes the lease first; an archived member takes nothing more', () => {

@@ -22,7 +22,7 @@ export function post(needs, index) {
   competencies.general ??= 0.7
   competencies[ADJACENT[domain] ?? 'quality'] ??= 0.6 // partial overlap: enough to review and to stand in
   return {
-    position: `${domain}_${temperament}`, temperament, competencies, priorities: PRIORITIES[temperament],
+    position: `${domain}_${temperament}`, temperament, requires: { ...needs }, competencies, priorities: PRIORITIES[temperament],
     mandate: { scope: ['src/'], rights: ['read_wiki', 'edit_scope', 'run_tests'], prohibitions: ['approve_own_critical_change'], version: 1 },
   }
 }

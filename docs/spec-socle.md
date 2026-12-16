@@ -1,4 +1,4 @@
-# MYRMIND : spécification du socle commun (v0.8)
+# MYRMIND : spécification du socle commun (v0.9)
 
 **[CORE](models/MYRMIND_CORE_vision_et_efficience_cognitive.pdf) définit la finalité de MYRMIND : l'efficience globale. Les quatre documents organisationnels décrivent les stratégies pour l'atteindre.**
 
@@ -670,8 +670,34 @@ Commandes ajoutées au noyau (`squad` seulement) : `task.assign`, `task.transfer
 
 ### 19.2 Compétence et éligibilité
 
-`q = (4 × déclaré + succès) / (4 + observations)`. Un membre est éligible si `q` atteint le niveau requis dans chaque domaine et si son mandat couvre les fichiers de la tâche.
+`q = (4 × déclaré + succès) / (4 + observations)`. Remplacé en §20.2 : `q` insuffisant ne suffit plus à interdire.
 
 ### 19.3 Le coût d'organisation est une hypothèse
 
 La planification de l'orchestrateur est un appel `organize`, enregistré pour TEAM comme pour DELEGATION. Son coût relatif `coordinationFactor` vaut 0 par défaut et s'applique aux deux. L'effet d'un débat, `debateGain`, vaut 0 par défaut. `debate: false` le coupe.
+
+## 20. Revue de cohérence (v0.9)
+
+Détail : [revue de cohérence](revue-coherence-strategies.md) et [plan d'intégration](plan-integration-cognitive.md).
+
+### 20.1 Trois niveaux de restriction
+
+| Niveau | Contenu actuel | Tenu par |
+|---|---|---|
+| **Invariants du moteur** | règles de mode et topologie des messages, rôles, baux, écritures croisées, budget et concurrence, preuve requise, périmètre du mandat à la prise de bail, agent dormant ou archivé, compétence marquée stricte, contraintes d'accès aux ressources | refus de la commande |
+| **Restrictions selon le confinement** | écriture hors périmètre, lecture, réseau, sous-agents natifs, accès à la base | bac à sable ou client de l'adaptateur ; sinon `advisory`, et refus en mode strict |
+| **Orientations données aux agents** | tempéraments et priorités, compétences déclarées, consignes de mandat, droits et interdictions du profil non encore imposés | contexte et score ; aucune garantie |
+
+Aucune orientation n'est présentée comme une protection.
+
+### 20.2 Compétences
+
+Trois enregistrements distincts : **requis** par la tâche et le poste, **déclaré** dans le profil, **observé** (observations vérifiées par agent, modèle et domaine). L'estimation `q` entre dans le score et le risque. Elle n'interdit que pour les domaines listés dans `strictCompetencies`. L'incapacité technique est traitée par les capacités de ressource (routeur).
+
+### 20.3 Communication
+
+Une infrastructure, une topologie par stratégie : SOLO aucune ; DELEGATION verticale seulement (résultats, blocages, précisions) ; TEAM et HIVE horizontale bornée.
+
+### 20.4 Socle égal pour les quatre modes
+
+La simplicité organisationnelle de SOLO et DELEGATION n'autorise aucun service dégradé : connaissances, routage, dimensionnement, validation, sessions, mesure et exécution déterministe sont communs. Ce qui manque manque aux quatre.

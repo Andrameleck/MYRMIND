@@ -64,7 +64,9 @@ export const POLICIES = {
       // The parent's planning is an organisational call too, at the same price as the team's.
       const planned = view.activations.filter(a => a.agent === 'orch').length
       if (open && planned < view.batches.length && !view.modelCalls().some(a => a.agent === 'orch')) {
-        return { commands, activations: [{ agent: 'orch', action: 'organize', model: params.model, estimate: params.estimate }] }
+        // The organiser is a model call like any other: it goes through the router.
+        const model = view.params.resources ? route({}, view.params.resources, view.params.constraints).resource : params.model
+        if (model) return { commands, activations: [{ agent: 'orch', action: 'organize', model, estimate: params.estimate }] }
       }
       if (!open && ready(view).length) commands.push({ type: 'batch.open', author: 'orch', payload: { batch: `batch-${view.batches.length + 1}`, tasks: ready(view).map(t => t.id) } })
       if (open && open.tasks.every(t => ['done', 'failed'].includes(view.task(t).state)) && !view.inFlight().length) commands.push({ type: 'batch.join', author: 'orch', payload: { batch: open.id } })

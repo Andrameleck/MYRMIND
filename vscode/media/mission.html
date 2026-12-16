@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'">
+<style nonce="{nonce}">
+body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);padding:0 16px;max-width:900px}
+textarea,input,select{width:100%;box-sizing:border-box;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent);padding:6px;margin:4px 0}
+button{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:0;padding:6px 12px;margin:4px 6px 4px 0;cursor:pointer}
+button.second{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}
+button:disabled{opacity:.5;cursor:default}
+.card{border:1px solid var(--vscode-panel-border);padding:8px 10px;margin:8px 0}
+.muted{opacity:.7}.error{color:var(--vscode-errorForeground)}
+pre{white-space:pre-wrap;max-height:220px;overflow:auto;background:var(--vscode-textCodeBlock-background);padding:8px}
+a{cursor:pointer;color:var(--vscode-textLink-foreground)}
+</style></head><body>
+<h2>Experimental mission</h2>
+<p class="muted" id="context"></p>
+<p class="error" id="error"></p>
+<select id="mode">
+ <option value="agent">Solo — one agent does the work</option>
+ <option value="subagents">Delegation — an orchestrator and independent sub-agents</option>
+ <option value="squad">Team — posts, assignment, help and arbitration</option>
+ <option value="hive">Hive — peers that organise themselves</option>
+</select>
+<textarea id="objective" rows="4" placeholder="What should be done?"></textarea>
+<input id="test" placeholder="Test command that proves it (runs on a copy of the project, without network). Empty: you decide.">
+<button id="start">Start</button><button id="stop" class="second" disabled>Stop</button>
+<div id="current"></div>
+<pre id="log" hidden></pre>
+<h3>Missions of this project</h3>
+<div id="missions"></div>
+<script nonce="{nonce}">
+const vscode = acquireVsCodeApi()
+const $ = id => document.getElementById(id)
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text ?? '', ...props })
+const button = (text, onclick, second) => el('button', text, { onclick, className: second ? 'second' : '' })
+const send = m => vscode.postMessage(m)
+let busy = false
+const running = on => { busy = on; $('start').disabled = on; $('stop').disabled = !on }
+$('start').onclick = () => { const objective = $('objective').value.trim(); if (!objective) return; $('error').textContent = ''; $('log').textContent = ''; send({ type: 'start', mode: $('mode').value, objective, test: $('test').value.trim() }) }
+$('stop').onclick = () => send({ type: 'stop' })
+
+function mission(m) {
+  const box = $('current')
+  box.replaceChildren()
+  if (!m) return
+  box.append(el('h3', m.objective), el('p', `${m.mode} — ${m.status ?? 'open'}`, { className: 'muted' }))
+  const decide = (action, task, note) => send({ type: 'decide', mission: m.mission, decision: { action, task, note } })
+  for (const t of m.tasks) {
+    const card = el('div', null, { className: 'card' })
+    card.append(el('strong', `${t.id} · ${t.state}${t.revision > 1 ? ` · attempt ${t.revision}` : ''}`), el('p', t.title))
+    if (t.report) card.append(el('p', t.report))
+    for (const a of t.artifacts.filter(a => a.includes('@'))) { const file = a.slice(0, a.lastIndexOf('@')); card.append(el('a', file, { onclick: () => send({ type: 'open', path: file }) }), el('br')) }
+    if (!m.status && !busy) {
+      const note = el('input', null, { placeholder: 'Note (reason, answer, or what you checked)' })
+      if (['review', 'parked'].includes(t.state)) card.append(note, button('Accept', () => decide('accept', t.id, note.value)), button('Refuse', () => decide('refuse', t.id, note.value), true))
+      else if (t.state === 'waiting' && t.question) card.append(el('p', t.question), note, button('Answer', () => note.value && decide('answer', t.id, note.value)))
+      else if (t.state === 'waiting' && t.notice) card.append(el('p', t.notice, { className: 'error' }), note, button('Reopen', () => note.value && decide('reopen', t.id, note.value)))
+    }
+    box.append(card)
+  }
+  if (!m.status && !busy) box.append(button('Resume', () => send({ type: 'resume', mission: m.mission })), button('Cancel mission', () => decide('stop'), true))
+  const q = m.measures.quality
+  box.append(el('p', `${m.measures.modelCalls} model calls · ${q.accepted} accepted · ${q.failedCalls} failed`, { className: 'muted' }))
+  const known = m.claims.filter(c => c.status !== 'candidate')
+  if (known.length) { const list = el('ul'); for (const c of known) list.append(el('li', `[${c.status}] ${c.text}`)); box.append(el('h4', 'Established knowledge'), list) }
+}
+
+window.addEventListener('message', ({ data }) => {
+  if (data.type === 'error') $('error').textContent = data.message
+  if (data.type === 'running') { running(true); $('log').hidden = false }
+  if (data.type === 'event') {
+    const e = data.event
+    const line = e.type === 'journal' ? [e.event, e.agent, e.task, e.detail].filter(Boolean).join(' · ') : [e.type, e.task, e.summary ?? e.why ?? (e.pass === undefined ? '' : e.pass ? 'passed' : 'failed')].filter(Boolean).join(' · ')
+    $('log').textContent += line + '\n'
+    $('log').scrollTop = $('log').scrollHeight
+  }
+  if (data.type === 'state') {
+    running(data.running)
+    $('context').textContent = data.folder ? `${data.folder} — access: ${data.accesses.join(', ') || 'none declared (setting curia.experimental.accesses)'}` : 'Open a folder first.'
+    if (!$('test').value) $('test').value = data.test
+    mission(data.current)
+    $('missions').replaceChildren(...data.missions.map(m => el('a', `${m.status ?? 'open'} — ${m.mode} — ${m.objective.slice(0, 90)}`, { onclick: () => send({ type: 'show', mission: m.mission }), style: 'display:block' })))
+  }
+})
+send({ type: 'ready' })
+</script></body></html>

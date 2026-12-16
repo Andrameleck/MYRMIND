@@ -5,6 +5,7 @@ const fs = require('fs')
 const path = require('path')
 const { Session } = require('./session')
 const setup = require('./setup')
+const experimental = require('./experimental')
 
 function activate(context) {
   const views = new Set()
@@ -548,6 +549,11 @@ function activate(context) {
     })
     views.add(webview)
   }
+
+  experimental.register(context, { engine: () => {
+    if (!root()) throw new Error('MYRMIND engine not found: open MYRMIND once to set it up')
+    return root()
+  } })
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('curia.view', {

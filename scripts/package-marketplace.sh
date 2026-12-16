@@ -9,7 +9,7 @@ cleanup
 rm -f vscode/root.txt   # points to this machine: must not be shipped (install-extension.sh writes it again)
 mkdir -p vscode/engine dist
 # Tracked files only: never the local configuration, keys or generated files.
-git ls-files -z package.json package-lock.json LICENSE lib forum dsh plugins scripts config/providers.example.json \
+git ls-files -z package.json package-lock.json LICENSE lib forum dsh plugins scripts config/providers.example.json core strategies adapters app \
   | xargs -0 cp --parents -t vscode/engine
 cp LICENSE vscode/LICENSE
 # The agent skills (MIT) go inside the package: the user does not need git.

@@ -13,11 +13,16 @@
   "main": "extension.js",
   "activationEvents": ["onStartupFinished"],
   "contributes": {
-    "commands": [{ "command": "curia.open", "title": "MYRMIND: Open", "icon": "$(organization)" }],
+    "commands": [{ "command": "curia.open", "title": "MYRMIND: Open", "icon": "$(organization)" }, { "command": "curia.experimental", "title": "MYRMIND: Experimental mission (new core)" }],
     "viewsContainers": { "activitybar": [{ "id": "curia", "title": "MYRMIND", "icon": "media/icon.svg" }] },
     "views": { "curia": [{ "type": "webview", "id": "curia.view", "name": "Orchestrator" }] },
     "configuration": { "title": "MYRMIND", "properties": {
-      "curia.root": { "type": "string", "default": "", "scope": "machine", "description": "Optional: path of a cloned MYRMIND repository, used instead of the engine installed by the extension" }
+      "curia.root": { "type": "string", "default": "", "scope": "machine", "description": "Optional: path of a cloned MYRMIND repository, used instead of the engine installed by the extension" },
+      "curia.experimental.newCore": {"type": "boolean", "default": false, "scope": "machine", "description": "Try the new core (Solo, Delegation, Team, Hive with proofs, journal and wiki). The existing modes are unchanged."},
+      "curia.experimental.accesses": {"type": "array", "default": [], "scope": "machine", "items": {"type": "object", "required": ["id", "backend", "model"], "properties": {"id": {"type": "string"}, "backend": {"enum": ["openai", "codex", "claude"]}, "model": {"type": "string"}, "effort": {"type": "string"}, "baseURL": {"type": "string"}, "apiKeyEnv": {"type": "string"}, "loginDir": {"type": "string"}, "contextWindow": {"type": "number"}, "maxParallel": {"type": "number"}}}, "markdownDescription": "Ways of reaching a model, the first admissible one is used. `openai`: any compatible server (local model, free tier or API; `baseURL`, `apiKeyEnv`). `codex` and `claude`: your subscription, with a login of its own (`loginDir`)."},
+      "curia.experimental.testCommand": {"type": "string", "default": "", "scope": "resource", "description": "Command that proves a delivery, run on a copy of the project without network (Linux, bubblewrap). Asked again for each mission."},
+      "curia.experimental.budget": {"type": "object", "default": {}, "scope": "machine", "markdownDescription": "Caps of one mission: `tokens` (weighted), `maxModelCalls`, `maxActivations`, `maxConcurrent`."},
+      "curia.experimental.node": {"type": "string", "default": "", "scope": "machine", "description": "Path of Node.js 22.13 or later, if the one on the PATH is older."}
     } }
   }
 }

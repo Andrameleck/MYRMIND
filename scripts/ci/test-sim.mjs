@@ -28,7 +28,7 @@ function checkJournal({ journal, options }) {
       flying.delete(p.activation)
     }
     if (e.type === 'task.accepted') { assert.ok(p.proof.evidence.length); passed.add(p.task) }
-    if (e.type === 'mission.closed' && p.status === 'SUCCESS') assert.equal(passed.size, options.tasks)
+    if (e.type === 'mission.closed' && p.status === 'SUCCESS') assert.equal([...passed].filter(t => t !== 'final-check').length, options.tasks)
   }
   return flying.size
 }
@@ -57,12 +57,22 @@ for (const mode of MODES) {
 }
 
 test('with neutral hypotheses no mode succeeds more or costs less: only time differs', async () => {
-  const rows = await compare({ seeds: 20 })
+  const rows = await compare({ seeds: 20, params: { messaging: false, debate: false } })
   for (const key of ['declared', 'correct', 'wrong', 'weightedTokens']) assert.equal(new Set(rows.map(r => r[key])).size, 1, key)
   assert.ok(rows.find(r => r.mode === 'agent').minutes > rows.find(r => r.mode === 'squad').minutes)
 })
 
-test('the knowledge effect is a hypothesis: null by default', async () => {
+test('every effect of knowledge and communication is a hypothesis: null by default, and measurable when set', async () => {
   const { DEFAULT_WORLD } = await import('../../adapters/scripted.mjs')
-  assert.equal(DEFAULT_WORLD.d, 0)
+  const names = ['d', 'repeatGain', 'reuseGain', 'misledPenalty', 'helpGain', 'contextSaving', 'maintenanceTokens']
+  for (const name of names) assert.equal(DEFAULT_WORLD[name], 0, name)
+  const total = async (world, key, extra = {}) => (await compare({ seeds: 12, shape: 'repetitive', wrongNotes: 2, ...extra }, world)).reduce((n, r) => n + r[key], 0)
+  const base = { correct: await total({}, 'correct'), tokens: await total({}, 'weightedTokens'), revisions: await total({}, 'revisions') }
+  assert.ok(await total({ reuseGain: 3 }, 'revisions') < base.revisions, 'reuse of methods')
+  assert.ok(await total({ repeatGain: 3 }, 'revisions') < base.revisions, 'fewer repeated errors')
+  assert.ok(await total({ misledPenalty: 3 }, 'revisions') > base.revisions, 'outdated notes mislead')
+  assert.ok(await total({ contextSaving: 0.1 }, 'weightedTokens') < base.tokens, 'less context')
+  assert.ok(await total({ maintenanceTokens: 3000 }, 'weightedTokens') > base.tokens, 'upkeep has a cost')
+  // With the wiki off, the hypotheses have nothing to act on.
+  assert.equal(await total({ reuseGain: 3, contextSaving: 0.1, misledPenalty: 3 }, 'revisions', { params: { wiki: false } }), await total({}, 'revisions', { params: { wiki: false } }))
 })

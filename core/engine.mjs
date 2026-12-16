@@ -13,11 +13,12 @@ import { batchCommands } from './batches.mjs'
 import { socialCommands } from './social.mjs'
 import { contextCommands } from './context.mjs'
 import { RULES } from '../strategies/rules.mjs'
+import { deposits } from '../strategies/hive/signals.mjs'
 
 const COMMANDS = { ...missionCommands, ...agentCommands, ...taskCommands, ...activationCommands,
   ...knowledgeCommands, ...batchCommands, ...socialCommands, ...contextCommands }
 const ENGINE_ONLY = ['task.lease', 'task.unblock', 'lease.renew', 'lease.sweep', 'task.release', 'activation.start', 'activation.lost', 'activation.finish',
-  'context.record', 'message.sweep']
+  'context.record', 'message.sweep', 'agent.sleep', 'agent.wake', 'population.evaluate']
 // What a closed mission still accepts: the accounting of the calls that were in flight.
 const AFTER_CLOSE = ['activation.lost', 'activation.finish']
 
@@ -80,6 +81,14 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
       // Statuses follow from the evidence: recomputed after any change to knowledge, in the same transaction.
       if (stored.some(e => /^(claim|evidence|batch)\./.test(e.type))) {
         for (const change of statusChanges(db)) {
+          const e = event(change, stored.length)
+          apply(db, e)
+          stored.push(e)
+        }
+      }
+      // The stigmergy engine projects what happened into signals.
+      if (state?.mode === 'hive') {
+        for (const change of deposits(db, command.mission, stored, now)) {
           const e = event(change, stored.length)
           apply(db, e)
           stored.push(e)

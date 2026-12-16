@@ -14,8 +14,13 @@ const appliers = {
     .run(e.mission, e.mode, p.objective, json(p.criteria), json(p.budget), json(p.params), p.seed),
   'budget.raised': (db, e, p) => db.prepare('UPDATE goals SET budget = ? WHERE mission = ?').run(json(p.budget), e.mission),
   'mission.closed': (db, e, p) => db.prepare('UPDATE goals SET status = ? WHERE mission = ?').run(p.status, e.mission),
-  'agent.created': (db, e, p) => db.prepare('INSERT INTO agents VALUES (?,?,?,?,?)')
-    .run(e.mission, p.agent, p.role, p.parent ?? null, 'available'),
+  'agent.created': (db, e, p) => db.prepare('INSERT INTO agents VALUES (?,?,?,?,?,?)')
+    .run(e.mission, p.agent, p.role, p.parent ?? null, 'available', json(p.profile)),
+  'agent.state': (db, e, p) => db.prepare('UPDATE agents SET state = ? WHERE mission = ? AND id = ?').run(p.state, e.mission, p.agent),
+  'signal.deposited': (db, e, p) => db.prepare('INSERT INTO signals VALUES (?,?,?,?,?) ON CONFLICT (mission, node, channel) DO UPDATE SET value = excluded.value, at = excluded.at')
+    .run(e.mission, p.node, p.channel, p.value, e.at),
+  'population.evaluated': (db, e, p) => db.prepare('INSERT INTO population VALUES (?,?,?,?,?) ON CONFLICT (mission) DO UPDATE SET epoch = excluded.epoch, target = excluded.target, above = excluded.above, below = excluded.below')
+    .run(e.mission, p.epoch, p.target, p.above, p.below),
   'task.proposed': (db, e, p) => db.prepare('INSERT INTO tasks VALUES (?,?,?,1,0,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,NULL,?,?,?,NULL)')
     .run(e.mission, p.task, p.state, p.maxAttempts, json(p.deps), json(p.writeSet), json(p.readSet), json(p.criteria),
       p.critical ? 1 : 0, p.peerReview ? 1 : 0, p.difficulty, p.domain, p.title, p.kind, json(p.requirements)),
@@ -125,7 +130,7 @@ export function view(db, mission) {
     title: String(t.title), kind: String(t.kind), requirements: parse(t.requirements), overtaken: t.overtaken,
     lease: leases.get(t.id) ?? null,
   })).sort((a, b) => a.id < b.id ? -1 : 1)
-  const agents = rows('agents').map(a => ({ id: String(a.id), role: String(a.role), parent: a.parent, state: String(a.state) }))
+  const agents = rows('agents').map(a => ({ id: String(a.id), role: String(a.role), parent: a.parent, state: String(a.state), profile: parse(a.profile) }))
     .sort((a, b) => a.id < b.id ? -1 : 1)
   const activations = rows('activations').map(a => ({
     id: String(a.id), agent: String(a.agent), task: a.task, revision: a.revision, action: String(a.action),

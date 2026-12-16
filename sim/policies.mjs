@@ -1,9 +1,10 @@
-// Minimal policies for the four modes: just enough to run each one within its structural rules. They are NOT the
-// strategies of phases 4 ter, 5 and 6, and differences between them do not rank the organisations.
+// The four modes in the simulator. Solo and delegation are minimal policies (their strategies are phase 4 ter); hive
+// is the strategy of phase 5. Differences between them do not rank the organisations.
 
 const WORKERS = 4
 
 import { route } from '../core/router.mjs'
+import { hive } from '../strategies/hive/index.mjs'
 
 const ready = view => view.tasks.filter(t => t.state === 'ready')
 const toVerify = view => view.tasks.filter(t => t.state === 'review' && !view.inFlight().some(a => a.task === t.id))
@@ -29,7 +30,7 @@ function assign(view, workers, reviewer, params) {
   }
   for (const task of ready(view)) {
     const agent = workers.find(a => !taken.has(a.id))
-    if (agent && ['cognitive', 'hybrid'].includes(task.kind)) request(agent, task, task.revision > 1 ? 'repair' : 'produce')
+    if (agent && ['cognitive', 'hybrid'].includes(task.kind)) request(agent, task, task.revision > 1 ? 'repair' : task.requirements.need === 'explore' ? 'explore' : 'produce')
     else if (!['cognitive', 'hybrid', 'human'].includes(task.kind)) activations.push({ agent: 'engine', task: task.id, action: 'produce', kind: task.kind })
   }
   // Model slots limit model calls only.
@@ -41,6 +42,7 @@ const size = view => Math.min(WORKERS, ready(view).length + toVerify(view).lengt
 
 export const POLICIES = {
   agent: params => ({
+    proposer: () => 'solo',
     propose(view) {
       if (!view.agents.length) return { commands: [create('engine', 'solo', 'chat')] }
       const agents = free(view, ['chat'])
@@ -51,6 +53,7 @@ export const POLICIES = {
   }),
 
   subagents: params => ({
+    proposer: () => 'orch',
     propose(view) {
       if (!view.agents.length) return { commands: [create('engine', 'orch', 'orchestrator')] }
       const workers = view.agents.filter(a => a.role === 'worker')
@@ -68,6 +71,7 @@ export const POLICIES = {
   }),
 
   squad: params => ({
+    proposer: () => 'orch',
     propose(view) {
       if (!view.agents.length) return { commands: [create('engine', 'orch', 'orchestrator')] }
       const members = view.agents.filter(a => a.role === 'member')
@@ -79,18 +83,5 @@ export const POLICIES = {
     },
   }),
 
-  hive: params => ({
-    propose(view) {
-      const peers = view.agents
-      // Starts at one; grows with the open work, and to two when a task needs another pair of eyes.
-      const need = toVerify(view).some(t => t.critical || t.peerReview) ? 2 : 1
-      const wanted = peers.length ? Math.max(need, size(view)) : 1
-      const commands = []
-      for (let i = peers.length; i < wanted; i++) commands.push(create('engine', `peer-${i + 1}`, 'peer'))
-      const idle = free(view, ['peer'])
-      const reviewer = (task, taken) => idle.find(a => a.id !== task.producer && !taken.has(a.id)) ??
-        (!task.critical && !task.peerReview ? idle.find(a => !taken.has(a.id)) : undefined)
-      return { commands, activations: assign(view, idle, reviewer, params) }
-    },
-  }),
+  hive,
 }

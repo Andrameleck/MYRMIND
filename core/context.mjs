@@ -12,7 +12,7 @@ export const depth = task => !task ? 'none' : task.critical || task.difficulty >
 
 const line = c => `- [${c.id} r${c.revision} ${c.status} ${c.kind}] ${c.text}${Object.keys(c.conditions).length ? ` (when ${JSON.stringify(c.conditions)})` : ''}`
 
-/** Read only. @returns {{level: string, text: string, claims: {id: string, revision: number, status: string}[], messages: string[], tokens: number, omitted: string[]}} */
+/** Read only. @returns {{level: string, text: string, claims: {id: string, revision: number, status: string, kind: string}[], messages: string[], tokens: number, omitted: string[]}} */
 export function buildContext(db, state, { agent, task: name }) {
   const task = name ? state.task(name) : null
   const level = depth(task)
@@ -41,7 +41,7 @@ export function buildContext(db, state, { agent, task: name }) {
     omitted.length ? `Also relevant, not included for size (read them with the wiki tools): ${omitted.join(', ')}` : '',
   ].filter(Boolean)
   const text = sections.join('\n\n')
-  return { level, text, claims: chosen.map(c => ({ id: c.id, revision: c.revision, status: c.status })), messages: messages.map(m => m.id), tokens: tokensOf(text), omitted }
+  return { level, text, claims: chosen.map(c => ({ id: c.id, revision: c.revision, status: c.status, kind: c.kind })), messages: messages.map(m => m.id), tokens: tokensOf(text), omitted }
 }
 
 export const contextCommands = {

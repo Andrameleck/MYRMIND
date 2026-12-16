@@ -3,7 +3,7 @@ const [major, minor] = process.versions.node.split('.').map(Number)
 if (major < 22 || (major === 22 && minor < 13)) throw new Error(`The MYRMIND core needs Node.js 22.13 or later (node:sqlite); this is ${process.versions.node}`)
 const { DatabaseSync } = await import('node:sqlite')
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS goals (
   mission TEXT PRIMARY KEY, mode TEXT NOT NULL, objective TEXT NOT NULL, criteria TEXT NOT NULL, budget TEXT NOT NULL,
   params TEXT NOT NULL, seed INTEGER NOT NULL, status TEXT);
 CREATE TABLE IF NOT EXISTS agents (
-  mission TEXT NOT NULL, id TEXT NOT NULL, role TEXT NOT NULL, parent TEXT, state TEXT NOT NULL, PRIMARY KEY (mission, id));
+  mission TEXT NOT NULL, id TEXT NOT NULL, role TEXT NOT NULL, parent TEXT, state TEXT NOT NULL, profile TEXT, PRIMARY KEY (mission, id));
 CREATE TABLE IF NOT EXISTS tasks (
   mission TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, revision INTEGER NOT NULL, attempts INTEGER NOT NULL,
   max_attempts INTEGER NOT NULL, deps TEXT NOT NULL, write_set TEXT NOT NULL, read_set TEXT NOT NULL, criteria TEXT NOT NULL,
@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS activations (
 CREATE TABLE IF NOT EXISTS observations (
   seq INTEGER PRIMARY KEY, mission TEXT NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL, domain TEXT NOT NULL,
   difficulty REAL NOT NULL, ok INTEGER NOT NULL, quality REAL, method TEXT NOT NULL, task TEXT NOT NULL, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS signals (
+  mission TEXT NOT NULL, node TEXT NOT NULL, channel TEXT NOT NULL, value REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (mission, node, channel));
+CREATE TABLE IF NOT EXISTS population (mission TEXT PRIMARY KEY, epoch TEXT NOT NULL, target INTEGER NOT NULL, above INTEGER NOT NULL, below INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS claims (
   id TEXT PRIMARY KEY, revision INTEGER NOT NULL, mission TEXT NOT NULL, batch TEXT, author TEXT NOT NULL, scope TEXT NOT NULL,
   kind TEXT NOT NULL, text TEXT NOT NULL, conditions TEXT NOT NULL, files TEXT NOT NULL, status TEXT NOT NULL, review TEXT,
@@ -54,7 +57,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE TABLE IF NOT EXISTS threads (mission TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (mission, id));
 `
 
-export const TABLES = ['events', 'goals', 'agents', 'tasks', 'leases', 'activations', 'observations', 'claims', 'claim_history',
+export const TABLES = ['events', 'goals', 'agents', 'tasks', 'leases', 'activations', 'observations', 'signals', 'population', 'claims', 'claim_history',
   'evidence', 'links', 'batches', 'batch_tasks', 'batch_agents', 'batch_snapshot', 'messages', 'threads']
 
 const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)

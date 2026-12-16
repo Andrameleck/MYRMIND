@@ -9,7 +9,7 @@ export const ACCESS = ['local', 'free_api', 'paid_api', 'subscription', 'private
 const LEVELS = ['low', 'normal', 'high']
 
 /**
- * @typedef {{kind: string, capabilities: string[], minContext: number, criticality: string, verifiability: 'test'|'review'|'none',
+ * @typedef {{need: 'explore'|'build', kind: string, capabilities: string[], minContext: number, criticality: string, verifiability: 'test'|'review'|'none',
  *            reversible: boolean, uncertainty: number, rights: string[], ceilingTokens: number|null}} ActionRequirements
  * @typedef {{id: string, model: string, version: string|null, provider: string, access: string, adapter: string,
  *            capabilities: string[], contextWindow: number, maxParallel: number, confinement?: import('./permissions.mjs').Capabilities}} Resource
@@ -25,8 +25,9 @@ export function requirements(r) {
   need(['test', 'review', 'none'].includes(r.verifiability ?? 'review'), 'requirements: unknown verifiability')
   const uncertainty = number(r.uncertainty ?? 0.5, 'uncertainty', 0)
   need(uncertainty <= 1, 'uncertainty: at most 1')
+  need(['explore', 'build'].includes(r.need ?? 'build'), 'requirements: need is explore or build')
   return {
-    kind, capabilities: list(r.capabilities, 'capabilities'), rights: list(r.rights, 'rights'),
+    need: r.need ?? 'build', kind, capabilities: list(r.capabilities, 'capabilities'), rights: list(r.rights, 'rights'),
     minContext: int(r.minContext ?? 0, 'minContext', 0), criticality: r.criticality ?? 'normal', verifiability: r.verifiability ?? 'review',
     reversible: r.reversible !== false, uncertainty, ceilingTokens: r.ceilingTokens === undefined || r.ceilingTokens === null ? null : int(r.ceilingTokens, 'ceilingTokens', 1),
   }

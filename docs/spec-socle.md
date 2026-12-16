@@ -1,4 +1,4 @@
-# MYRMIND : spécification du socle commun (v0.6)
+# MYRMIND : spécification du socle commun (v0.7)
 
 **[CORE](models/MYRMIND_CORE_vision_et_efficience_cognitive.pdf) définit la finalité de MYRMIND : l'efficience globale. Les quatre documents organisationnels décrivent les stratégies pour l'atteindre.**
 
@@ -599,7 +599,7 @@ Le §12 suit déjà les étapes 1 à 4 de CORE (C p.20). S'ajoutent : le registr
 | C4 | descripteur d'action | difficulté, domaine et criticité seulement | phase 7 bis |
 | C5 | coût financier, énergie, délai dans l'objectif | tokens pondérés et durée seulement | phase 7 |
 
-## 17. Décisions de la phase 4 (v0.6)
+## 17. Décisions de la phase 4 (v0.7)
 
 ### 17.1 Action et appel à un modèle
 
@@ -629,4 +629,29 @@ Une tâche `parked` garde l'exigence de preuve. Si une autre tâche prend ensuit
 - **Contexte :** construit avant chaque appel à un modèle, dans les quatre modes ; ce qui ne tient pas est listé par identifiant.
 - **Consolidation sans modèle :** un verdict de refus produit un échec documenté. `consolidationDue` signale quand un appel à un modèle serait utile ; rien n'en lance.
 - **Lot (Délégation) :** un sous-agent doit travailler dans un lot ; instantané figé à l'ouverture, ajouts en attente, publication par l'orchestrateur à la jointure.
+
+## 18. Décisions de la phase 5 (v0.7)
+
+### 18.1 Ce qui décide dans HIVE
+
+| Composant | Fichier | Décide | Ne décide pas |
+|---|---|---|---|
+| Homéostasie | `strategies/hive/homeostasis.mjs` | nombre d'agents éveillés (`N* = min(8, budget, travail indépendant)`, hystérésis 2/3) | qui fait quoi |
+| Choix d'un agent | `strategies/hive/agent.mjs` | réceptivité `S²/(S²+θ²)`, utilité, softmax avec repos | pour un autre agent |
+| Signaux | `strategies/hive/signals.mjs` | dépôts sur événements, évaporation, planchers d'après l'état | un droit ou un verrou |
+| Moteur | `core/` | refuse ce que deux agents ne peuvent tenir ensemble | l'affectation |
+
+Au réveil ou à la création, l'homéostasie prend le profil le plus sensible au besoin dominant ; cela reste un choix de population, pas une affectation. Les agents libres choisissent l'un après l'autre dans un ordre tiré au sort : ce que l'un prend disparaît de la vue du suivant.
+
+### 18.2 Recherche des connaissances, à terme
+
+Recherche hybride : exacte (identifiants, fichiers), textuelle, parcours du graphe, puis vectorielle multilingue. Ces moyens se complètent et sont mobilisés selon le besoin, du moins coûteux au plus coûteux (CORE) ; une recherche vectorielle n'est lancée que si les autres ne suffisent pas.
+
+### 18.3 Isolation logique, confinement physique
+
+L'**isolation logique** porte sur les commandes du moteur : ce qu'un agent lit du wiki et des messages, ce qu'il peut écrire. Elle est tenue par le moteur. Le **confinement physique** porte sur les processus : fichiers, réseau, base. Il dépend du bac à sable de l'adaptateur (§8.1). La première ne vaut jamais le second.
+
+### 18.4 Simulateur
+
+Formes de problèmes : `mixed`, `sequential`, `parallel`, `interdisciplinary`, `uncertain`, `repetitive`, `evolving`. Hypothèses paramétrables, **toutes nulles par défaut** et sans valeur empirique : `d`, `repeatGain`, `reuseGain`, `misledPenalty`, `helpGain`, `contextSaving`, `maintenanceTokens`. `wiki: false`, `messaging: false` coupent les mécanismes.
 

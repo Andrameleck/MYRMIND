@@ -1,5 +1,5 @@
 // Runs the same seeded mission under the four modes, with the same budget, skills and luck.
-// Usage: node sim/run.mjs [--seeds=20] [--tasks=8] [--peer=0] [--concurrency=4]
+// Usage: node sim/run.mjs [--seeds=20] [--tasks=8] [--shape=mixed] [--peer=0] [--concurrency=4] [--world=d:0.3,contextSaving:0.05]
 import { fileURLToPath } from 'node:url'
 import { createEngine } from '../core/engine.mjs'
 import { createRuntime } from '../core/runtime.mjs'
@@ -19,13 +19,22 @@ export const DEFAULTS = {
 
 /** Creates the mission: the goal from the user, then the task graph from the engine. */
 export function seedMission(engine, mission, mode, options) {
-  const tasks = scenario(options)
+  const problem = scenario(options)
   const run = (key, type, author, payload) => {
     const r = engine.execute({ key: `${mission}:${key}`, type, mission, author, payload })
     if (!r.ok) throw new Error(`${type}: ${r.why}`)
   }
-  run('create', 'mission.create', 'user', { mode, objective: `scenario ${options.seed}`, criteria: tasks.map(t => ({ id: t.criteria[0] })), budget: options.budget, seed: options.seed, params: options.params ?? {} })
-  for (const t of tasks) run(`task:${t.task}`, 'task.propose', 'engine', { ...t, requirements: options.requirements })
+  run('create', 'mission.create', 'user', { mode, objective: `scenario ${options.seed}`, criteria: problem.criteria, budget: options.budget, seed: options.seed, params: options.params ?? {} })
+  for (const t of problem.tasks) run(`task:${t.task}`, 'task.propose', 'engine', { ...t, requirements: { ...options.requirements, need: t.need } })
+  // Notes that are wrong or out of date, but stand as established: only the experiment knows which.
+  const notes = options.wrongNotes ?? (options.shape === 'evolving' ? 2 : 0)
+  for (let i = 0; i < notes; i++) {
+    const claim = `${mission}-outdated-${i}`
+    run(claim, 'claim.assert', 'user', { claim, scope: 'project', kind: 'method', text: `${problem.all[i % problem.all.length].title}: outdated advice ${i}` })
+    run(`${claim}-proof`, 'evidence.attach', 'user', { claim, type: 'user', ref: 'old note', revision: 1 })
+    problem.hidden.wrong.push(claim)
+  }
+  return problem
 }
 
 /** @param {string} mode @param {any} [overrides] @param {{path?: string, world?: any, faults?: any}} [extra] */
@@ -33,9 +42,11 @@ export async function simulate(mode, overrides = {}, { path, world = {}, faults 
   const options = { ...DEFAULTS, ...overrides, budget: { ...DEFAULTS.budget, ...overrides.budget } }
   const clock = logicalClock()
   const engine = createEngine({ path, clock })
-  const adapter = createScripted({ clock, seed: options.seed, world })
   const mission = `sim-${mode}-${options.seed}`
-  seedMission(engine, mission, mode, options)
+  const problem = seedMission(engine, mission, mode, options)
+  // Discovered tasks carry their requirements like the others.
+  const hidden = { ...problem.hidden, discoveries: Object.fromEntries(Object.entries(problem.hidden.discoveries).map(([k, v]) => [k, v.map(t => ({ ...t, requirements: { ...options.requirements } }))])) }
+  const adapter = createScripted({ clock, seed: options.seed, world, problem: hidden })
   const runtime = createRuntime({ engine, adapter, mission, policy: POLICIES[mode](options), capabilities: adapter.capabilities(), faults, deadlineMs: 600000 })
   const result = await runtime.drive()
   const view = /** @type {NonNullable<ReturnType<typeof engine.view>>} */ (engine.view(mission))
@@ -85,8 +96,9 @@ export async function compare({ seeds = 20, ...options } = {}, world = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const flags = Object.fromEntries(process.argv.slice(2).map(a => a.replace(/^--/, '').split('=')))
-  const options = { seeds: Number(flags.seeds ?? 20), tasks: Number(flags.tasks ?? 8), peerShare: Number(flags.peer ?? 0), budget: { ...DEFAULTS.budget, maxConcurrent: Number(flags.concurrency ?? 4) } }
-  console.log('Fictitious agents and minimal policies: this measures the hypotheses below, not real models or strategies.')
-  console.log({ ...options, world: DEFAULT_WORLD })
-  console.table(await compare(options))
+  const options = { seeds: Number(flags.seeds ?? 20), tasks: Number(flags.tasks ?? 8), shape: flags.shape ?? 'mixed', peerShare: Number(flags.peer ?? 0), budget: { ...DEFAULTS.budget, maxConcurrent: Number(flags.concurrency ?? 4) } }
+  console.log('Fictitious agents: this measures the hypotheses below, not real models or strategies.')
+  const world = Object.fromEntries((flags.world ?? '').split(',').filter(Boolean).map(pair => { const [k, v] = pair.split(':'); return [k, Number(v)] }))
+  console.log({ ...options, world: { ...DEFAULT_WORLD, ...world } })
+  console.table(await compare(options, world))
 }

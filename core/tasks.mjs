@@ -52,6 +52,7 @@ export const taskCommands = {
   'task.lease'({ state, payload, now }) {
     const task = knownTask(state, payload.task)
     need(state.agent(payload.agent) || (payload.agent === 'engine' && !MODEL_KINDS.includes(task.kind)), `agent: unknown: ${payload.agent}`)
+    need(state.agent(payload.agent)?.state !== 'dormant', 'agent: dormant')
     need(task.state === 'ready', `task: not ready (${task.state})`)
     const flying = state.inFlight()
     need(!flying.some(a => a.task === task.id), 'task: an activation on it has not ended; reconcile it first')

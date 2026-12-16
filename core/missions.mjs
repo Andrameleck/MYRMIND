@@ -53,6 +53,7 @@ export const missionCommands = {
       need(!state.inFlight().length, 'mission: activations have not ended')
     }
     if (status === 'SUCCESS') need(!state.batches.some(b => b.state === 'open'), 'mission: a batch is not integrated')
+    if (status === 'SUCCESS') need(!state.tasks.some(t => ['ready', 'leased', 'running', 'review', 'waiting'].includes(t.state)), 'mission: tasks are still open')
     if (status === 'SUCCESS') need(!unmet(state).length, `mission: criteria not met: ${unmet(state).join(', ')}`)
     return [...promotions(db, mission), { type: 'mission.closed', version: 1, payload: { status, unmet: unmet(state) } }]
   },

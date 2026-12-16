@@ -1,5 +1,7 @@
 // Objective, criteria, budget, and the end of a mission: proven criteria, never silence.
 import { MODES } from '../strategies/rules.mjs'
+import { resource } from './router.mjs'
+import { promotions } from './knowledge.mjs'
 import { need, text, list, int, number, id } from './validate.mjs'
 
 export const STATUSES = ['SUCCESS', 'PARTIAL', 'BLOCKED', 'BUDGET_EXHAUSTED', 'CANCELLED', 'FAILED']
@@ -8,6 +10,9 @@ const budget = b => ({
   tokens: number(b?.tokens, 'budget.tokens', 1),
   maxActivations: int(b?.maxActivations, 'budget.maxActivations', 1),
   maxConcurrent: int(b?.maxConcurrent, 'budget.maxConcurrent', 1),
+  // Tools and scripts: how many at once, and how long in all.
+  ...(b.maxTools === undefined ? {} : { maxTools: int(b.maxTools, 'budget.maxTools', 1) }),
+  ...(b.toolMs === undefined ? {} : { toolMs: int(b.toolMs, 'budget.toolMs', 1) }),
 })
 
 /** A criterion is met when a task covers it and every task that covers it is done. */
@@ -28,6 +33,7 @@ export const missionCommands = {
     need(new Set(criteria.map(c => c.id)).size === criteria.length, 'mission: duplicate criterion')
     need(criteria.some(c => c.required), 'mission: at least one required criterion')
     list(payload.params?.requiredRights, 'requiredRights')
+    payload.params?.resources?.forEach(resource)
     return [{ type: 'mission.created', version: 1, mode: payload.mode, payload: {
       objective: text(payload.objective, 'objective'), criteria, budget: budget(payload.budget),
       params: payload.params ?? {}, seed: int(payload.seed ?? 0, 'seed', 0) } }]
@@ -38,7 +44,7 @@ export const missionCommands = {
     return [{ type: 'budget.raised', version: 1, payload: { budget: budget({ ...state.budget, ...payload.budget }) } }]
   },
 
-  'mission.close'({ state, payload, author }) {
+  'mission.close'({ state, payload, author, db, mission }) {
     const { status } = payload
     need(STATUSES.includes(status), `mission: unknown status: ${status}`)
     if (status === 'CANCELLED') need(author === 'user', 'mission: only the user cancels')
@@ -46,7 +52,8 @@ export const missionCommands = {
       need(author === 'engine', 'mission: the engine closes on the evidence')
       need(!state.inFlight().length, 'mission: activations have not ended')
     }
+    if (status === 'SUCCESS') need(!state.batches.some(b => b.state === 'open'), 'mission: a batch is not integrated')
     if (status === 'SUCCESS') need(!unmet(state).length, `mission: criteria not met: ${unmet(state).join(', ')}`)
-    return [{ type: 'mission.closed', version: 1, payload: { status, unmet: unmet(state) } }]
+    return [...promotions(db, mission), { type: 'mission.closed', version: 1, payload: { status, unmet: unmet(state) } }]
   },
 }

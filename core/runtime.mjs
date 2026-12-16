@@ -2,6 +2,8 @@
 // call leaves, so that a crash leaves activations that are reconciled, never silently run twice.
 import { LEASE_MS } from './tasks.mjs'
 import { unmet } from './missions.mjs'
+import { buildContext } from './context.mjs'
+import { MODEL_KINDS } from './state.mjs'
 
 const RENEW_MS = LEASE_MS / 3
 
@@ -25,8 +27,11 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       // A stale output is refused by the engine and stays in the journal.
       run('task.deliver', a.agent, { task: a.task, revision: a.revision, token: held ?? 0, model: a.model, result: done.output ?? null }, `deliver:${mission}:${a.id}`)
     } else if (a.action === 'verify' && done.output) {
-      const method = a.agent === task.producer ? 'self' : 'independent_review'
-      run('task.verdict', a.agent, { task: a.task, revision: a.revision, method, verdict: done.output.verdict, evidence: done.output.evidence }, `verdict:${mission}:${a.id}`)
+      const test = !MODEL_KINDS.includes(a.kind)
+      const author = test ? 'engine' : a.agent
+      const method = test ? 'test' : a.agent === task.producer ? 'self' : 'independent_review'
+      run('task.verdict', author, { task: a.task, revision: a.revision, method, execution: test ? a.id : undefined, verdict: done.output.verdict,
+        evidence: done.output.evidence, artifacts: task.result?.artifacts }, `verdict:${mission}:${a.id}`)
     }
   }
 
@@ -42,7 +47,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
   /** A call past its deadline is cancelled. If its end can not be established, it stays unknown and keeps its slot. */
   function expire() {
     for (const a of view().inFlight()) {
-      if (a.state !== 'running' || engine.clock.now() - a.started < deadlineMs) continue
+      if (a.state !== 'running' || a.kind === 'human' || engine.clock.now() - a.started < deadlineMs) continue
       adapter.cancel(a.id)
       if (adapter.probe(a.id) === 'ended') settle({ activation: a.id, status: 'timeout', usage: null })
       else run('activation.lost', 'engine', { activation: a.id, reason: 'deadline, cancellation not confirmed' }, `lost:${mission}:${a.id}`)
@@ -64,6 +69,13 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       return started.why
     }
     const call = { activation, ...request, revision: task?.revision ?? null, producer: task?.producer ?? null, result: task?.result ?? null, domain: task?.domain, difficulty: task?.difficulty, deadlineMs: request.deadlineMs ?? deadlineMs }
+    // Knowledge is looked up for every call to a model, in every mode, whether the model asks or not.
+    if (MODEL_KINDS.includes(request.kind ?? 'cognitive') && view().params.wiki !== false) {
+      const context = buildContext(engine.db, view(), { agent: request.agent, task: request.task })
+      run('context.record', 'engine', { activation, level: context.level, claims: context.claims, messages: context.messages, tokens: context.tokens, omitted: context.omitted }, `context:${mission}:${activation}`)
+      call.prompt = context.text
+      call.knowledge = context.claims.length
+    }
     faults.afterRecord?.(call)
     adapter.start(call)
     faults.afterCall?.(call)
@@ -83,15 +95,17 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       reconcile()
       if (view().status) return { status: view().status }
       run('lease.sweep', 'engine', {})
+      run('message.sweep', 'engine', {})
       const refusals = []
-      if (unmet(view()).length) {
+      {
         // Recruit first, then assign: propose again until the policy has no more commands.
         let plan = policy.propose(view(), engine)
         for (let i = 0; i < 8 && plan.commands?.length; i++) {
           if (!plan.commands.map(c => run(c.type, c.author, c.payload)).some(r => r.ok)) break
           plan = policy.propose(view(), engine)
         }
-        for (const request of plan.activations ?? []) {
+        // With every criterion met there is nothing left to call, only batches to integrate.
+        for (const request of unmet(view()).length ? plan.activations ?? [] : []) {
           const why = start(request)
           if (why) refusals.push(why)
         }

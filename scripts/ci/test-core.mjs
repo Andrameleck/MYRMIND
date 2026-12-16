@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { setup } from './core/setup.mjs'
 import { createEngine, replay } from '../../core/engine.mjs'
 import { createRuntime } from '../../core/runtime.mjs'
 import { dump } from '../../core/db.mjs'
@@ -28,34 +29,6 @@ const child = (...args) => new Promise(resolve => {
   p.stderr.on('data', d => { err += d })
   p.on('close', (code, signal) => resolve({ code, signal, out, err }))
 })
-
-let keys = 0
-/** An engine with one mission; `do` runs a command with a fresh key. */
-function setup({ mode = 'hive', budget = {}, params = {}, agents = ['a', 'b'], tasks = [{}], file } = {}) {
-  const clock = logicalClock(1000)
-  const engine = createEngine({ path: file, clock })
-  const run = (type, author, payload, key = `k${++keys}`) => engine.execute({ key, type, mission: 'm', author, payload })
-  const ok = (...args) => { const r = run(...args); assert.equal(r.ok, true, r.why); return r }
-  const no = (pattern, ...args) => { const r = run(...args); assert.equal(r.ok, false, `${args[0]} was accepted`); assert.match(r.why, pattern); return r }
-  ok('mission.create', 'user', { mode, objective: 'o', criteria: tasks.map((_, i) => ({ id: `c${i + 1}` })), budget: { tokens: 100000, maxActivations: 100, maxConcurrent: 4, ...budget }, params })
-  const role = { agent: 'chat', subagents: 'worker', squad: 'member', hive: 'peer' }[mode]
-  if (mode === 'subagents' || mode === 'squad') ok('agent.create', 'engine', { agent: 'orch', role: 'orchestrator' })
-  for (const agent of agents) ok('agent.create', 'engine', { agent, role, parent: 'orch' })
-  tasks.forEach((t, i) => ok('task.propose', 'engine', { task: `t${i + 1}`, criteria: [`c${i + 1}`], writeSet: [`src/${i + 1}/`], ...t }))
-  const lease = (task, agent) => { ok('task.lease', 'engine', { task, agent }); return engine.view('m').task(task).lease.token }
-  const start = (activation, agent, task, action = 'produce', estimate = 1000) => ok('activation.start', 'engine', { activation, agent, task, action, model: 'x', estimate })
-  const finish = (activation, outcome = 'ok', usage = { input: 500, output: 100 }) => ok('activation.finish', 'engine', { activation, outcome, usage })
-  /** Lease, call, deliver: the task ends in review. */
-  const deliver = (task, agent, activation) => {
-    const token = lease(task, agent)
-    start(activation, agent, task)
-    finish(activation)
-    ok('task.deliver', agent, { task, token, revision: engine.view('m').task(task).revision, model: 'x', result: {} })
-  }
-  const verdict = (task, author, method, pass = 'pass', evidence = ['e']) =>
-    ['task.verdict', author, { task, method, verdict: pass, evidence, revision: engine.view('m').task(task).revision }]
-  return { engine, clock, run, ok, no, lease, start, finish, deliver, verdict, view: () => engine.view('m') }
-}
 
 test('one holder per task, fenced by a growing token', () => {
   const s = setup()
@@ -136,11 +109,12 @@ test('done needs a proof; who may give it depends on the mode and on the task', 
   s.no(/another agent/, ...s.verdict('t1', 'a', 'independent_review'))
   s.no(/producer/, ...s.verdict('t1', 'a', 'self'))
   s.no(/only the engine/, ...s.verdict('t1', 'b', 'test'))
+  s.no(/no finished test run/, ...s.verdict('t1', 'engine', 'test'))
   s.no(/only the user/, ...s.verdict('t1', 'b', 'user'))
   s.ok(...s.verdict('t1', 'b', 'independent_review'))
   s.deliver('t2', 'a', 'x2')
   s.no(/another agent/, ...s.verdict('t2', 'user', 'user'))
-  s.no(/another agent/, ...s.verdict('t2', 'engine', 'test'))
+  s.no(/test run/, ...s.verdict('t2', 'engine', 'test'))
   s.ok(...s.verdict('t2', 'b', 'independent_review'))
   assert.equal(competence(s.engine.db, { agent: 'a', model: 'x', domain: 'general' }), 4 / 6)
 })
@@ -150,7 +124,7 @@ test('solo recruits no reviewer: the criterion stays unmet and the user is told'
   s.no(/single decision unit/, 'agent.create', 'engine', { agent: 'other', role: 'chat' })
   const token = s.lease('t1', 'solo')
   s.start('x1', 'solo', 't1')
-  s.no(/one activation at a time/, 'activation.start', 'engine', { activation: 'x2', agent: 'solo', action: 'consolidate', model: 'x', estimate: 1 })
+  s.no(/one model call at a time/, 'activation.start', 'engine', { activation: 'x2', agent: 'solo', action: 'consolidate', model: 'x', estimate: 1 })
   s.finish('x1')
   const delivered = s.ok('task.deliver', 'solo', { task: 't1', token, revision: 1, model: 'x' })
   assert.ok(delivered.events.some(e => e.type === 'user.notified'))
@@ -165,6 +139,8 @@ test('delegation is a star: a sub-agent creates neither agents nor tasks, and fo
   s.no(/only the orchestrator/, 'agent.create', 'a', { agent: 'sub', role: 'worker', parent: 'a' })
   s.no(/only the orchestrator/, 'task.propose', 'a', { task: 'more' })
   s.no(/attached to the orchestrator/, 'agent.create', 'orch', { agent: 'f', role: 'worker', parent: 'a' })
+  s.no(/no open batch/, 'task.lease', 'engine', { task: 't1', agent: 'a' })
+  s.ok('batch.open', 'orch', { batch: 'b1', tasks: ['t1', 't2', 't3', 't4', 't5'] })
   for (const [i, agent] of ['a', 'b', 'c', 'd'].entries()) { s.lease(`t${i + 1}`, agent); s.start(`x${agent}`, agent, `t${i + 1}`) }
   s.lease('t5', 'e')
   s.no(/four sub-agents/, 'activation.start', 'engine', { activation: 'xe', agent: 'e', task: 't5', action: 'produce', model: 'x', estimate: 1 })
@@ -172,7 +148,7 @@ test('delegation is a star: a sub-agent creates neither agents nor tasks, and fo
   s.ok('task.deliver', 'a', { task: 't1', token: s.view().task('t1').lease.token, revision: 1, model: 'x' })
   s.no(/parent checks/, ...s.verdict('t1', 'b', 'independent_review'))
   s.ok(...s.verdict('t1', 'orch', 'independent_review'))
-  assert.equal(s.engine.events().filter(e => e.type === 'command.rejected').length, 5)
+  assert.equal(s.engine.events().filter(e => e.type === 'command.rejected').length, 6)
 })
 
 test('a refusal opens a new revision, then fails; dependents wait; success needs every criterion', () => {

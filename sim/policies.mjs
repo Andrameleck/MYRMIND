@@ -3,6 +3,8 @@
 
 const WORKERS = 4
 
+import { route } from '../core/router.mjs'
+
 const ready = view => view.tasks.filter(t => t.state === 'ready')
 const toVerify = view => view.tasks.filter(t => t.state === 'review' && !view.inFlight().some(a => a.task === t.id))
 const free = (view, roles) => view.agents.filter(a => roles.includes(a.role) && !view.inFlight().some(x => x.agent === a.id))
@@ -14,17 +16,25 @@ function assign(view, workers, reviewer, params) {
   const taken = new Set()
   const request = (agent, task, action) => {
     taken.add(agent.id)
-    activations.push({ agent: agent.id, task: task.id, action, model: params.model, estimate: params.estimate })
+    // A deterministic task or check is run by the engine: no agent, no model.
+    const test = action === 'verify' && task.requirements.verifiability === 'test' && !task.peerReview
+    if (test) return activations.push({ agent: 'engine', task: task.id, action, kind: 'deterministic' })
+    const routing = route(task.requirements, view.params.resources ?? [], view.params.constraints)
+    const model = view.params.resources ? routing.resource : params.model
+    if (model) activations.push({ agent: agent.id, task: task.id, action, model, estimate: params.estimate })
   }
   for (const task of toVerify(view)) {
-    const agent = reviewer(task, taken)
+    const agent = task.requirements.verifiability === 'test' && !task.peerReview ? { id: 'engine' } : reviewer(task, taken)
     if (agent) request(agent, task, 'verify')
   }
   for (const task of ready(view)) {
     const agent = workers.find(a => !taken.has(a.id))
-    if (agent) request(agent, task, task.revision > 1 ? 'repair' : 'produce')
+    if (agent && ['cognitive', 'hybrid'].includes(task.kind)) request(agent, task, task.revision > 1 ? 'repair' : 'produce')
+    else if (!['cognitive', 'hybrid', 'human'].includes(task.kind)) activations.push({ agent: 'engine', task: task.id, action: 'produce', kind: task.kind })
   }
-  return activations.slice(0, Math.max(0, view.budget.maxConcurrent - view.inFlight().length))
+  // Model slots limit model calls only.
+  let slots = Math.max(0, view.budget.maxConcurrent - view.modelCalls().length)
+  return activations.filter(a => a.kind || slots-- > 0)
 }
 
 const size = view => Math.min(WORKERS, ready(view).length + toVerify(view).length)
@@ -35,7 +45,8 @@ export const POLICIES = {
       if (!view.agents.length) return { commands: [create('engine', 'solo', 'chat')] }
       const agents = free(view, ['chat'])
       // Solo recruits no one: a task that needs a review by another agent stays in review.
-      return { activations: assign(view, agents, task => task.peerReview ? undefined : agents[0], params).slice(0, 1) }
+      let calls = 0
+      return { activations: assign(view, agents, task => task.peerReview ? undefined : agents[0], params).filter(a => a.kind || calls++ < 1) }
     },
   }),
 
@@ -44,10 +55,15 @@ export const POLICIES = {
       if (!view.agents.length) return { commands: [create('engine', 'orch', 'orchestrator')] }
       const workers = view.agents.filter(a => a.role === 'worker')
       const commands = []
+      const open = view.batches.find(b => b.state === 'open')
+      // One batch at a time: freeze the ready tasks, integrate them all, then open the next.
+      if (!open && ready(view).length) commands.push({ type: 'batch.open', author: 'orch', payload: { batch: `batch-${view.batches.length + 1}`, tasks: ready(view).map(t => t.id) } })
+      if (open && open.tasks.every(t => ['done', 'failed'].includes(view.task(t).state)) && !view.inFlight().length) commands.push({ type: 'batch.join', author: 'orch', payload: { batch: open.id } })
       for (let i = workers.length; i < size(view); i++) commands.push(create('orch', `sub-${i + 1}`, 'worker', 'orch'))
       const idle = free(view, ['worker'])
-      // The parent checks what its sub-agents deliver.
-      return { commands, activations: assign(view, idle, (_, taken) => free(view, ['orchestrator']).find(a => !taken.has(a.id)), params) }
+      // The parent checks what its sub-agents deliver. Tasks outside the batch wait for the next one.
+      const inBatch = { ...view, tasks: view.tasks.filter(t => t.state !== 'ready' || open?.tasks.includes(t.id)) }
+      return { commands, activations: assign(inBatch, idle, (_, taken) => free(view, ['orchestrator']).find(a => !taken.has(a.id)), params) }
     },
   }),
 

@@ -1,0 +1,72 @@
+// Contract of the Cognitive Router (CORE p.6-10): what an action requires, what a resource offers, and why a
+// resource is refused. The advanced choice (scores, learning) comes after the real adapters; the baseline below
+// takes the first admissible resource in the order declared.
+import { need, text, list, number, int, id } from './validate.mjs'
+import { notEnforced } from './permissions.mjs'
+
+export const KINDS = ['deterministic', 'procedural', 'instrumental', 'cognitive', 'hybrid', 'human']
+export const ACCESS = ['local', 'free_api', 'paid_api', 'subscription', 'private']
+const LEVELS = ['low', 'normal', 'high']
+
+/**
+ * @typedef {{kind: string, capabilities: string[], minContext: number, criticality: string, verifiability: 'test'|'review'|'none',
+ *            reversible: boolean, uncertainty: number, rights: string[], ceilingTokens: number|null}} ActionRequirements
+ * @typedef {{id: string, model: string, version: string|null, provider: string, access: string, adapter: string,
+ *            capabilities: string[], contextWindow: number, maxParallel: number, confinement?: import('./permissions.mjs').Capabilities}} Resource
+ * @typedef {{localOnly?: boolean, noPaid?: boolean, providers?: string[]}} Constraints  strict: no fallback relaxes them
+ * @typedef {{resource: string|null, kind: string, rejected: {resource: string, why: string}[], reason: string}} Routing
+ */
+
+/** Domain, difficulty, dependencies and write sets stay on the task itself. @returns {ActionRequirements} */
+export function requirements(r) {
+  const kind = r.kind ?? 'cognitive'
+  need(KINDS.includes(kind), `requirements: unknown kind: ${kind}`)
+  need(LEVELS.includes(r.criticality ?? 'normal'), 'requirements: criticality is low, normal or high')
+  need(['test', 'review', 'none'].includes(r.verifiability ?? 'review'), 'requirements: unknown verifiability')
+  const uncertainty = number(r.uncertainty ?? 0.5, 'uncertainty', 0)
+  need(uncertainty <= 1, 'uncertainty: at most 1')
+  return {
+    kind, capabilities: list(r.capabilities, 'capabilities'), rights: list(r.rights, 'rights'),
+    minContext: int(r.minContext ?? 0, 'minContext', 0), criticality: r.criticality ?? 'normal', verifiability: r.verifiability ?? 'review',
+    reversible: r.reversible !== false, uncertainty, ceilingTokens: r.ceilingTokens === undefined || r.ceilingTokens === null ? null : int(r.ceilingTokens, 'ceilingTokens', 1),
+  }
+}
+
+/** Throws unless the description of a resource makes sense. It never holds a credential. */
+export function resource(r) {
+  id(r?.id, 'resource')
+  for (const key of ['model', 'provider', 'adapter']) text(r[key], `resource.${key}`)
+  need(ACCESS.includes(r.access), `resource: unknown access: ${r.access}`)
+  list(r.capabilities, 'resource.capabilities')
+  int(r.contextWindow, 'resource.contextWindow', 1)
+  int(r.maxParallel, 'resource.maxParallel', 1)
+  need(!Object.keys(r).some(k => /key|token|secret|password|credential/i.test(k)), 'resource: no credentials in a description')
+}
+
+/** Why this resource may not do this action, or null. @param {Partial<ActionRequirements>} needs @param {Resource} r @param {Constraints} [constraints] */
+export function eligibility(needs, r, constraints = {}) {
+  if (constraints.localOnly && r.access !== 'local') return 'local only'
+  if (constraints.noPaid && r.access === 'paid_api') return 'no paid access'
+  if (constraints.providers && !constraints.providers.includes(r.provider)) return 'provider not allowed'
+  const missing = (needs.capabilities ?? []).filter(c => !r.capabilities.includes(c))
+  if (missing.length) return `missing capability: ${missing.join(', ')}`
+  if ((needs.minContext ?? 0) > r.contextWindow) return 'context too small'
+  if (needs.rights?.length) {
+    if (!r.confinement) return 'confinement unknown'
+    const weak = notEnforced(needs.rights, r.confinement)
+    if (weak.length) return `not enforced: ${weak.join(', ')}`
+  }
+  return null
+}
+
+/** Baseline: no model when none is needed, else the first admissible resource. @returns {Routing} */
+export function route(needs, resources, constraints) {
+  if (!['cognitive', 'hybrid'].includes(needs.kind ?? 'cognitive')) return { resource: null, kind: needs.kind, rejected: [], reason: 'no model needed' }
+  const rejected = []
+  for (const r of resources) {
+    const why = eligibility(needs, r, constraints)
+    if (!why) return { resource: r.id, kind: needs.kind ?? 'cognitive', rejected, reason: 'first admissible resource' }
+    rejected.push({ resource: r.id, why })
+  }
+  return { resource: null, kind: needs.kind ?? 'cognitive', rejected, reason: 'no admissible resource' }
+}

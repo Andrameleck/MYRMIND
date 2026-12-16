@@ -1,0 +1,257 @@
+// Assertions, evidence, relations, versions and scopes. Statuses are derived from the evidence, never written by hand:
+// a text produced by a model can not raise its own standing.
+import { need, id, text, list, int } from './validate.mjs'
+import { canonical } from './util.mjs'
+import { MODEL_KINDS } from './state.mjs'
+
+export const SCOPES = ['agent', 'mission', 'project', 'global']
+export const CLAIM_KINDS = ['fact', 'result', 'method', 'decision', 'hypothesis', 'failure']
+export const LINKS = ['supports', 'contradicts', 'derived_from', 'related_to']
+const EVIDENCE = ['report', 'file', 'source', 'execution', 'user']
+const METHODS = { executable_test: 3, user: 3, independent_review: 2, source: 2 }
+export const MAX_TEXT = 2000
+const ACTIVE = ['candidate', 'supported', 'validated', 'disputed']
+
+export const toClaim = r => r && ({
+  id: String(r.id), revision: Number(r.revision), mission: String(r.mission), batch: r.batch, author: String(r.author),
+  scope: String(r.scope), kind: String(r.kind), text: String(r.text), conditions: JSON.parse(r.conditions), files: JSON.parse(r.files),
+  status: String(r.status), review: r.review ? JSON.parse(r.review) : null, rejected: !!r.rejected, stale: r.stale,
+  supersededBy: r.superseded_by, reviewAfter: r.review_after, seq: Number(r.seq),
+})
+export const getClaim = (db, name) => toClaim(db.prepare('SELECT * FROM claims WHERE id = ?').get(name))
+export const allClaims = db => db.prepare('SELECT * FROM claims ORDER BY id').all().map(toClaim)
+const links = db => db.prepare('SELECT source, type, target FROM links ORDER BY source, type, target').all()
+
+/** The batch isolating this agent in this mission, or null. */
+export const isolation = (state, agent) => state.batchOf(agent) ?? null
+
+/**
+ * What an agent may see. A sub-agent of an open batch sees the frozen snapshot and its own additions; pending additions
+ * are seen by their author and the orchestrator only.
+ */
+export function visible(db, state, agent) {
+  const batch = agent === 'user' || agent === 'engine' ? null : isolation(state, agent)
+  if (batch) {
+    const frozen = db.prepare('SELECT data FROM batch_snapshot WHERE mission = ? AND batch = ?').all(state.mission, batch.id).map(r => JSON.parse(r.data))
+    const own = allClaims(db).filter(c => c.author === agent && c.mission === state.mission && !frozen.some(f => f.id === c.id))
+    return [...frozen, ...own]
+  }
+  const parent = agent === 'user' || agent === 'engine' || state.agent(agent)?.role === 'orchestrator'
+  return allClaims(db).filter(c => {
+    if (c.batch) return c.mission === state.mission && (parent || c.author === agent)
+    if (c.scope === 'agent') return c.author === agent || agent === 'user'
+    if (c.scope === 'mission') return c.mission === state.mission
+    return true
+  })
+}
+
+const seen = (ctx, name) => {
+  const claim = getClaim(ctx.db, name)
+  need(claim && visible(ctx.db, ctx.state, ctx.author).some(c => c.id === claim.id), `claim: unknown: ${name}`)
+  return claim
+}
+const own = (ctx, claim) => need(claim.author === ctx.author || ctx.author === 'user' || ctx.author === 'engine', 'claim: only its author changes it')
+const isolated = ctx => ctx.author !== 'user' && ctx.author !== 'engine' && !!isolation(ctx.state, ctx.author)
+
+const files = value => (value ?? []).map(f => ({ path: text(f?.path, 'file.path'), hash: text(f?.hash, 'file.hash') }))
+const conditions = value => {
+  need(value === undefined || (value !== null && typeof value === 'object' && !Array.isArray(value)), 'conditions: an object')
+  return value ?? {}
+}
+const body = value => { const t = text(value, 'text'); need(t.length <= MAX_TEXT, `text: at most ${MAX_TEXT} characters`); return t }
+export const normal = t => t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
+
+/** A finished run without model that this evidence or review may rest on. */
+function executed(state, name) {
+  const run = state.activation(name)
+  need(run && run.state === 'ok' && !MODEL_KINDS.includes(run.kind) && run.kind !== 'human', 'evidence: no finished run of a tool or test')
+}
+
+function strengthOf(type, author, claimAuthor) {
+  if (type === 'execution' || type === 'user') return 3
+  return author === claimAuthor ? 1 : 2
+}
+
+const assert = (ctx, payload) => {
+  const name = payload.claim === undefined ? `claim-${ctx.seq + 1}` : id(payload.claim, 'claim')
+  need(!getClaim(ctx.db, name), `claim: already exists: ${name}`)
+  const scope = payload.scope ?? 'mission'
+  need(scope === 'agent' || scope === 'mission' || ((scope === 'project') && ctx.author === 'user'), 'claim: an assertion starts in its mission; only the user writes to the project directly')
+  need(CLAIM_KINDS.includes(payload.kind), `claim: unknown kind: ${payload.kind}`)
+  const text_ = body(payload.text)
+  const conds = conditions(payload.conditions)
+  const twin = visible(ctx.db, ctx.state, ctx.author).find(c => ACTIVE.includes(c.status) && c.kind === payload.kind && normal(c.text) === normal(text_) && canonical(c.conditions) === canonical(conds))
+  need(!twin, `claim: already known as ${twin?.id}; attach evidence to it`)
+  return { type: 'claim.asserted', version: 1, payload: {
+    claim: name, author: ctx.author, scope, kind: payload.kind, text: text_, conditions: conds, files: files(payload.files),
+    batch: isolated(ctx) ? isolation(ctx.state, ctx.author).id : null,
+    reviewAfter: payload.reviewAfter === undefined ? null : int(payload.reviewAfter, 'reviewAfter', 0) } }
+}
+
+export const knowledgeCommands = {
+  'claim.assert': ctx => [assert(ctx, ctx.payload)],
+
+  /** A contradiction is an assertion of its own; it weighs only as much as its evidence. */
+  'claim.challenge'(ctx) {
+    const target = seen(ctx, ctx.payload.target)
+    need(ACTIVE.includes(target.status), `claim: ${target.status}, nothing to challenge`)
+    const added = assert(ctx, ctx.payload)
+    return [added, { type: 'claim.linked', version: 1, payload: { from: added.payload.claim, type: 'contradicts', to: target.id } }]
+  },
+
+  'claim.revise'(ctx) {
+    const claim = seen(ctx, ctx.payload.claim)
+    own(ctx, claim)
+    need(!claim.rejected && !claim.supersededBy, `claim: ${claim.status}, not revised`)
+    need(ctx.payload.expected === claim.revision, `claim: revision ${claim.revision} expected, got ${ctx.payload.expected}`)
+    return [{ type: 'claim.revised', version: claim.revision + 1, payload: {
+      claim: claim.id, revision: claim.revision + 1, text: body(ctx.payload.text), conditions: conditions(ctx.payload.conditions ?? claim.conditions), files: files(ctx.payload.files ?? claim.files) } }]
+  },
+
+  'evidence.attach'(ctx) {
+    const claim = seen(ctx, ctx.payload.claim)
+    const { type } = ctx.payload
+    need(EVIDENCE.includes(type), `evidence: unknown type: ${type}`)
+    need(!isolated(ctx) || claim.author === ctx.author, 'evidence: a sub-agent in a batch only adds to its own assertions')
+    need(type !== 'user' || ctx.author === 'user', 'evidence: only the user gives their own word')
+    if (type === 'execution') {
+      // Which run proves which assertion is not something a model may state.
+      need(ctx.author === 'engine', 'evidence: only the engine reports what it ran')
+      executed(ctx.state, ctx.payload.ref)
+    }
+    need(ctx.payload.revision === claim.revision, `claim: revision ${claim.revision} expected, got ${ctx.payload.revision}`)
+    return [{ type: 'evidence.attached', version: claim.revision, payload: {
+      evidence: `evidence-${ctx.seq + 1}`, claim: claim.id, revision: claim.revision, type, ref: text(ctx.payload.ref, 'ref'), author: ctx.author,
+      strength: strengthOf(type, ctx.author, claim.author) } }]
+  },
+
+  'claim.link'(ctx) {
+    const from = seen(ctx, ctx.payload.from)
+    const to = seen(ctx, ctx.payload.to)
+    need(from.id !== to.id, 'claim: no link to itself')
+    need(LINKS.includes(ctx.payload.type), `claim: unknown link: ${ctx.payload.type}`)
+    need(!isolated(ctx) || from.author === ctx.author, 'claim: a sub-agent in a batch links its own assertions')
+    return [{ type: 'claim.linked', version: 1, payload: { from: from.id, type: ctx.payload.type, to: to.id } }]
+  },
+
+  'claim.review'(ctx) {
+    const claim = seen(ctx, ctx.payload.claim)
+    const { method, verdict } = ctx.payload
+    need(METHODS[method], `review: unknown method: ${method}`)
+    need(verdict === 'validate' || verdict === 'reject', 'review: validate or reject')
+    need(ctx.payload.revision === claim.revision, `claim: revision ${claim.revision} expected, got ${ctx.payload.revision}`)
+    need(!claim.rejected && !claim.supersededBy, `claim: ${claim.status}, not reviewed`)
+    need(!isolated(ctx), 'review: a sub-agent in a batch reviews nothing')
+    if (method === 'executable_test') {
+      need(ctx.author === 'engine', 'review: only the engine reports a test it ran')
+      executed(ctx.state, ctx.payload.execution)
+    } else if (method === 'user') need(ctx.author === 'user', 'review: only the user reports their own decision')
+    else {
+      need(ctx.state.mode !== 'agent', 'review: solo has no independent reviewer')
+      need(ctx.state.agent(ctx.author) && ctx.author !== claim.author, 'review: another agent is required')
+      if (method === 'source') need(ctx.db.prepare("SELECT 1 FROM evidence WHERE claim = ? AND revision = ? AND type = 'source'").get(claim.id, claim.revision), 'review: no source attached')
+    }
+    if (verdict === 'reject') {
+      need(METHODS[method] >= strength(ctx.db, claim), 'review: weaker than what supports the assertion')
+      return [{ type: 'claim.rejected', version: claim.revision, payload: { claim: claim.id, method, reviewer: ctx.author } }]
+    }
+    need(!claim.stale, 'claim: stale; revise it first')
+    need(Object.keys(claim.conditions).length > 0, 'review: a validated assertion states its conditions')
+    return [{ type: 'claim.reviewed', version: claim.revision, payload: { claim: claim.id, review: { method, reviewer: ctx.author, strength: METHODS[method] } } }]
+  },
+
+  'claim.supersede'(ctx) {
+    const claim = seen(ctx, ctx.payload.claim)
+    const by = seen(ctx, ctx.payload.by)
+    own(ctx, claim)
+    need(!claim.supersededBy && claim.id !== by.id && ACTIVE.includes(by.status), 'claim: not a valid replacement')
+    // Nothing is replaced by what fewer can see.
+    need(!by.batch && SCOPES.indexOf(by.scope) >= SCOPES.indexOf(claim.scope), 'claim: the replacement is not visible where the old one is')
+    need(strength(ctx.db, by) >= strength(ctx.db, claim), 'claim: the replacement is weaker than what it replaces')
+    return [{ type: 'claim.superseded', version: claim.revision, payload: { claim: claim.id, by: by.id } }]
+  },
+
+  /** Fingerprints of files as they are now: what cites another content is stale. */
+  'files.changed'(ctx) {
+    need(ctx.author === 'engine' || ctx.author === 'user', 'files: reported by the engine or the user')
+    const now = new Map(files(ctx.payload.files).map(f => [f.path, f.hash]))
+    return allClaims(ctx.db).filter(c => !c.rejected && !c.stale && c.files.some(f => now.has(f.path) && now.get(f.path) !== f.hash))
+      .map(c => ({ type: 'claim.staled', version: c.revision, payload: { claim: c.id, reason: `file changed: ${c.files.find(f => now.has(f.path) && now.get(f.path) !== f.hash).path}` } }))
+  },
+
+  'claims.expire'(ctx) {
+    return allClaims(ctx.db).filter(c => !c.stale && !c.rejected && c.reviewAfter !== null && Number(c.reviewAfter) <= ctx.now)
+      .map(c => ({ type: 'claim.staled', version: c.revision, payload: { claim: c.id, reason: 'due for review' } }))
+  },
+
+  'claim.promote'(ctx) {
+    const claim = seen(ctx, ctx.payload.claim)
+    need(ctx.author === 'user', 'claim: only the user promotes by hand')
+    need(ctx.payload.scope === 'project' || ctx.payload.scope === 'global', 'claim: promote to project or global')
+    need(!claim.batch, 'claim: not integrated yet')
+    need(ctx.payload.scope === 'project' || claim.status === 'validated', 'claim: only validated knowledge becomes global')
+    return [{ type: 'claim.promoted', version: claim.revision, payload: { claim: claim.id, scope: ctx.payload.scope } }]
+  },
+}
+
+/** The strength of what supports the current revision: 0 none, 1 its author's report, 2 another, 3 a test or the user. */
+export function strength(db, claim) {
+  const row = db.prepare('SELECT COALESCE(MAX(strength), 0) AS s FROM evidence WHERE claim = ? AND revision = ?').get(claim.id, claim.revision)
+  return Math.max(Number(row?.s), claim.review?.strength ?? 0)
+}
+
+/** Two sets of conditions can both hold unless they give a different value to a same key. */
+export const compatible = (a, b) => Object.keys(a).every(k => !(k in b) || canonical(a[k]) === canonical(b[k]))
+
+/** Statuses that no longer follow from the evidence. Order of the commands does not matter. */
+export function statusChanges(db) {
+  const claims = allClaims(db)
+  const byId = new Map(claims.map(c => [c.id, c]))
+  const force = new Map(claims.map(c => [c.id, strength(db, c)]))
+  const base = c => c.supersededBy ? 'superseded' : c.rejected ? 'rejected' : c.stale ? 'stale'
+    : c.review ? 'validated' : force.get(c.id) > 0 && c.kind !== 'hypothesis' ? 'supported' : 'candidate'
+  const against = links(db).filter(l => l.type === 'contradicts').map(l => [byId.get(String(l.source)), byId.get(String(l.target))])
+  const disputed = c => against.some(([a, b]) => {
+    const other = a.id === c.id ? b : b.id === c.id ? a : null
+    // An objection nothing supports stays a candidate.
+    if (a.id === c.id && force.get(c.id) === 0) return false
+    // A pending addition of a batch disputes nothing before the join.
+    return other && !other.batch && ACTIVE.includes(base(other)) && force.get(other.id) > 0 &&
+      force.get(other.id) >= force.get(c.id) && compatible(c.conditions, other.conditions)
+  })
+  return claims.flatMap(c => {
+    let status = base(c)
+    if (ACTIVE.includes(status) && disputed(c)) status = 'disputed'
+    return status === c.status ? [] : [{ type: 'claim.status', version: c.revision, payload: { claim: c.id, status, was: c.status } }]
+  })
+}
+
+/** What survives a mission: supported and validated knowledge, documented failures, open contradictions. */
+export function promotions(db, mission) {
+  return allClaims(db).filter(c => c.mission === mission && c.scope === 'mission' && !c.batch && ['supported', 'validated', 'disputed'].includes(c.status))
+    .map(c => ({ type: 'claim.promoted', version: c.revision, payload: { claim: c.id, scope: 'project' } }))
+}
+
+/** Recorded without any model: what was refused, under which task and revision, and by which check. */
+export function failureClaim(db, { state, task, mission, author, method, evidence }) {
+  const text_ = `Refused: task "${task.title}" (revision ${task.revision}) failed its ${method} check.`
+  const conds = { mission, task: task.id, revision: task.revision }
+  const name = `failure-${mission}-${task.id}-${task.revision}`
+  if (getClaim(db, name)) return []
+  const batch = state.batches.find(b => b.state === 'open' && b.tasks.includes(task.id))
+  return [
+    { type: 'claim.asserted', version: 1, payload: { claim: name, author: task.producer, scope: 'mission', kind: 'failure', text: text_, conditions: conds,
+      files: [], batch: batch?.id ?? null, reviewAfter: null } },
+    { type: 'evidence.attached', version: 1, payload: { evidence: `evidence-${name}`, claim: name, revision: 1, type: 'report',
+      ref: list(evidence, 'evidence')[0] ?? `${method} by ${author}`, author, strength: method === 'test' || method === 'user' ? 3 : author === task.producer ? 1 : 2 } },
+  ]
+}
+
+/** Reasons to ask a model to consolidate. The engine never does it after each action. */
+export function consolidationDue(db, mission, { maxCandidates = 20 } = {}) {
+  const claims = allClaims(db).filter(c => c.mission === mission)
+  const why = []
+  if (claims.some(c => c.status === 'disputed')) why.push('open contradiction')
+  if (claims.filter(c => c.status === 'candidate').length > maxCandidates) why.push('many candidates')
+  return why
+}

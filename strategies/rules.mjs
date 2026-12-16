@@ -9,7 +9,8 @@ export const RULES = {
     roles: ['chat'],
     check(command, state) {
       if (command.type === 'agent.create' && state.agents.length) return 'solo: a single decision unit'
-      if (command.type === 'activation.start' && state.inFlight().length) return 'solo: one activation at a time'
+      // One unit of decision: tools and scripts may run beside it, never a second model.
+      if (command.type === 'activation.start' && ['cognitive', 'hybrid'].includes(command.payload.kind ?? 'cognitive') && state.modelCalls().length) return 'solo: one model call at a time'
       return null
     },
   },
@@ -26,7 +27,7 @@ export const RULES = {
       if (type === 'task.propose' && !parent) return 'delegation: only the orchestrator creates tasks'
       if (type === 'task.verdict' && !parent) return 'delegation: the parent checks what is delivered'
       if (type === 'activation.start' && role(state, payload.agent) === 'worker' &&
-          state.inFlight().filter(a => role(state, a.agent) === 'worker').length >= 4) return 'delegation: four sub-agents at most'
+          state.modelCalls().filter(a => role(state, a.agent) === 'worker').length >= 4) return 'delegation: four sub-agents at most'
       return null
     },
   },

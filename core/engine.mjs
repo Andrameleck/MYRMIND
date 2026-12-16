@@ -8,10 +8,16 @@ import { missionCommands } from './missions.mjs'
 import { agentCommands } from './agents.mjs'
 import { taskCommands } from './tasks.mjs'
 import { activationCommands } from './activations.mjs'
+import { knowledgeCommands, statusChanges } from './knowledge.mjs'
+import { batchCommands } from './batches.mjs'
+import { socialCommands } from './social.mjs'
+import { contextCommands } from './context.mjs'
 import { RULES } from '../strategies/rules.mjs'
 
-const COMMANDS = { ...missionCommands, ...agentCommands, ...taskCommands, ...activationCommands }
-const ENGINE_ONLY = ['task.lease', 'task.unblock', 'lease.renew', 'lease.sweep', 'task.release', 'activation.start', 'activation.lost', 'activation.finish']
+const COMMANDS = { ...missionCommands, ...agentCommands, ...taskCommands, ...activationCommands,
+  ...knowledgeCommands, ...batchCommands, ...socialCommands, ...contextCommands }
+const ENGINE_ONLY = ['task.lease', 'task.unblock', 'lease.renew', 'lease.sweep', 'task.release', 'activation.start', 'activation.lost', 'activation.finish',
+  'context.record', 'message.sweep']
 // What a closed mission still accepts: the accounting of the calls that were in flight.
 const AFTER_CLOSE = ['activation.lost', 'activation.finish']
 
@@ -54,7 +60,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
           const forbidden = RULES[state.mode].check({ ...command, payload }, state)
           need(!forbidden, forbidden ?? '')
         }
-        produced = handler({ state, payload, author: command.author, mission: command.mission, now })
+        produced = handler({ state, payload, author: command.author, mission: command.mission, now, db, seq: Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n) })
       } catch (error) {
         if (!(error instanceof Reject)) throw error
         why = error.message
@@ -63,13 +69,22 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
 
       // A command with nothing to do still records its key.
       const last = Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n)
-      const stored = produced.map((p, i) => ({
+      const event = (p, i) => ({
         id: `ev-${last + i + 1}`, seq: last + i + 1, at: now, run: command.mission, type: p.type, mission: command.mission,
         mode: p.mode ?? state?.mode ?? 'none', schemaVersion: SCHEMA_VERSION, idempotencyKey: `${command.key}#${i}`,
         commandKey: command.key, commandHash, author: command.author, causedBy: command.causedBy,
         correlation: command.correlation, version: p.version, payload: p.payload,
-      }))
-      for (const event of stored) apply(db, event)
+      })
+      const stored = produced.map(event)
+      for (const e of stored) apply(db, e)
+      // Statuses follow from the evidence: recomputed after any change to knowledge, in the same transaction.
+      if (stored.some(e => /^(claim|evidence|batch)\./.test(e.type))) {
+        for (const change of statusChanges(db)) {
+          const e = event(change, stored.length)
+          apply(db, e)
+          stored.push(e)
+        }
+      }
       hooks.beforeCommit?.(command)
       return { ok: why === undefined, why, events: stored }
     })

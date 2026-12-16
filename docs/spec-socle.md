@@ -1,4 +1,6 @@
-# MYRMIND : spécification du socle commun (v0.5 : v0.4 validée, plus le §16 à valider)
+# MYRMIND : spécification du socle commun (v0.6)
+
+**[CORE](models/MYRMIND_CORE_vision_et_efficience_cognitive.pdf) définit la finalité de MYRMIND : l'efficience globale. Les quatre documents organisationnels décrivent les stratégies pour l'atteindre.**
 
 Références : [Solo](models/MYRMIND_SOLO_modele_individuel.pdf) (« S p.N »), [Délégation](models/MYRMIND_DELEGATION_modele_delegation.pdf) (« D p.N »), [Hive](models/MYRMIND_HIVE_modele_stigmergique.pdf) (« H p.N »), [Team](models/MYRMIND_TEAM_modele_organisationnel.pdf) (« T p.N »), [CORE](models/MYRMIND_CORE_vision_et_efficience_cognitive.pdf) (« C p.N », document fondateur transversal, voir §16), et les précisions de l'auteur du 16 décembre 2026. Les identifiants techniques des modes sont conservés : `agent` (Solo), `subagents` (Délégation), `squad` (Team), `hive` (Hive).
 
@@ -567,7 +569,7 @@ Jusqu'à la phase 6, les modes actuels restent ceux que l'on utilise, avec en pl
 | 10 | Hive : besoins et castes, sans signaux, seuils ni population élastique | §9.1 | 5 |
 | 11 | Team : grades, forum et tickets, sans compétences mesurées ni mandats versionnés | §9.2 | 6 |
 
-## 16. Vision CORE : efficience cognitive (ajout v0.5, à valider)
+## 16. Vision CORE : efficience cognitive
 
 CORE fixe la finalité : la valeur vérifiée produite au regard de tout ce qu'elle a coûté, tentatives échouées comprises (C p.5). L'organisation, la mémoire et l'allocation des ressources en sont les trois leviers. Il complète les quatre documents et ne les remplace pas. Les mécanismes qu'il décrit sont une cible, rien n'en est implémenté hormis le coût par succès dans le simulateur.
 
@@ -596,3 +598,35 @@ Le §12 suit déjà les étapes 1 à 4 de CORE (C p.20). S'ajoutent : le registr
 | C3 | registre : version et accès du modèle | les observations ne gardent qu'un nom de modèle | phase 7 |
 | C4 | descripteur d'action | difficulté, domaine et criticité seulement | phase 7 bis |
 | C5 | coût financier, énergie, délai dans l'objectif | tokens pondérés et durée seulement | phase 7 |
+
+## 17. Décisions de la phase 4 (v0.6)
+
+### 17.1 Action et appel à un modèle
+
+Une **action** n'est pas un **appel à un modèle**. Elle est `deterministic`, `procedural`, `instrumental`, `cognitive`, `hybrid` ou `human`. Seules `cognitive` et `hybrid` utilisent un modèle, des tokens et un créneau de modèle ; toutes passent par le journal, les permissions, les budgets (tokens ou temps d'outils), la validation et la reprise. L'invariant de Solo porte sur les appels à un modèle : des outils peuvent tourner à côté. Un verdict `test` désigne l'exécution terminée qui l'a produit.
+
+### 17.2 Contrat du Cognitive Router
+
+`core/router.mjs` définit les exigences d'une action, la description d'une ressource (sans identifiant secret), les contraintes strictes et la réponse du routeur avec les ressources refusées et pourquoi. La règle de départ prend la première ressource admissible. Le moteur vérifie l'admissibilité à **chaque** activation : un repli ne peut pas la contourner. Le choix par score (§16.1) reste à faire après les adaptateurs réels.
+
+### 17.3 Ce qui est distinct chez une tâche
+
+| Notion | Libérée |
+|---|---|
+| bail d'exécution | à la livraison ou à l'expiration |
+| verrou sur les fichiers | à l'acceptation ou au refus ; **dès la livraison** si la validation exigée est impossible dans le mode (état `parked`) |
+| responsabilité | jamais : le producteur reste enregistré |
+| dépendance de validation | à l'acceptation seulement |
+
+Une tâche `parked` garde l'exigence de preuve. Si une autre tâche prend ensuite ses fichiers, elle ne peut plus être acceptée en l'état : il faut la rouvrir.
+
+### 17.4 Connaissances
+
+- **Force d'une preuve :** 0 aucune ; 1 rapport de l'auteur ; 2 rapport d'un autre, ou revue indépendante ou source ; 3 test exécuté (rapporté par le moteur seul) ou utilisateur.
+- **Statut dérivé, jamais écrit à la main**, recalculé à chaque changement. Une objection sans preuve reste `candidate` et ne dégrade rien.
+- **Version :** toute modification d'une assertion demande la révision lue ; une nouvelle révision repart sans preuve.
+- **Recherche :** texte (BM25) et un pas le long des relations, score détaillé ; ni embeddings ni index plein texte.
+- **Contexte :** construit avant chaque appel à un modèle, dans les quatre modes ; ce qui ne tient pas est listé par identifiant.
+- **Consolidation sans modèle :** un verdict de refus produit un échec documenté. `consolidationDue` signale quand un appel à un modèle serait utile ; rien n'en lance.
+- **Lot (Délégation) :** un sous-agent doit travailler dans un lot ; instantané figé à l'ouverture, ajouts en attente, publication par l'orchestrateur à la jointure.
+

@@ -12,6 +12,8 @@ export const DEFAULT_WORLD = {
   errorRate: 0, hangRate: 0,
   input: 4000, output: 800, durationMs: 60000,
   usageKnown: true,
+  /** Fictitious models: what differs from the numbers above, by resource id. */
+  resources: {},
 }
 
 /** @param {{clock: {now(): number, advance(to: number): void}, seed: number, world?: Partial<typeof DEFAULT_WORLD>}} options */
@@ -23,10 +25,11 @@ export function createScripted({ clock, seed, world = {} }) {
 
   function answer(call) {
     const u = salt => draw(seed, call.task, call.revision, call.action, salt)
-    const usage = w.usageKnown
-      ? { input: Math.round(w.input * (0.5 + u('in'))), cacheRead: 0, cacheWrite: 0, output: Math.round(w.output * (0.5 + u('out'))), reasoning: null }
-      : null
-    const durationMs = Math.round(w.durationMs * (0.5 + u('duration')))
+    const m = { skill: w.skill, inputFactor: 1, outputFactor: 1, durationFactor: 1, ...w.resources[call.model] }
+    const noModel = call.kind && call.kind !== 'cognitive' && call.kind !== 'hybrid'
+    const usage = noModel || !w.usageKnown ? null
+      : { input: Math.round(w.input * m.inputFactor * (0.5 + u('in'))), cacheRead: 0, cacheWrite: 0, output: Math.round(w.output * m.outputFactor * (0.5 + u('out'))), reasoning: null }
+    const durationMs = Math.round(w.durationMs * m.durationFactor * (0.5 + u('duration')))
     if (u('hang') < w.hangRate) return { durationMs: Infinity, status: 'timeout', usage }
     if (u('error') < w.errorRate) return { durationMs, status: 'error', usage }
     if (call.action === 'verify') {
@@ -34,7 +37,7 @@ export function createScripted({ clock, seed, world = {} }) {
       const pass = right ? u('reject') >= w.falseReject : u('detect') >= w.detect
       return { durationMs, status: 'ok', usage, output: { verdict: pass ? 'pass' : 'fail', evidence: [`check:${call.activation}`] } }
     }
-    const logit = w.a + w.b * w.skill - w.c * (call.difficulty ?? 1) + w.d * (call.knowledge ?? 0)
+    const logit = w.a + w.b * m.skill - w.c * (call.difficulty ?? 1) + w.d * (call.knowledge ?? 0)
     const artifact = `artifact:${call.activation}`
     truth.set(artifact, u('success') < 1 / (1 + Math.exp(-logit)))
     return { durationMs, status: 'ok', usage, output: { artifact } }

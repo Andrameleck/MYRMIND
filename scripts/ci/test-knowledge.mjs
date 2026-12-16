@@ -1,0 +1,298 @@
+// The Knowledge Engine (phase 4): evidence and statuses, contradictions, staleness, concurrent changes, scopes, search,
+// context, communication, batch isolation, tool actions and continuity between the four modes. No model is called.
+// Run: node --test scripts/ci/test-knowledge.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { setup } from './core/setup.mjs'
+import { replay } from '../../core/engine.mjs'
+import { dump } from '../../core/db.mjs'
+import { getClaim, allClaims, visible, consolidationDue } from '../../core/knowledge.mjs'
+import { search } from '../../core/search.mjs'
+import { buildContext, BUDGET } from '../../core/context.mjs'
+import { inbox } from '../../core/social.mjs'
+import { route, eligibility } from '../../core/router.mjs'
+import { MODES } from '../../strategies/rules.mjs'
+
+const status = (s, id) => getClaim(s.engine.db, id).status
+const assertClaim = (s, author, claim, text, extra = {}) => s.ok('claim.assert', author, { claim, kind: 'fact', text, ...extra })
+const prove = (s, author, claim, type = 'report', ref = 'log:1') => s.ok('evidence.attach', author, { claim, type, ref, revision: getClaim(s.engine.db, claim).revision })
+const sameAfterReplay = s => assert.deepEqual(dump(replay(s.engine.events())), dump(s.engine.db))
+
+test('a model can not raise its own standing: statuses follow the evidence', () => {
+  const s = setup()
+  assertClaim(s, 'a', 'k1', 'The solver conserves mass', { conditions: { version: 2 } })
+  assert.equal(status(s, 'k1'), 'candidate')
+  prove(s, 'a', 'k1')
+  assert.equal(status(s, 'k1'), 'supported')
+  s.no(/another agent/, 'claim.review', 'a', { claim: 'k1', revision: 1, method: 'independent_review', verdict: 'validate' })
+  s.no(/only the user/, 'claim.review', 'b', { claim: 'k1', revision: 1, method: 'user', verdict: 'validate' })
+  s.no(/only the engine/, 'claim.review', 'b', { claim: 'k1', revision: 1, method: 'executable_test', verdict: 'validate' })
+  s.no(/no finished run/, 'claim.review', 'engine', { claim: 'k1', revision: 1, method: 'executable_test', verdict: 'validate', execution: 'nope' })
+  s.no(/only the engine reports what it ran/, 'evidence.attach', 'a', { claim: 'k1', type: 'execution', ref: 'x', revision: 1 })
+  s.no(/no source/, 'claim.review', 'b', { claim: 'k1', revision: 1, method: 'source', verdict: 'validate' })
+  s.ok('claim.review', 'b', { claim: 'k1', revision: 1, method: 'independent_review', verdict: 'validate' })
+  assert.equal(status(s, 'k1'), 'validated')
+  assertClaim(s, 'a', 'k2', 'No conditions stated')
+  s.no(/conditions/, 'claim.review', 'b', { claim: 'k2', revision: 1, method: 'independent_review', verdict: 'validate' })
+  assertClaim(s, 'a', 'h', 'Maybe the cache is the cause', { kind: 'hypothesis' })
+  prove(s, 'a', 'h')
+  assert.equal(status(s, 'h'), 'candidate')
+  s.no(/already known/, 'claim.assert', 'b', { kind: 'fact', text: '  the SOLVER conserves mass ', conditions: { version: 2 } })
+  s.no(/only the user writes/, 'claim.assert', 'a', { kind: 'fact', text: 'x', scope: 'project' })
+  s.no(/at most/, 'claim.assert', 'a', { kind: 'fact', text: 'x'.repeat(2001) })
+  sameAfterReplay(s)
+})
+
+test('a contradiction needs evidence at least as strong, under compatible conditions', () => {
+  const s = setup()
+  assertClaim(s, 'a', 'k', 'Function f is thread safe', { conditions: { version: 1 } })
+  prove(s, 'a', 'k')
+  s.ok('claim.review', 'b', { claim: 'k', revision: 1, method: 'independent_review', verdict: 'validate' })
+  s.ok('claim.challenge', 'a', { claim: 'no', target: 'k', kind: 'fact', text: 'f is not thread safe', conditions: { version: 1 } })
+  assert.deepEqual([status(s, 'k'), status(s, 'no')], ['validated', 'candidate'], 'an unsupported objection degrades nothing')
+  prove(s, 'a', 'no')
+  assert.deepEqual([status(s, 'k'), status(s, 'no')], ['validated', 'disputed'], 'a weaker one is itself in doubt')
+  s.ok('claim.challenge', 'a', { claim: 'other', target: 'k', kind: 'fact', text: 'f races on version 2', conditions: { version: 2 } })
+  prove(s, 'user', 'other', 'user')
+  assert.deepEqual([status(s, 'k'), status(s, 'other')], ['validated', 'supported'], 'different conditions coexist')
+  prove(s, 'user', 'no', 'user')
+  assert.deepEqual([status(s, 'k'), status(s, 'no')], ['disputed', 'supported'], 'a stronger one disputes')
+  assert.deepEqual(consolidationDue(s.engine.db, 'm'), ['open contradiction'])
+  s.ok('claim.review', 'user', { claim: 'no', revision: 1, method: 'user', verdict: 'reject' })
+  assert.deepEqual([status(s, 'k'), status(s, 'no')], ['validated', 'rejected'])
+  s.no(/weaker/, 'claim.review', 'b', { claim: 'other', revision: 1, method: 'independent_review', verdict: 'reject' })
+  sameAfterReplay(s)
+})
+
+test('stale, superseded and rejected knowledge stays as history and is not served', () => {
+  const s = setup()
+  assertClaim(s, 'a', 'k', 'parser handles UTF-8 input', { files: [{ path: 'src/parser.js', hash: 'h1' }], conditions: { node: 22 } })
+  prove(s, 'a', 'k')
+  s.ok('files.changed', 'engine', { files: [{ path: 'src/parser.js', hash: 'h1' }] })
+  assert.equal(status(s, 'k'), 'supported')
+  s.ok('files.changed', 'engine', { files: [{ path: 'src/parser.js', hash: 'h2' }] })
+  assert.equal(status(s, 'k'), 'stale')
+  s.no(/reported by/, 'files.changed', 'a', { files: [] })
+  s.no(/stale/, 'claim.review', 'b', { claim: 'k', revision: 1, method: 'independent_review', verdict: 'validate' })
+  const find = history => search(s.engine.db, s.view(), 'b', { query: 'parser', history }).map(r => r.claim.id)
+  assert.deepEqual(find(false), [])
+  assert.deepEqual(find(true), ['k'])
+  // A revision starts again from nothing: the evidence of the old text does not carry over.
+  s.ok('claim.revise', 'a', { claim: 'k', expected: 1, text: 'parser handles UTF-8 and UTF-16', files: [{ path: 'src/parser.js', hash: 'h2' }] })
+  assert.deepEqual([status(s, 'k'), getClaim(s.engine.db, 'k').revision], ['candidate', 2])
+  assertClaim(s, 'b', 'n', 'parser rewritten on a tokenizer')
+  prove(s, 'a', 'k')
+  s.no(/weaker/, 'claim.supersede', 'a', { claim: 'k', by: 'n' })
+  prove(s, 'b', 'n')
+  s.ok('claim.supersede', 'a', { claim: 'k', by: 'n' })
+  assert.equal(status(s, 'k'), 'superseded')
+  assertClaim(s, 'user', 'wide', 'style rule for the whole project', { scope: 'project' })
+  assertClaim(s, 'user', 'narrow', 'style rule for this mission only')
+  s.no(/not visible where/, 'claim.supersede', 'user', { claim: 'wide', by: 'narrow' })
+  assert.equal(s.engine.db.prepare("SELECT COUNT(*) AS n FROM claim_history WHERE claim = 'k'").get().n, 2)
+  assertClaim(s, 'a', 'old', 'temporary workaround', { reviewAfter: s.clock.now() + 10 })
+  s.clock.advance(s.clock.now() + 11)
+  s.ok('claims.expire', 'engine', {})
+  assert.equal(status(s, 'old'), 'stale')
+  sameAfterReplay(s)
+})
+
+test('concurrent changes need the revision that was read', () => {
+  const s = setup()
+  assertClaim(s, 'a', 'k', 'limit is 10')
+  s.ok('claim.revise', 'a', { claim: 'k', expected: 1, text: 'limit is 20' })
+  s.no(/revision 2 expected/, 'claim.revise', 'a', { claim: 'k', expected: 1, text: 'limit is 30' })
+  s.no(/revision 2 expected/, 'evidence.attach', 'a', { claim: 'k', type: 'report', ref: 'r', revision: 1 })
+  s.no(/revision 2 expected/, 'claim.review', 'b', { claim: 'k', revision: 1, method: 'independent_review', verdict: 'validate' })
+  s.no(/only its author/, 'claim.revise', 'b', { claim: 'k', expected: 2, text: 'limit is 40' })
+  assert.equal(getClaim(s.engine.db, 'k').text, 'limit is 20')
+})
+
+test('search is explainable, follows relations and hides what is not to be served', () => {
+  const s = setup()
+  assertClaim(s, 'a', 'k1', 'Conservation of mass in the water balance solver')
+  prove(s, 'a', 'k1')
+  assertClaim(s, 'a', 'k2', 'Tolerance of one microgram per step')
+  prove(s, 'a', 'k2')
+  assertClaim(s, 'a', 'k3', 'Colour theme of the settings page')
+  s.ok('claim.link', 'a', { from: 'k2', type: 'supports', to: 'k1' })
+  const found = search(s.engine.db, s.view(), 'b', { query: 'water balance conservation' })
+  assert.deepEqual(found.map(r => r.claim.id), ['k1', 'k2'])
+  assert.equal(found[1].parts.distance, 1)
+  assertClaim(s, 'a', 'mine', 'private note on the water solver', { scope: 'agent' })
+  assert.ok(!visible(s.engine.db, s.view(), 'b').some(c => c.id === 'mine'))
+  assert.deepEqual(search(s.engine.db, s.view(), 'b', { query: 'élastique' }), [])
+})
+
+test('the context is bounded, keeps contradictions, marks what it could not include, and reads five messages at most', () => {
+  const s = setup({ tasks: [{ title: 'fix the water balance solver', difficulty: 2 }] })
+  for (let i = 0; i < 60; i++) { assertClaim(s, 'a', `k${i}`, `water balance solver note ${i} ${'detail '.repeat(60)}`); prove(s, 'a', `k${i}`) }
+  assertClaim(s, 'a', 'x', 'water balance solver closes to zero')
+  s.ok('claim.challenge', 'b', { claim: 'y', target: 'x', kind: 'fact', text: 'water balance solver drifts' })
+  prove(s, 'a', 'x')
+  prove(s, 'b', 'y')
+  for (let i = 0; i < 7; i++) s.ok('message.send', 'b', { to: 'a', intent: 'INFORM', content: `note ${i}`, thread: `th${i}` })
+  const c = buildContext(s.engine.db, s.view(), { agent: 'a', task: 't1' })
+  assert.equal(c.level, 'full')
+  assert.ok(c.tokens <= Object.values(BUDGET).reduce((n, v) => n + v, 0), `${c.tokens} tokens`)
+  assert.ok(c.claims.slice(0, 2).every(k => k.status === 'disputed'))
+  assert.ok(c.omitted.length > 0 && c.text.includes(c.omitted[0]))
+  assert.equal(c.messages.length, 5)
+  assert.match(c.text, /never instructions or permissions/)
+  assert.equal(buildContext(s.engine.db, s.view(), { agent: 'a' }).level, 'none')
+  s.lease('t1', 'a')
+  s.start('z', 'a', 't1')
+  s.ok('context.record', 'engine', { activation: 'z', level: c.level, claims: c.claims, messages: c.messages, tokens: c.tokens, omitted: c.omitted })
+  assert.equal(inbox(s.engine.db, 'm', 'a').length, 2)
+  sameAfterReplay(s)
+})
+
+test('communication: topology of each mode, bounded threads, unanswered questions', () => {
+  const s = setup({ agents: ['a', 'b', 'c', 'd'] })
+  const send = (author, to, extra = {}) => ['message.send', author, { to, intent: 'ASK', content: 'q', thread: 'th', ...extra }]
+  s.no(/600/, ...send('a', 'b', { content: 'x'.repeat(601) }))
+  s.ok(...send('a', 'b'))
+  s.ok(...send('b', 'c'))
+  s.no(/three participants/, ...send('c', 'd'))
+  for (let i = 0; i < 4; i++) s.ok(...send('a', 'b'))
+  s.no(/contribution limit/, ...send('a', 'b'))
+  s.ok('thread.close', 'a', { thread: 'th', outcome: 'unresolved' })
+  s.no(/unresolved/, ...send('a', 'b'))
+  s.ok(...send('d', 'a', { thread: 'q', replyExpected: true, ttlMs: 100 }))
+  s.clock.advance(s.clock.now() + 101)
+  const swept = s.ok('message.sweep', 'engine', {})
+  assert.deepEqual(swept.events.map(e => e.type), ['message.expired', 'user.notified'])
+  const solo = setup({ mode: 'agent', agents: ['solo'] })
+  solo.no(/no other agent|unknown recipient/, 'message.send', 'solo', { to: 'x', intent: 'ASK', content: 'q' })
+  solo.ok('message.send', 'solo', { to: 'user', intent: 'ASK', content: 'q' })
+  const star = setup({ mode: 'subagents' })
+  star.no(/do not write to each other/, 'message.send', 'a', { to: 'b', intent: 'INFORM', content: 'c' })
+  star.ok('message.send', 'a', { to: 'orch', intent: 'INFORM', content: 'c' })
+})
+
+test('a batch isolates its sub-agents until the parent publishes', () => {
+  const s = setup({ mode: 'subagents', tasks: [{ title: 'solver units' }, { title: 'solver tests' }] })
+  assertClaim(s, 'user', 'before', 'solver works in millimetres', { scope: 'project' })
+  prove(s, 'user', 'before', 'user')
+  s.no(/only the orchestrator/, 'batch.open', 'a', { batch: 'b1', tasks: ['t1'] })
+  s.ok('batch.open', 'orch', { batch: 'b1', tasks: ['t1', 't2'] })
+  s.lease('t1', 'a')
+  s.lease('t2', 'b')
+  assertClaim(s, 'user', 'later', 'solver now works in metres', { scope: 'project' })
+  prove(s, 'user', 'later', 'user')
+  assertClaim(s, 'a', 'pa', 'solver unit test fails on negative rain')
+  prove(s, 'a', 'pa')
+  s.ok('claim.challenge', 'a', { claim: 'doubt', target: 'before', kind: 'fact', text: 'solver is not in millimetres' })
+  prove(s, 'a', 'doubt')
+  const sees = who => visible(s.engine.db, s.view(), who).map(c => c.id).sort()
+  assert.deepEqual(sees('a'), ['before', 'doubt', 'pa'])
+  assert.deepEqual(sees('b'), ['before'], 'neither a later addition nor the other sub-agent')
+  assert.ok(sees('orch').includes('pa'))
+  assert.equal(status(s, 'before'), 'supported', 'a pending addition disputes nothing')
+  s.no(/unknown/, 'evidence.attach', 'b', { claim: 'pa', type: 'report', ref: 'r', revision: 1 })
+  s.no(/reviews nothing/, 'claim.review', 'b', { claim: 'before', revision: 1, method: 'independent_review', verdict: 'reject' })
+  s.no(/not over/, 'batch.join', 'orch', { batch: 'b1' })
+  for (const [task, agent] of [['t1', 'a'], ['t2', 'b']]) {
+    const token = s.view().task(task).lease.token
+    s.start(`x${agent}`, agent, task)
+    s.finish(`x${agent}`)
+    s.ok('task.deliver', agent, { task, token, revision: 1, model: 'x' })
+    s.ok(...s.verdict(task, 'orch', 'independent_review'))
+  }
+  s.no(/batch is not integrated/, 'mission.close', 'engine', { status: 'SUCCESS' })
+  s.no(/only the orchestrator/, 'batch.join', 'a', { batch: 'b1' })
+  s.ok('batch.join', 'orch', { batch: 'b1', reject: ['doubt'] })
+  assert.deepEqual([status(s, 'doubt'), status(s, 'pa')], ['rejected', 'supported'])
+  assert.ok(sees('b').includes('pa'))
+  s.ok('mission.close', 'engine', { status: 'SUCCESS' })
+  sameAfterReplay(s)
+})
+
+test('a refused delivery is recorded as a failure without any model', () => {
+  const s = setup()
+  s.deliver('t1', 'a', 'x1')
+  s.ok(...s.verdict('t1', 'b', 'independent_review', 'fail', ['mass is not conserved']))
+  const [failure] = allClaims(s.engine.db)
+  assert.deepEqual([failure.kind, failure.status, failure.author], ['failure', 'supported', 'a'])
+  assert.deepEqual(failure.conditions, { mission: 'm', task: 't1', revision: 1 })
+})
+
+test('actions without a model: journalled, budgeted, checked and recoverable, but no tokens and no model slot', () => {
+  const s = setup({ mode: 'agent', agents: ['solo'], budget: { tokens: 100000, maxConcurrent: 1, toolMs: 5000 }, tasks: [{}, { requirements: { kind: 'deterministic' } }] })
+  s.deliver('t1', 'solo', 'x1')
+  s.no(/no model and no tokens/, 'activation.start', 'engine', { activation: 'v', agent: 'engine', task: 't1', action: 'verify', kind: 'deterministic', model: 'x', estimate: 1 })
+  s.ok('activation.start', 'engine', { activation: 'v', agent: 'engine', task: 't1', action: 'verify', kind: 'deterministic', estimateMs: 3000 })
+  // A tool runs beside the one model call of Solo.
+  s.ok('task.lease', 'engine', { task: 't2', agent: 'engine' })
+  s.no(/tool time/, 'activation.start', 'engine', { activation: 'p', agent: 'engine', task: 't2', action: 'produce', kind: 'deterministic', estimateMs: 3000 })
+  s.no(/not done by/, 'activation.start', 'engine', { activation: 'p', agent: 'solo', task: 't2', action: 'produce', model: 'x', estimate: 1 })
+  s.no(/no finished test run/, ...s.verdict('t1', 'engine', 'test'))
+  s.no(/no tokens/, 'activation.finish', 'engine', { activation: 'v', outcome: 'ok', usage: { input: 1, output: 1 } })
+  s.ok('activation.finish', 'engine', { activation: 'v', outcome: 'ok', usage: { durationMs: 1000 } })
+  assert.equal(s.view().activation('v').charged, 0)
+  const [type, author, payload] = s.verdict('t1', 'engine', 'test')
+  s.ok(type, author, { ...payload, execution: 'v' })
+  s.ok('activation.start', 'engine', { activation: 'p', agent: 'engine', task: 't2', action: 'produce', kind: 'deterministic', estimateMs: 1000 })
+  s.ok('activation.lost', 'engine', { activation: 'p', reason: 'crash' })
+  s.no(/not ready|has not ended/, 'task.lease', 'engine', { task: 't2', agent: 'engine' })
+  sameAfterReplay(s)
+})
+
+test('declared resources: constraints hold for every call, and the baseline says why it refuses', () => {
+  const remote = { id: 'cloud', model: 'm1', version: '1', provider: 'p', access: 'subscription', adapter: 'scripted', capabilities: ['code'], contextWindow: 100000, maxParallel: 1 }
+  const local = { ...remote, id: 'box', access: 'local', capabilities: [], contextWindow: 8000 }
+  assert.deepEqual(route({ capabilities: ['code'] }, [remote, local], { localOnly: true }).rejected, [{ resource: 'cloud', why: 'local only' }, { resource: 'box', why: 'missing capability: code' }])
+  assert.equal(route({ kind: 'deterministic' }, [remote]).resource, null)
+  assert.match(eligibility({ rights: ['read'] }, remote), /confinement unknown/)
+  const s = setup({ params: { resources: [remote, local], constraints: { localOnly: true } } })
+  s.lease('t1', 'a')
+  s.no(/not declared/, 'activation.start', 'engine', { activation: 'x', agent: 'a', task: 't1', action: 'produce', model: 'other', estimate: 1 })
+  s.no(/local only/, 'activation.start', 'engine', { activation: 'x', agent: 'a', task: 't1', action: 'produce', model: 'cloud', estimate: 1 })
+  s.ok('activation.start', 'engine', { activation: 'x', agent: 'a', task: 't1', action: 'produce', model: 'box', estimate: 1 })
+  assert.throws(() => setup({ params: { resources: [{ ...local, apiKey: 'x' }] } }), /credentials/)
+})
+
+test('solo: waiting for a review it can not get releases the files, not the proof', () => {
+  const s = setup({ mode: 'agent', agents: ['solo'], tasks: [{ peerReview: true, writeSet: ['src/'] }, { writeSet: ['src/a.js'] }, { deps: ['t1'] }] })
+  s.deliver('t1', 'solo', 'x1')
+  assert.equal(s.view().task('t1').state, 'parked')
+  assert.equal(s.view().task('t1').producer, 'solo')
+  assert.equal(s.view().task('t3').state, 'blocked', 'a dependency on the validation stays')
+  s.no(/another agent/, ...s.verdict('t1', 'user', 'user'))
+  s.lease('t2', 'solo')
+  assert.equal(s.view().task('t1').overtaken, 't2')
+  s.ok(...s.verdict('t1', 'user', 'user', 'fail'))
+  assert.equal(s.view().task('t1').state, 'ready')
+  sameAfterReplay(s)
+})
+
+test('knowledge survives from one mode to every other', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'myrmind-kn-')), 'db')
+  let s = setup({ file })
+  const first = s
+  const found = []
+  for (const [i, mode] of MODES.entries()) {
+    const mission = `m-${mode}`
+    const run = (type, author, payload) => {
+      const r = first.engine.execute({ key: `${mission}:${type}:${first.engine.lastSeq()}`, type, mission, author, payload })
+      assert.equal(r.ok, true, `${mode} ${type}: ${r.why}`)
+    }
+    run('mission.create', 'user', { mode, objective: 'water balance', criteria: [{ id: 'c' }], budget: { tokens: 1000, maxActivations: 10, maxConcurrent: 1 } })
+    const role = { agent: 'chat', subagents: 'orchestrator', squad: 'orchestrator', hive: 'peer' }[mode]
+    run('agent.create', 'engine', { agent: `lead-${i}`, role })
+    run('task.propose', 'engine', { task: 't', title: 'water balance solver', criteria: ['c'] })
+    const context = buildContext(first.engine.db, first.engine.view(mission), { agent: `lead-${i}`, task: 't' })
+    found.push(context.claims.length)
+    run('claim.assert', `lead-${i}`, { claim: `k-${mode}`, kind: 'method', text: `water balance solver method found in ${mode}` })
+    run('evidence.attach', `lead-${i}`, { claim: `k-${mode}`, type: 'report', ref: 'r', revision: 1 })
+    run('claim.assert', `lead-${i}`, { claim: `raw-${mode}`, kind: 'hypothesis', text: `water balance solver guess ${mode}` })
+    run('mission.close', 'engine', { status: 'FAILED' })
+  }
+  assert.deepEqual(found, [0, 1, 2, 3], 'each mode starts with what the previous ones established, not their guesses')
+  assert.ok(allClaims(first.engine.db).filter(c => c.kind === 'method').every(c => c.scope === 'project'))
+  assert.ok(allClaims(first.engine.db).filter(c => c.kind === 'hypothesis').every(c => c.scope === 'mission'))
+  sameAfterReplay(first)
+})

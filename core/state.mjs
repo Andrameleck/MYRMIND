@@ -5,7 +5,9 @@ const json = value => value === undefined ? null : JSON.stringify(value)
 const parse = text => text === null || text === undefined ? null : JSON.parse(text)
 
 export const IN_FLIGHT = ['running', 'unknown']
+// Tasks whose files may not be touched by another. A parked task (validation impossible in this mode) is not one.
 export const HELD = ['leased', 'running', 'waiting', 'review']
+export const MODEL_KINDS = ['cognitive', 'hybrid']
 
 const appliers = {
   'mission.created': (db, e, p) => db.prepare('INSERT INTO goals VALUES (?,?,?,?,?,?,?,NULL)')
@@ -14,9 +16,9 @@ const appliers = {
   'mission.closed': (db, e, p) => db.prepare('UPDATE goals SET status = ? WHERE mission = ?').run(p.status, e.mission),
   'agent.created': (db, e, p) => db.prepare('INSERT INTO agents VALUES (?,?,?,?,?)')
     .run(e.mission, p.agent, p.role, p.parent ?? null, 'available'),
-  'task.proposed': (db, e, p) => db.prepare('INSERT INTO tasks VALUES (?,?,?,1,0,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,NULL)')
+  'task.proposed': (db, e, p) => db.prepare('INSERT INTO tasks VALUES (?,?,?,1,0,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,NULL,?,?,?,NULL)')
     .run(e.mission, p.task, p.state, p.maxAttempts, json(p.deps), json(p.writeSet), json(p.readSet), json(p.criteria),
-      p.critical ? 1 : 0, p.peerReview ? 1 : 0, p.difficulty, p.domain),
+      p.critical ? 1 : 0, p.peerReview ? 1 : 0, p.difficulty, p.domain, p.title, p.kind, json(p.requirements)),
   'task.ready': (db, e, p) => setTask(db, e, p.task, 'ready'),
   'task.leased': (db, e, p) => {
     db.prepare('INSERT INTO leases VALUES (?,?,?,?,?)').run(e.mission, p.task, p.agent, e.seq, p.expires)
@@ -31,20 +33,55 @@ const appliers = {
   'task.blocked': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, 'waiting') },
   'task.delivered': (db, e, p) => {
     unlease(db, e, p.task)
-    db.prepare("UPDATE tasks SET state = 'review', producer = ?, model = ?, result = ? WHERE mission = ? AND id = ?")
-      .run(p.agent, p.model, json(p.result), e.mission, p.task)
+    db.prepare('UPDATE tasks SET state = ?, producer = ?, model = ?, result = ?, overtaken = NULL WHERE mission = ? AND id = ?')
+      .run(p.park ? 'parked' : 'review', p.agent, p.model, json(p.result), e.mission, p.task)
   },
+  'task.overtaken': (db, e, p) => db.prepare('UPDATE tasks SET overtaken = ? WHERE mission = ? AND id = ?').run(p.by, e.mission, p.task),
   'task.accepted': (db, e, p) => db.prepare("UPDATE tasks SET state = 'done', proof = ? WHERE mission = ? AND id = ?")
     .run(json(p.proof), e.mission, p.task),
   'task.refused': (db, e, p) => db.prepare('UPDATE tasks SET state = ?, revision = ?, attempts = ?, result = NULL WHERE mission = ? AND id = ?')
     .run(p.state, p.revision, p.attempts, e.mission, p.task),
   'competency.observed': (db, e, p) => db.prepare('INSERT INTO observations VALUES (?,?,?,?,?,?,?,?,?,?,?)')
     .run(e.seq, e.mission, p.agent, p.model, p.domain, p.difficulty, p.ok ? 1 : 0, p.quality ?? null, p.method, p.task, p.revision),
-  'activation.started': (db, e, p) => db.prepare('INSERT INTO activations VALUES (?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,?,NULL)')
-    .run(e.mission, p.activation, p.agent, p.task ?? null, p.revision ?? null, p.action, p.model, 'running', p.estimate, e.at),
+  'activation.started': (db, e, p) => db.prepare('INSERT INTO activations VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,?,NULL)')
+    .run(e.mission, p.activation, p.agent, p.task ?? null, p.revision ?? null, p.action, p.model, p.kind, p.estimateMs, 'running', p.estimate, e.at),
   'activation.lost': (db, e, p) => db.prepare("UPDATE activations SET state = 'unknown' WHERE mission = ? AND id = ?").run(e.mission, p.activation),
   'activation.finished': (db, e, p) => db.prepare('UPDATE activations SET state = ?, charged = ?, measured = ?, usage = ?, ended = ? WHERE mission = ? AND id = ?')
     .run(p.outcome, p.charged, p.measured ? 1 : 0, json(p.usage), e.at, e.mission, p.activation),
+  'claim.asserted': (db, e, p) => {
+    db.prepare('INSERT INTO claims VALUES (?,1,?,?,?,?,?,?,?,?,?,NULL,0,NULL,NULL,?,?)').run(p.claim, e.mission, p.batch ?? null, p.author,
+      p.scope, p.kind, p.text, json(p.conditions), json(p.files), 'candidate', p.reviewAfter ?? null, e.seq)
+    db.prepare('INSERT INTO claim_history VALUES (?,1,?,?,?)').run(p.claim, e.seq, p.text, json(p.conditions))
+  },
+  'claim.revised': (db, e, p) => {
+    db.prepare('UPDATE claims SET revision = ?, text = ?, conditions = ?, files = ?, review = NULL, stale = NULL, seq = ? WHERE id = ?')
+      .run(p.revision, p.text, json(p.conditions), json(p.files), e.seq, p.claim)
+    db.prepare('INSERT INTO claim_history VALUES (?,?,?,?,?)').run(p.claim, p.revision, e.seq, p.text, json(p.conditions))
+  },
+  'evidence.attached': (db, e, p) => db.prepare('INSERT INTO evidence VALUES (?,?,?,?,?,?,?)').run(p.evidence, p.claim, p.revision, p.type, p.ref, p.author, p.strength),
+  'claim.linked': (db, e, p) => db.prepare('INSERT OR IGNORE INTO links VALUES (?,?,?)').run(p.from, p.type, p.to),
+  'claim.reviewed': (db, e, p) => db.prepare('UPDATE claims SET review = ?, seq = ? WHERE id = ?').run(json(p.review), e.seq, p.claim),
+  'claim.rejected': (db, e, p) => db.prepare('UPDATE claims SET rejected = 1, seq = ? WHERE id = ?').run(e.seq, p.claim),
+  'claim.staled': (db, e, p) => db.prepare('UPDATE claims SET stale = ?, seq = ? WHERE id = ?').run(p.reason, e.seq, p.claim),
+  'claim.superseded': (db, e, p) => db.prepare('UPDATE claims SET superseded_by = ?, seq = ? WHERE id = ?').run(p.by, e.seq, p.claim),
+  'claim.status': (db, e, p) => db.prepare('UPDATE claims SET status = ? WHERE id = ?').run(p.status, p.claim),
+  'claim.promoted': (db, e, p) => db.prepare('UPDATE claims SET scope = ?, seq = ? WHERE id = ?').run(p.scope, e.seq, p.claim),
+  'batch.opened': (db, e, p) => {
+    db.prepare("INSERT INTO batches VALUES (?,?,'open',?)").run(e.mission, p.batch, e.seq)
+    for (const task of p.tasks) db.prepare('INSERT INTO batch_tasks VALUES (?,?,?)').run(e.mission, p.batch, task)
+    for (const c of p.snapshot) db.prepare('INSERT INTO batch_snapshot VALUES (?,?,?,?)').run(e.mission, p.batch, c.id, json(c))
+  },
+  'batch.entered': (db, e, p) => db.prepare('INSERT OR IGNORE INTO batch_agents VALUES (?,?,?)').run(e.mission, p.batch, p.agent),
+  'batch.joined': (db, e, p) => db.prepare("UPDATE batches SET state = 'joined' WHERE mission = ? AND id = ?").run(e.mission, p.batch),
+  'claim.published': (db, e, p) => db.prepare('UPDATE claims SET batch = NULL, seq = ? WHERE id = ?').run(e.seq, p.claim),
+  'message.sent': (db, e, p) => {
+    db.prepare("INSERT OR IGNORE INTO threads VALUES (?,?,'open')").run(e.mission, p.thread)
+    db.prepare('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0,?)').run(p.message, e.mission, p.thread, p.from, p.to, p.intent,
+      p.content, json(p.evidence), p.replyExpected ? 1 : 0, p.expires, p.task ?? null, e.seq)
+  },
+  'thread.closed': (db, e, p) => db.prepare('UPDATE threads SET state = ? WHERE mission = ? AND id = ?').run(p.outcome, e.mission, p.thread),
+  'message.expired': (db, e, p) => db.prepare('UPDATE messages SET expired = 1 WHERE id = ?').run(p.message),
+  'context.built': (db, e, p) => { for (const id of p.messages) db.prepare('UPDATE messages SET read = 1 WHERE id = ?').run(id) },
   // Journalled, no projection.
   'command.rejected': () => {},
   'user.notified': () => {},
@@ -85,22 +122,31 @@ export function view(db, mission) {
     maxAttempts: Number(t.max_attempts), deps: parse(t.deps), writeSet: parse(t.write_set), readSet: parse(t.read_set),
     criteria: parse(t.criteria), critical: !!t.critical, peerReview: !!t.peer_review, difficulty: Number(t.difficulty),
     domain: String(t.domain), producer: t.producer, model: t.model, result: parse(t.result), proof: parse(t.proof),
+    title: String(t.title), kind: String(t.kind), requirements: parse(t.requirements), overtaken: t.overtaken,
     lease: leases.get(t.id) ?? null,
   })).sort((a, b) => a.id < b.id ? -1 : 1)
   const agents = rows('agents').map(a => ({ id: String(a.id), role: String(a.role), parent: a.parent, state: String(a.state) }))
     .sort((a, b) => a.id < b.id ? -1 : 1)
   const activations = rows('activations').map(a => ({
     id: String(a.id), agent: String(a.agent), task: a.task, revision: a.revision, action: String(a.action),
-    model: String(a.model), state: String(a.state), estimate: Number(a.estimate), charged: a.charged,
+    model: a.model, kind: String(a.kind), estimateMs: Number(a.estimate_ms), state: String(a.state), estimate: Number(a.estimate), charged: a.charged,
     measured: a.measured, usage: parse(a.usage), started: Number(a.started), ended: a.ended,
   }))
+  const batches = rows('batches').map(b => ({
+    id: String(b.id), state: String(b.state),
+    tasks: rows('batch_tasks').filter(r => r.batch === b.id).map(r => String(r.task)).sort(),
+    agents: rows('batch_agents').filter(r => r.batch === b.id).map(r => String(r.agent)).sort(),
+  }))
   return {
-    mission, mode: String(goal.mode), objective: String(goal.objective), criteria: parse(goal.criteria),
+    mission, batches, mode: String(goal.mode), objective: String(goal.objective), criteria: parse(goal.criteria),
     budget: parse(goal.budget), params: parse(goal.params), seed: Number(goal.seed), status: goal.status,
     agents, tasks, activations,
     task: id => tasks.find(t => t.id === id),
     agent: id => agents.find(a => a.id === id),
     activation: id => activations.find(a => a.id === id),
     inFlight: () => activations.filter(a => IN_FLIGHT.includes(a.state)),
+    modelCalls: () => activations.filter(a => IN_FLIGHT.includes(a.state) && MODEL_KINDS.includes(a.kind)),
+    /** The open batch that isolates this agent, if any. */
+    batchOf: agent => batches.find(b => b.state === 'open' && b.agents.includes(agent)),
   }
 }

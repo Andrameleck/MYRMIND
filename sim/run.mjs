@@ -24,8 +24,8 @@ export function seedMission(engine, mission, mode, options) {
     const r = engine.execute({ key: `${mission}:${key}`, type, mission, author, payload })
     if (!r.ok) throw new Error(`${type}: ${r.why}`)
   }
-  run('create', 'mission.create', 'user', { mode, objective: `scenario ${options.seed}`, criteria: tasks.map(t => ({ id: t.criteria[0] })), budget: options.budget, seed: options.seed })
-  for (const t of tasks) run(`task:${t.task}`, 'task.propose', 'engine', t)
+  run('create', 'mission.create', 'user', { mode, objective: `scenario ${options.seed}`, criteria: tasks.map(t => ({ id: t.criteria[0] })), budget: options.budget, seed: options.seed, params: options.params ?? {} })
+  for (const t of tasks) run(`task:${t.task}`, 'task.propose', 'engine', { ...t, requirements: options.requirements })
 }
 
 /** @param {string} mode @param {any} [overrides] @param {{path?: string, world?: any, faults?: any}} [extra] */

@@ -3,7 +3,7 @@ const [major, minor] = process.versions.node.split('.').map(Number)
 if (major < 22 || (major === 22 && minor < 13)) throw new Error(`The MYRMIND core needs Node.js 22.13 or later (node:sqlite); this is ${process.versions.node}`)
 const { DatabaseSync } = await import('node:sqlite')
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -21,20 +21,41 @@ CREATE TABLE IF NOT EXISTS tasks (
   mission TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, revision INTEGER NOT NULL, attempts INTEGER NOT NULL,
   max_attempts INTEGER NOT NULL, deps TEXT NOT NULL, write_set TEXT NOT NULL, read_set TEXT NOT NULL, criteria TEXT NOT NULL,
   critical INTEGER NOT NULL, peer_review INTEGER NOT NULL, difficulty REAL NOT NULL, domain TEXT NOT NULL,
-  producer TEXT, model TEXT, result TEXT, proof TEXT, PRIMARY KEY (mission, id));
+  producer TEXT, model TEXT, result TEXT, proof TEXT, title TEXT NOT NULL, kind TEXT NOT NULL, requirements TEXT, overtaken TEXT,
+  PRIMARY KEY (mission, id));
 CREATE TABLE IF NOT EXISTS leases (
   mission TEXT NOT NULL, task TEXT NOT NULL, agent TEXT NOT NULL, token INTEGER NOT NULL, expires INTEGER NOT NULL,
   PRIMARY KEY (mission, task));
 CREATE TABLE IF NOT EXISTS activations (
   mission TEXT NOT NULL, id TEXT NOT NULL, agent TEXT NOT NULL, task TEXT, revision INTEGER, action TEXT NOT NULL,
-  model TEXT NOT NULL, state TEXT NOT NULL, estimate REAL NOT NULL, charged REAL, measured INTEGER, usage TEXT,
+  model TEXT, kind TEXT NOT NULL, estimate_ms REAL NOT NULL, state TEXT NOT NULL, estimate REAL NOT NULL, charged REAL, measured INTEGER, usage TEXT,
   started INTEGER NOT NULL, ended INTEGER, PRIMARY KEY (mission, id));
 CREATE TABLE IF NOT EXISTS observations (
   seq INTEGER PRIMARY KEY, mission TEXT NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL, domain TEXT NOT NULL,
   difficulty REAL NOT NULL, ok INTEGER NOT NULL, quality REAL, method TEXT NOT NULL, task TEXT NOT NULL, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS claims (
+  id TEXT PRIMARY KEY, revision INTEGER NOT NULL, mission TEXT NOT NULL, batch TEXT, author TEXT NOT NULL, scope TEXT NOT NULL,
+  kind TEXT NOT NULL, text TEXT NOT NULL, conditions TEXT NOT NULL, files TEXT NOT NULL, status TEXT NOT NULL, review TEXT,
+  rejected INTEGER NOT NULL, stale TEXT, superseded_by TEXT, review_after INTEGER, seq INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS claim_history (
+  claim TEXT NOT NULL, revision INTEGER NOT NULL, seq INTEGER NOT NULL, text TEXT NOT NULL, conditions TEXT NOT NULL, PRIMARY KEY (claim, revision));
+CREATE TABLE IF NOT EXISTS evidence (
+  id TEXT PRIMARY KEY, claim TEXT NOT NULL, revision INTEGER NOT NULL, type TEXT NOT NULL, ref TEXT NOT NULL,
+  author TEXT NOT NULL, strength INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS links (source TEXT NOT NULL, type TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (source, type, target));
+CREATE TABLE IF NOT EXISTS batches (mission TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, opened INTEGER NOT NULL, PRIMARY KEY (mission, id));
+CREATE TABLE IF NOT EXISTS batch_tasks (mission TEXT NOT NULL, batch TEXT NOT NULL, task TEXT NOT NULL, PRIMARY KEY (mission, batch, task));
+CREATE TABLE IF NOT EXISTS batch_agents (mission TEXT NOT NULL, batch TEXT NOT NULL, agent TEXT NOT NULL, PRIMARY KEY (mission, batch, agent));
+CREATE TABLE IF NOT EXISTS batch_snapshot (mission TEXT NOT NULL, batch TEXT NOT NULL, claim TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (mission, batch, claim));
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY, mission TEXT NOT NULL, thread TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL, intent TEXT NOT NULL,
+  content TEXT NOT NULL, evidence TEXT NOT NULL, reply_expected INTEGER NOT NULL, expires INTEGER NOT NULL, task TEXT,
+  read INTEGER NOT NULL, expired INTEGER NOT NULL, seq INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS threads (mission TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (mission, id));
 `
 
-export const TABLES = ['events', 'goals', 'agents', 'tasks', 'leases', 'activations', 'observations']
+export const TABLES = ['events', 'goals', 'agents', 'tasks', 'leases', 'activations', 'observations', 'claims', 'claim_history',
+  'evidence', 'links', 'batches', 'batch_tasks', 'batch_agents', 'batch_snapshot', 'messages', 'threads']
 
 const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const busy = error => /busy|locked/i.test(String(error?.message))
@@ -54,7 +75,10 @@ export function openDb(path = ':memory:') {
   db.exec('PRAGMA busy_timeout = 10000')
   retry(() => db.exec('PRAGMA journal_mode = WAL'))
   db.exec('PRAGMA synchronous = FULL')
+  const found = Number(retry(() => db.prepare('PRAGMA user_version').get())?.user_version)
+  if (found && found !== SCHEMA_VERSION) throw new Error(`this database has schema ${found}; this core reads schema ${SCHEMA_VERSION}`)
   retry(() => db.exec(SCHEMA))
+  retry(() => db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`))
   return db
 }
 

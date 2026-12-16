@@ -1,6 +1,8 @@
-# MYRMIND : spécification du socle commun (v0.2, pour validation)
+# MYRMIND : spécification du socle commun (v0.4, validée)
 
-Références : [modèle Hive](models/MYRMIND_HIVE_modele_stigmergique.pdf) (« H p.N ») et [modèle Team](models/MYRMIND_TEAM_modele_organisationnel.pdf) (« T p.N »), complétés par les précisions de l'auteur du 16 décembre 2026 et, pour Solo et Délégation, par les [définitions des quatre modes](conception-modes.md). Le socle sert **les quatre modes**. Point de départ : version 0.3.63. **Rien de ce qui suit n'est implémenté.** Toutes les valeurs numériques sont des réglages de départ, non calibrés.
+Références : [Solo](models/MYRMIND_SOLO_modele_individuel.pdf) (« S p.N »), [Délégation](models/MYRMIND_DELEGATION_modele_delegation.pdf) (« D p.N »), [Hive](models/MYRMIND_HIVE_modele_stigmergique.pdf) (« H p.N »), [Team](models/MYRMIND_TEAM_modele_organisationnel.pdf) (« T p.N »), et les précisions de l'auteur du 16 décembre 2026. Les identifiants techniques des modes sont conservés : `agent` (Solo), `subagents` (Délégation), `squad` (Team), `hive` (Hive).
+
+Point de départ : version 0.3.63 (commit `95383a9`). Les phases 2 et 3 (§12) sont les premières à être implémentées, à côté du code actuel, qui ne change pas. Toutes les valeurs numériques sont des réglages de départ, non calibrés.
 
 ---
 
@@ -22,7 +24,7 @@ Références : [modèle Hive](models/MYRMIND_HIVE_modele_stigmergique.pdf) (« H
         │ événements    │ tâches,     │ ressources │ connaissance │
         │ + projections │ baux, verrous│ + budget  │ + messages   │
         └───────────────┴──────┬──────┴────────────┴──────────────┘
-                 Stratégie : hive | team   (même interface, §9)
+                 Stratégie : agent | subagents | squad | hive   (§9)
                                │ activations
                  Adaptateurs cognitifs : scripted | claude-cli | codex-cli | api
                                │ un agent actif
@@ -31,7 +33,8 @@ Références : [modèle Hive](models/MYRMIND_HIVE_modele_stigmergique.pdf) (« H
 
 - **Persistance :** SQLite en mode WAL (`node:sqlite`, sans dépendance), une base par projet `.myrmind/myrmind.db`, une base globale `~/.myrmind/global.db`. Les vues Markdown sont régénérables.
 - **Écriture :** toute modification est une transaction `commande → contrôles → événements → projections`. Le runtime et les serveurs d'outils des agents passent par le même module ; aucun n'écrit une table directement.
-- **Langage :** JavaScript ESM avec types JSDoc, vérifiés en CI par `tsc --checkJs`. Pas d'étape de compilation.
+- **Langage :** JavaScript ESM avec types JSDoc, vérifiés en CI par `tsc --checkJs` (outillage dans `tools/typecheck/`, hors du paquet livré). Pas d'étape de compilation.
+- **Prérequis du nouveau moteur :** Node.js 22.13 ou plus (`node:sqlite` sans option). Il affiche encore un avertissement « experimental ». L'extension et les modes actuels restent à Node 20 ; le moteur refuse de démarrer avec un message explicite sur une version plus ancienne. L'hôte d'extensions de VS Code n'est pas concerné : le runtime est un processus `node` à part.
 
 ```
 core/
@@ -46,7 +49,7 @@ core/
   runtime.mjs    boucle d'événements, population, arrêt, reprise
   tools.mjs      serveur MCP des agents
 adapters/        scripted, claude-cli, codex-cli, (api)
-strategies/      hive/, team/
+strategies/      solo/, delegation/, team/, hive/
 sim/             scénarios, agents fictifs, métriques
 ```
 
@@ -57,13 +60,15 @@ sim/             scénarios, agents fictifs, métriques
 ```js
 /** @typedef Event {
  *  id: string, seq: number, at: number, run: string, type: string,
+ *  mission: string, mode: 'agent'|'subagents'|'squad'|'hive',
+ *  schemaVersion: number, idempotencyKey: string,
  *  author: string,            // agent, 'engine' ou 'user'
  *  causedBy?: string, correlation?: string,
  *  version: number,           // version de l'état visé
  *  payload: object } */
 ```
 
-Le journal est en ajout seul. Une commande porte un identifiant : la rejouer ne produit rien de plus.
+Le journal est en ajout seul. Une commande porte un identifiant : la rejouer ne produit rien de plus. Les effets externes (lancer ou annuler un modèle) passent par une file persistante : après un crash entre l'appel et son enregistrement, l'activation est `unknown` et ses effets sont vérifiés (empreintes des fichiers, état du fournisseur) avant toute relance (S p.20, D p.22).
 
 ### 3.2 Tables
 
@@ -86,14 +91,44 @@ Le journal est en ajout seul. Une commande porte un identifiant : la rejouer ne 
 `proposed → blocked | ready → leased → running ⇄ waiting → review → done`
 Autres sorties : `failed`, `cancelled`, `escalated`. Un refus en revue ouvre une nouvelle **révision** de la même tâche (T p.11) ; une tâche `done` peut être rouverte si sa preuve tombe (H p.6).
 
-### 3.4 Invariants testés
+États d'une mission, communs aux modes : `SUCCESS` (critères obligatoires vérifiés sur le résultat intégré), `PARTIAL` (résultats utiles, critères manquants signalés), `BLOCKED`, `BUDGET_EXHAUSTED`, `CANCELLED`, `FAILED`.
+
+### 3.4 Invariants communs (les invariants propres aux modes sont au §9)
 
 1. Une tâche a au plus un responsable par révision.
 2. Aucun commit sans bail valide, jeton courant, version attendue et mandat couvrant le périmètre.
 3. Aucune activation sans réservation ; une fois le budget dépassé, aucune nouvelle activation (§8).
-4. Aucune tâche `done` sans preuve requise ; la revue d'un livrable critique vient d'un autre agent.
+4. Aucune tâche `done` sans la preuve requise, selon le mode (tableau ci-dessous).
 5. Aucune connaissance `validated` sans provenance.
-6. La fin exige des critères validés, jamais un simple silence.
+6. La fin exige des critères validés, jamais un simple silence ni un message de satisfaction.
+7. Un bail expiré rend la tâche reprenable ; il ne libère pas le créneau d'exécution chez le fournisseur, qui reste occupé tant que la fin du processus n'est pas établie.
+8. Aucun texte produit par un modèle ne change un statut de connaissance sans passer par les règles de preuve.
+
+**Validation d'un livrable**
+
+| Exigence de la tâche | Solo | Délégation, Team, Hive |
+|---|---|---|
+| ordinaire | test déterministe, autocontrôle avec preuve, ou utilisateur | les mêmes, ou un autre agent |
+| critique | test déterministe, autocontrôle avec preuve, ou utilisateur | autre agent ou utilisateur ; test exécuté par le moteur |
+| revue par un autre agent indispensable | **impossible : le critère reste non satisfait et l'utilisateur en est informé** | autre agent seulement |
+
+Solo ne recrute jamais implicitement un vérificateur.
+
+### 3.5 Changement de mode (modèle prêt, implémentation reportée)
+
+La mission, ses critères, ses tâches, ses preuves et ses connaissances ne dépendent pas du mode. Le changement est une commande de l'utilisateur, acceptée à un **point de synchronisation sûr** : aucune activation en cours ou `unknown`, aucune intégration ouverte. Elle réconcilie ensuite, dans une seule transaction :
+
+| Élément | Réconciliation |
+|---|---|
+| activations | toutes terminées ou réconciliées (condition d'entrée) |
+| baux | relâchés |
+| tâches `leased`, `running`, `waiting` | reviennent à `ready` ou `blocked`, même révision |
+| tâches `review` | restent ; la règle de validation du nouveau mode s'applique |
+| agents et mandats | mandats clos ; identités, compétences et expérience gardées |
+| sessions | marquées périmées ; reprise par point de reprise |
+| ressources | budget et dépenses inchangés ; limites de concurrence du nouveau mode |
+
+Chaque événement porte le mode sous lequel il a été produit, et le mode est un attribut modifiable de la mission.
 
 ## 4. Agents et cycle de vie
 
@@ -109,50 +144,78 @@ Autres sorties : `failed`, `cancelled`, `escalated`. Un refus en revue ouvre une
 
 Une activation finie laisse l'agent `available` ou `dormant`. Un agent dormant ne coûte aucun appel.
 
-Compétence estimée : `q = (a0 + s) / (a0 + b0 + s + f)`, `a0 = b0 = 2`, par domaine et par couple agent–modèle (T p.7).
+Compétence estimée : `q = (a0 + s) / (a0 + b0 + s + f)`, `a0 = b0 = 2`, par domaine et par couple agent–modèle (T p.7). Cette estimation simple est gardée pour le prototype. Chaque observation conserve en plus la difficulté de la tâche, le domaine, le modèle, la qualité du résultat et la méthode de vérification, pour permettre plus tard une estimation plus représentative.
 
 ## 5. Mémoire collective
 
-### 5.1 Portées
+### 5.1 Portées et survie
 
-| Portée | Lieu | Contenu | Passage vers la portée au-dessus |
-|---|---|---|---|
-| agent | base projet | expérience, essais, notes propres | jamais automatique |
-| mission (conversation) | base projet | observations, hypothèses, journal | à la validation |
-| projet | base projet | connaissances et méthodes validées, échecs | sur autorisation de l'utilisateur |
-| globale | base globale | méthodes généralisables | — |
+| Portée | Contenu | Écrite par |
+|---|---|---|
+| agent | expérience, essais, notes | l'agent |
+| mission (conversation) | observations, hypothèses, résultats locaux | tous les modes |
+| projet | connaissances réutilisables dans le dépôt | le moteur, à la clôture |
+| globale | méthodes généralisables, sans donnée privée | sur accord explicite de l'utilisateur |
 
-La recherche lit mission, puis projet, puis globale. Une promotion crée une nouvelle assertion qui référence l'originale, et retire chemins, noms et données propres au projet avant l'accord.
+Les connaissances survivent au changement de conversation, d'agent, de fournisseur et de mode : elles sont dans la base du projet, pas dans une session.
+
+**Promotion vers le projet, à la clôture d'une mission :** les assertions `validated` et `supported`, les échecs documentés et les contradictions non résolues, **chacune avec son statut**. Les `candidate` restent dans leur mission et ne sont cherchées que sur demande (divergence 12). Chaque assertion garde son statut, sa provenance et ses conditions de validité.
+
+Les assertions `rejected`, `stale` et `superseded` sont conservées comme historique. Elles ne sont jamais injectées par défaut comme des faits utilisables ; une recherche explicite les montre avec leur statut.
 
 ### 5.2 Assertion
 
 ```js
 /** @typedef Claim {
- *  id: string, version: number, scope: 'agent'|'mission'|'project'|'global',
- *  kind: 'fact'|'method'|'decision'|'experiment'|'failure'|'hypothesis',
+ *  id: string, revision: number, scope: 'agent'|'mission'|'project'|'global',
+ *  kind: 'fact'|'result'|'method'|'decision'|'hypothesis'|'failure',
  *  text: string,
- *  status: 'candidate'|'supported'|'validated'|'disputed'|'rejected'|'stale',
- *  conditions: object,        // langage, versions, jeu de données, commit
- *  provenance: {agent: string, activation: string, at: number},
+ *  status: 'candidate'|'supported'|'validated'|'disputed'|'rejected'|'stale'|'superseded',
+ *  conditions: object,        // obligatoire pour 'validated' : versions, jeu de données, tolérance
+ *  validFor: {codeRevision?: string},
+ *  provenance: {event: string, actor: string, mode: string},
  *  evidence: string[],        // tests, fichiers par empreinte, sources
- *  relations: {type: 'supports'|'contradicts'|'supersedes'|'derived_from'|'related_to', to: string}[],
+ *  links: {type: 'supports'|'contradicts'|'supersedes'|'derived_from'|'related_to', to: string}[],
+ *  review?: {method: 'executable_test'|'independent_review'|'source'|'user', reviewer: string},
  *  reviewAfter?: number } */
 ```
 
-Règles : `validated` demande un test ou un contrôle d'un autre agent ; l'accord de plusieurs agents n'est pas une preuve ; une contradiction met les deux assertions en `disputed` et crée un besoin de vérification ; un fichier cité qui change rend l'assertion `stale` ; les échecs et les rejets sont conservés avec leurs conditions.
+| Type | Preuve exigée pour dépasser `candidate` (S p.15) |
+|---|---|
+| fait logiciel | fichier et révision, test ou inspection reproductible |
+| résultat expérimental | données, configuration, commande, résultat, incertitude |
+| décision | auteur habilité, options, critères, justification |
+| hypothèse | reste `candidate` avec son protocole de vérification |
+| échec | conditions exactes, symptôme, limites |
+
+**Qui peut valider :** `supported` = une preuve pertinente rapportée par son auteur. `validated` = un test exécuté par le moteur, un contrôle d'un autre agent, une source externe vérifiée, ou l'utilisateur. Une auto-confirmation ne valide rien, même en Solo ; l'accord de plusieurs agents non plus. Une contradiction ne dégrade une connaissance que si elle est étayée : une contradiction sans preuve reste une assertion `candidate` liée par `contradicts`, et la connaissance visée garde son statut. Elle passe en `disputed` seulement si la preuve adverse est au moins aussi crédible que la sienne (test exécuté ou utilisateur > autre agent ou source vérifiée > preuve rapportée par l'auteur > aucune) **et** si les conditions de validité des deux sont compatibles ; deux résultats obtenus sous des conditions différentes coexistent. Un fichier cité qui change les rend `stale` ; une correction crée une révision liée ; les rejets restent consultables. Les mises à jour concurrentes exigent la révision attendue.
 
 ### 5.3 Paquet de contexte
 
-Assemblé par le moteur, dans cet ordre : règles et permissions, mandat et critères, état de la tâche et dépendances, messages adressés à l'agent, assertions pertinentes (recherche FTS, puis voisins d'un saut), références de preuve. Cible : 8 000 tokens **ajoutés par MYRMIND** (§13, divergence 6). Les éléments obligatoires ne sont jamais tronqués : au-delà, l'action est découpée. Les identifiants lus sont journalisés.
+Assemblé par le moteur. Cible : 8 000 tokens **ajoutés par MYRMIND** (S p.14), hors enveloppe du fournisseur.
+
+| Part | Cible |
+|---|---|
+| règles et objectif | 1 400 |
+| tâche, plan local, messages adressés | 1 100 |
+| assertions pertinentes | 3 000 |
+| preuves et échecs | 1 500 |
+| réserve | 1 000 |
+
+Classement `a·pertinence + b·validité + c·fraîcheur − d·distance`, sélection gloutonne par score sur coût. Les contraintes, les contradictions non résolues et les dépendances critiques sont toujours incluses ; si elles dépassent le budget, l'action est découpée ou des références paginées sont données, jamais de coupe silencieuse. Les identifiants lus et leur révision sont journalisés.
+
+**Recherche automatique.** Dans les quatre modes, y compris Solo, le moteur cherche les connaissances pertinentes et les met dans le contexte avant chaque activation, sans attendre que le modèle le demande. L'ampleur suit la tâche : rien à chercher pour un échange sans tâche, les seules contraintes et contradictions pour une tâche simple, la totalité des parts ci-dessus pour une tâche complexe. Les outils du wiki servent à approfondir.
+
+**Consolidation sélective.** Le moteur enregistre sans LLM ce qu'il observe (livraisons, verdicts, échecs, fichiers et empreintes). Une consolidation par un modèle n'a lieu que sur un déclencheur (clôture de mission, contradiction ouverte, accumulation de `candidate` au-delà d'un seuil), jamais après chaque action.
 
 ### 5.4 Le wiki dans les quatre modes
 
-Le wiki est la mémoire fondamentale de MYRMIND : la même base sert les quatre modes, et changer de mode dans une conversation garde la mission et ce qu'elle a appris. L'onglet Wiki montre les portées mission, projet et globale, avec le statut de chaque assertion.
+Le wiki est le substrat cognitif fondamental de MYRMIND : la même base sert les quatre modes, et changer de mode dans une conversation garde la mission et ce qu'elle a appris. L'onglet Wiki montre les portées mission, projet et globale, avec le statut de chaque assertion.
 
-| Mode | Qui consulte | Qui écrit | Comment le moteur alimente sans compter sur la consigne |
+| Mode | Qui consulte | Qui publie | Ce que le moteur enregistre sans compter sur la consigne |
 |---|---|---|---|
-| Solo | l'agent du chat, à la demande | l'agent du chat | journal des activations et fichiers modifiés ; aucune assertion déduite automatiquement |
-| Délégation | l'orchestrateur, qui désigne des assertions aux sous-agents | l'orchestrateur et les rapports | chaque rapport final devient des assertions `candidate` liées à l'activation |
+| Solo | l'agent du chat, contexte automatique puis outils | l'agent du chat | journal des activations et fichiers modifiés ; aucune assertion déduite automatiquement |
+| Délégation | l'orchestrateur ; les sous-agents sur l'instantané de leur lot | l'orchestrateur seul, à la jointure | chaque rapport devient des assertions en attente, liées au lot (§9.4) |
 | Team | tous, par leur paquet de contexte | toute l'équipe | décisions, objections, rapports, résultats de revue |
 | Hive | tous, par leur paquet de contexte | tout l'essaim | livraisons, verdicts, échecs |
 
@@ -182,10 +245,11 @@ Outils communs : `wiki_search`, `wiki_read`, `claim_assert`, `claim_challenge`, 
 /** @typedef Adapter {
  *  id: string,
  *  capabilities(): {resume: boolean, tools: boolean, reports: string[], maxParallel: number},
- *  run(req: {model: string, effort: string, system: string, prompt: string, tools: string[],
- *            cwd: string, permissions: object, session?: Handle, deadlineMs: number,
- *            onEvent(e): void}): Promise<{status: 'ok'|'error'|'limit'|'timeout', text: string,
- *            session?: Handle, usage: Usage}>,
+ *  start(req: {activation: string, model: string, effort: string, system: string, prompt: string, tools: string[],
+ *              cwd: string, permissions: object, session?: Handle, deadlineMs: number}): void,
+ *  next(until: number): Promise<null|{activation: string, status: 'ok'|'error'|'limit'|'timeout', text: string,
+ *              session?: Handle, usage: Usage}>,     // la prochaine fin, ou null à l'échéance
+ *  probe(activation: string): 'running'|'ended'|'unknown',
  *  cancel(activation: string): void } */
 ```
 
@@ -200,6 +264,8 @@ Le modèle est choisi à chaque activation : par la politique de routage (compé
 | `stateless` | session neuve à chaque activation | témoin, revue indépendante |
 | `stateful` | reprend la session de l'agent | tâche longue, mandat stable |
 | `hybrid` (défaut) | reprend si même mandat, même modèle, contexte < 60 000 tokens et dernière activation récente ; sinon point de reprise puis session neuve | cas courant |
+
+`start` puis `next` séparent le lancement, enregistré avant, de la fin : le même runtime sert une horloge logique et de vrais processus, et `probe` sert à la reprise après panne.
 
 Une session ne sert qu'une activation à la fois. Changer de modèle ouvre une session neuve à partir du point de reprise.
 
@@ -226,29 +292,44 @@ Une valeur inconnue reste `null`, jamais zéro. Avec un abonnement, le coût mon
 
 ## 8. Ressources, concurrence, arrêt
 
-- **Budget, limite souple :** réservation d'une estimation avant chaque activation, réconciliation après. À 85 %, seules la validation et la clôture démarrent encore ; à 100 %, plus aucune nouvelle activation. Les activations en cours finissent, et le dépassement est enregistré. L'utilisateur peut relever le budget ou annuler.
+- **Budget, limite souple :** réservation d'une estimation avant chaque activation, réconciliation après. L'admission compte les dépenses, **les réservations non consommées des activations en cours ou `unknown`** et la nouvelle estimation. Un usage inconnu est débité à hauteur de la réservation et marqué comme non mesuré. À 85 %, seules la validation et la clôture démarrent encore ; à 100 %, plus aucune nouvelle activation. Les activations en cours finissent, et le dépassement réel est enregistré. L'utilisateur peut relever le budget ou annuler.
+- **Créneaux :** un bail est logique, un créneau est physique. Expiration du bail : la tâche redevient reprenable. Libération du créneau : seulement quand la fin du processus est établie ; une activation perdue ou `unknown` le garde.
 - **Baux :** 120 s, renouvelés par le runtime tant que le processus de l'agent vit ; une sortie arrivée avec un jeton périmé est conservée en trace sans être appliquée (H p.21).
 - **Fichiers :** verrou par chemin ; worktree git par activation d'écriture quand le projet est un dépôt, puis intégration ; sinon écriture directe sous verrou et contrôle du périmètre après coup.
-- **Fin :** `SUCCESS` (critères validés), `BLOCKED` (rien ne peut avancer), `EXHAUSTED` (budget ou échéance), `CANCELLED`.
+- **Fin :** un des états de mission du §3.3.
 - **Reprise :** relire les projections, expirer les baux, réconcilier les activations en vol, réévaluer l'éligibilité.
 
-### 8.1 Permissions déclarées et restrictions imposées
+### 8.1 Permissions appliquées et permissions déclaratives
 
-Un mandat **déclare** des droits ; seul un mécanisme les **impose**. Chaque droit porte son niveau, affiché dans l'interface et enregistré avec l'activation :
+Une permission déclarée est une politique de décision, pas une barrière de sécurité (S p.18). Chaque droit porte l'un des trois niveaux des PDF, et le mécanisme qui le tient :
 
-| Niveau | Signification |
-|---|---|
-| `engine` | le moteur refuse la commande (état, tâches, wiki, messages) |
-| `os` | bac à sable du système (Codex en `read-only` ou `workspace-write`) |
-| `client` | liste d'outils et mode du client (Claude `--tools`, mode de permission) |
-| `detected` | non empêché, contrôlé après coup (périmètre de fichiers d'un mandat) |
-| `declared` | simple consigne |
+| Niveau | Mécanisme | Ce qui est tenu |
+|---|---|---|
+| `enforced` | `engine` | état, tâches, wiki, messages |
+| `enforced` | `os` | bac à sable Codex : lecture seule, ou écriture limitée à l'espace de travail entier |
+| `enforced` | `client` | liste d'outils et mode de permission de Claude |
+| `advisory` | `detected` | périmètre de fichiers d'un mandat, contrôlé après coup |
+| `advisory` | `declared` | simple consigne |
+| `unavailable` | — | l'adaptateur ne peut ni imposer ni contrôler |
 
 ```js
-/** @typedef Right { action: string, scope: string, enforcement: 'engine'|'os'|'client'|'detected'|'declared' } */
+/** @typedef Right { action: string, scope: string, level: 'enforced'|'advisory'|'unavailable',
+ *                   mechanism?: 'engine'|'os'|'client'|'detected'|'declared' } */
 ```
 
-Le niveau dépend de l'adaptateur. Le bac à sable de Codex porte sur l'espace de travail entier, pas sur le périmètre du mandat, et ne couvre pas les serveurs d'outils. Un mandat qui exige une restriction `os` ou `client` n'est pas confié à un adaptateur incapable de l'imposer.
+En **mode strict**, une action dont le confinement requis n'est pas `enforced` est refusée. Une détection après coup n'annule ni un envoi réseau ni une suppression hors dépôt. Un worktree git est un espace de travail distinct, **pas un bac à sable**. Le bac à sable de Codex ne couvre pas les serveurs d'outils.
+
+**Règle :** une restriction n'est jamais qualifiée `enforced` si un processus disposant d'un shell non confiné peut la contourner. Cela vaut aussi pour les gardes du moteur : un agent qui peut lire ou écrire `.myrmind/` par son shell contourne les outils. Le niveau se calcule donc à partir des capacités réelles de l'adaptateur (shell, confinement des lectures et des écritures), il ne se déclare pas.
+
+### 8.2 Ce qui est garanti, ce qui ne l'est pas
+
+| Limite | Nature |
+|---|---|
+| nombre d'activations, concurrence, quotas internes, transitions d'état | stricte |
+| plafond de tokens par API | stricte seulement si le fournisseur l'applique |
+| budget d'un abonnement | souple : un appel parti peut dépasser |
+| durée | stricte si le processus peut être arrêté, sinon effets à réconcilier |
+| périmètre de fichiers | détecté après coup, sauf bac à sable |
 
 ## 9. Contrats des modes
 
@@ -257,28 +338,29 @@ Le niveau dépend de l'adaptateur. Le bac à sable de Codex porte sur l'espace d
 | événements, usage, journal | oui | oui | oui | oui |
 | connaissances (wiki) | oui | oui | oui | oui |
 | adaptateurs et sessions | oui | oui | oui | oui |
-| tâches, baux, verrous | non | oui, sans dépendances imposées | oui | oui |
+| tâches, baux, verrous | plan d'un seul agent | oui, graphe sans cycle et lots | oui | oui |
 | messages entre agents | non | non (rapport à l'orchestrateur) | oui | oui |
-| population et recrutement | non | non | oui | oui |
+| population et recrutement | non | sous-agents par mandat | population élastique | postes et mandats |
 | qui décide | l'utilisateur et l'agent du chat | l'orchestrateur | les agents | l'orchestrateur et les responsables |
 
-Hive et Team sont des `Strategy`. Solo et Délégation sont des cas plus simples du même moteur, décrits en 9.3 et 9.4.
+Les quatre modes sont des `Strategy` du même moteur.
 
 ```js
 /** @typedef Strategy {
- *  id: 'hive'|'team',
- *  init(goal: Goal, view: View): Command[],
+ *  id: 'agent'|'subagents'|'squad'|'hive',
+ *  onGoal(goal: Goal, view: View): Command[],
  *  onEvent(event: Event, view: View): Command[],
- *  plan(view: View, capacity: number): ActivationRequest[],   // qui agit, sur quoi
+ *  proposeActivations(view: View, capacity: number): ActivationRequest[],
+ *  canTransition(command: Command, view: View): {ok: boolean, why?: string},
  *  tools(agent: Agent): ToolName[],
- *  terminal(view: View): null|'SUCCESS'|'BLOCKED'|'EXHAUSTED' } */
+ *  terminal(view: View): null|MissionState } */
 
 /** @typedef ActivationRequest {
  *  agent: string, action: 'explore'|'produce'|'verify'|'repair'|'consolidate'|'reply'|'discuss'|'organize',
  *  task?: string, thread?: string, needs: {competencies: object, difficulty: number}, reason: string } */
 ```
 
-`view` est une lecture seule. Les stratégies ne modifient rien : elles renvoient des commandes que le moteur contrôle.
+`view` est en lecture seule ; les stratégies renvoient des commandes que le moteur contrôle. `canTransition` porte les interdits propres au mode : ils sont tenus par le moteur et les outils, pas par une consigne.
 
 **Commandes communes :** `task.propose`, `task.deliver`, `task.verdict`, `task.block`, `help.request`, `message.send`, `claim.assert`, `claim.challenge`, `evidence.attach`.
 
@@ -307,32 +389,80 @@ Trois rôles séparés dans le code, pour que le moteur ne choisisse pas à la p
 - **Affectation** (T p.12) : filtre des éligibles par le moteur, score `F = a·M + b·E − c·L − d·C − e·R` présenté à l'orchestrateur, qui décide ; le moteur refuse un choix non éligible.
 - **Départ minimal :** orchestrateur seul ; 1 à 4 exécutants actifs ; recrutement sur tâche prête sans agent éligible, après réaffectation et renforcement envisagés.
 
-### 9.3 Solo
+### 9.3 Solo (`agent`)
 
-- Le chat **est** l'agent : ses outils, sa session (`stateful`), ses permissions. Aucune méthode imposée.
-- Une mission par conversation, un agent, une activation par message.
-- Seuls ajouts : les outils du wiki, une consigne courte sur leur usage, la mesure d'usage.
-- Changement de modèle ou bascule de quota : session neuve, avec le point de reprise et l'historique.
+`S(t) = (objectif, plan, identité unique, artefacts, connaissances, journal, budget, baux et sessions)` (S p.4).
 
-### 9.4 Délégation
+- Le chat **est** l'agent : il interprète la demande, tient un contrat de mission révisable (critères, hypothèses visibles), planifie, agit, vérifie. Le moteur filtre les actions interdites ; il ne décide rien.
+- **Rien n'est imposé à un modèle qui se conduit lui-même** (Claude Code, Codex) : le contrat et le plan s'enregistrent par des outils (`mission.set`, `plan.update`) qu'il utilise quand la tâche le justifie.
+- **Une seule unité de décision.** Des outils, des calculs et des processus techniques parallèles sont permis, aucune autre instance LLM autonome. Les sous-agents natifs sont désactivés (décision du 16 décembre 2026) :
 
-- L'orchestrateur découpe en tâches indépendantes (`task.propose`, sans dépendances entre elles) ; il fait lui-même les petites.
-- Un sous-agent par tâche, `stateless`, sans messagerie ; il rend un rapport.
-- Le moteur refuse deux tâches parallèles sur les mêmes fichiers, réserve le budget et écrit les rapports au wiki.
-- L'orchestrateur vérifie et rassemble. Pas de revue obligatoire, sauf livrable déclaré critique.
+| Fournisseur | Moyen | Niveau |
+|---|---|---|
+| API et locaux (dsh, puis adaptateur) | outils de sous-agents non fournis (déjà le cas, `lib/config.js`) | `enforced` sans shell ; `advisory` avec |
+| Claude Code | `--disallowedTools` sur les outils de sous-agents, d'équipe et de tâches de fond | `advisory` : un shell peut lancer `claude` |
+| Codex | `--disable multi_agent` (option acceptée par codex-cli 0.172 ; effet sur les outils du modèle à vérifier) | `advisory` : un shell peut lancer `codex` |
+
+  La vérification de l'effet réel demande un appel à un modèle : phase 7. Appliqué au mode Solo actuel à ce moment-là, pas avant.
+- Session `hybrid` ; état `READY, ACTIVE, WAITING_TOOL, WAITING_USER, PAUSED, COMPLETED, FAILED, CANCELLED`.
+- **Anti-boucle** (S p.9) : empreinte action + état + erreur ; sans progrès vérifié sur 4 actions et après 2 répétitions, signaler et changer d'approche. Imposable seulement au moteur MYRMIND (API, simulateur) ; avec un client d'abonnement, signalé après coup.
+- Une critique par le même agent n'est pas une validation indépendante.
+
+| Invariant testé | Attendu |
+|---|---|
+| deux activations concurrentes | une seule |
+| demande d'agent, message à un agent | refus |
+| reprise de session, changement de modèle | même identité, même mandat |
+| crash après un outil | réconciliation avant nouvelle exécution |
+
+### 9.4 Délégation (`subagents`)
+
+Communication en étoile : orchestrateur ↔ sous-agents, aucun arc entre eux (D p.4).
+
+- L'orchestrateur est la seule autorité de recrutement, d'affectation et d'intégration. Il fait lui-même une action moins chère que sa délégation, et le journalise ; zéro sous-agent est possible.
+- **Graphe de tâches sans cycle**, avec `readSet`, `writeSet`, critères et révision de base. Deux tâches sans dépendance sont incompatibles si leurs écritures se croisent.
+- **Effectif :** `n* = min(nmax = 4, tâches prêtes compatibles, créneaux fournisseur, créneaux budget)` ; 2 reprises au plus par mandat.
+- **Sous-agent :** profil composé pour le mandat, identité tant que le mandat est actif, session `hybrid`, pas d'auto-recrutement. Il peut demander une précision à son parent.
+
+**Isolation par lot** (D p.11, p.16) :
+
+1. au lancement, le lot fige une **révision de connaissances** et une révision des fichiers ;
+2. `wiki_search` et `wiki_read` d'un sous-agent ne répondent que sur cet instantané : assertions validées et étayées, échecs documentés, contradictions ouvertes ;
+3. ce qu'un sous-agent affirme est **mis en attente** : visible de lui et de l'orchestrateur seulement ;
+4. à la jointure, l'orchestrateur contrôle schéma, identité, révision de base, périmètre, empreintes et critères ; il accepte, accepte en partie, rejette ou relance ; les tests intégrés passent ; puis il publie, ce qui crée la révision suivante ;
+5. un résultat utile à un autre sous-agent lui parvient par un nouveau mandat ou un nouveau lot.
+
+| Élément d'isolation | Niveau |
+|---|---|
+| outils du wiki et messagerie | `enforced` (moteur) sans shell non confiné ; `advisory` sinon |
+| écritures croisées | `enforced` seulement avec un bac à sable limitant l'écriture au worktree du sous-agent ; sinon worktree = organisation du travail, `advisory` |
+| lecture des fichiers des autres | `advisory` sans confinement des lectures |
+| base `.myrmind/`, journaux et dossiers des autres | `advisory` : un sous-agent qui a un shell peut les lire. Ils sont tenus hors de son worktree, et l'interface le signale |
 
 ```js
-/** @typedef Report { task: string, status: 'done'|'partial'|'failed', summary: string,
- *  files: string[], checks: {command: string, result: string}[], claims: string[] } */
+/** @typedef WorkerResult { task: string, worker: string, baseRevision: string,
+ *  status: 'completed'|'partial'|'failed', artifacts: string[], claims: string[],
+ *  acceptance: {id: string, result: 'pass'|'fail'|'unknown', evidence?: string}[],
+ *  blockers: string[], limitations: string[] } */
 ```
+
+| Invariant testé | Attendu |
+|---|---|
+| sous-agent → sous-agent | refus, journalisé |
+| sous-agent qui en crée un autre par une commande du moteur | refus |
+| lecture des ajouts en attente du lot par un autre | refus |
+| deux patchs en conflit | pas de fusion silencieuse |
+| lot terminé | publication par le parent, révision suivante |
 
 ## 10. Simulateur et expérimentation
 
-- Adaptateur `scripted` : agents fictifs dont le succès suit `logistic(a + b·compétence − c·difficulté + d·connaissance)` (H p.26), horloge logique, graines.
-- Il exécute le **même moteur** que le réel.
-- Comparateurs à terme : agent unique, Team fixe, Team dynamique avec et sans débat, Hive avec et sans messages, avec et sans wiki (H p.27, T p.28), à tâches, outils et budget identiques.
-- Sorties par exécution : succès, coût par succès, durée, population, messages, reprises, contradictions.
-- Drapeaux : `signals.evaporation, signals.diffusion, adaptation, messaging, wiki, review.independent, sessions.strategy, population.elastic, team.debate`.
+- Adaptateur `scripted` : agents fictifs dont le succès suit `logistic(a + b·compétence − c·difficulté + d·connaissance)` (H p.26), horloge logique, graines. Il exécute le **même moteur** que le réel.
+- **Deux sortes de vérifications, à ne pas confondre :** les *tests déterministes du moteur* (invariants, concurrence, reprise, idempotence, rejeu) affirment un comportement exact ; les *simulations stochastiques d'agents* donnent des distributions sur des hypothèses, et ne prouvent rien sur de vrais modèles.
+- **Aucun avantage arbitraire.** L'effet du wiki, de la communication, de la revue et le coût d'organisation sont des paramètres, **nuls ou identiques pour tous les modes par défaut**, désactivables et journalisés. Le simulateur mesure leurs conséquences sous l'hypothèse choisie ; il ne les établit pas.
+- **Comparateurs :** les quatre modes, `agent` (Solo), `subagents` (Délégation), `squad` (Team) et `hive`, puis leurs variantes (Team fixe ou dynamique, avec et sans débat ; Hive avec et sans messages ; avec et sans wiki), à tâches, compétences, outils et budget identiques (H p.27, T p.28). Jusqu'aux phases 4 ter, 5 et 6, chaque mode n'y est représenté que par une politique minimale qui respecte ses contraintes de structure : les écarts mesurés ne classent pas les stratégies.
+- **Rejeu :** graine, horloge logique, paramètres, décisions (commandes acceptées et refusées) et résultats sont journalisés. Le rejeu du journal reconstruit le même état ; la même graine et les mêmes paramètres reproduisent le même journal.
+- Sorties par exécution : succès réel (oracle caché) et succès déclaré, coût, durée, population, reprises, puis messages et contradictions quand ils existeront.
+- Drapeaux à terme : `signals.evaporation, signals.diffusion, adaptation, messaging, wiki, review.independent, sessions.strategy, population.elastic, team.debate`.
 
 ## 11. Cartographie de l'existant
 
@@ -362,12 +492,13 @@ Trois rôles séparés dans le code, pour que le moteur ne choisisse pas à la p
 
 | Phase | Contenu | Terminée quand | Modèles réels |
 |---|---|---|---|
-| 0 | Commiter la 0.3.63 (sur accord) | dépôt propre | non |
+| 0 | Commits de restauration (`95383a9`, `42308d8`) : **fait** | dépôt propre, rien de poussé | non |
 | 1 | Audit détaillé, extraction des adaptateurs sans changer Solo | tests existants verts | non |
-| 2 | Socle : événements, tâches, baux, budget, rejeu | invariants 1 à 4 et 6 testés, rejeu identique | non |
-| 3 | Simulateur et agents fictifs | scénarios reproductibles par graine, pannes injectées | non |
+| 2 | Socle : événements, tâches, baux, budget, rejeu | invariants 1 à 4, 6 et 7 testés ; concurrence, reprise, idempotence ; rejeu identique | non |
+| 3 | Simulateur et agents fictifs, politiques minimales des quatre modes | scénarios reproductibles par graine, pannes injectées | non |
 | 4 | Connaissances et communication élémentaire | portées, statuts, boîte de réception, invariant 5 | non |
 | 4 bis | Wiki du socle branché sur Solo et Délégation ; import des pages existantes comme notes de mission | une conversation retrouve son wiki en changeant de mode ; une assertion validée est relue dans une autre conversation | **oui** |
+| 4 ter | Stratégies Solo et Délégation dans le simulateur | invariants des §9.3 et §9.4, isolation par lot | non |
 | 5 | Hive minimale | population 1→N, signaux, choix numérique, dans le simulateur | non |
 | 6 | Team minimale | recrutement, mandats, affectation, blocage, dans le simulateur | non |
 | 7 | Adaptateurs réels et sessions ; interface | une mission réelle par mode ; usage mesuré par stratégie de session | **oui** |
@@ -376,7 +507,7 @@ Trois rôles séparés dans le code, pour que le moteur ne choisisse pas à la p
 
 Jusqu'à la phase 6, les modes actuels restent ceux que l'on utilise, avec en plus le wiki du socle pour Solo et Délégation dès la phase 4 bis. Le nouveau moteur s'active par `orchestrator.engine: "core"`. Hive puis Team basculent après la phase 8 ; l'ancien code est alors supprimé.
 
-**Point de restauration :** le commit de la 0.3.63, non poussé.
+**Points de restauration :** `95383a9` (0.3.63) et `42308d8`, non poussés. Solo et Délégation gardent leur mécanisme actuel jusqu'à ce que leurs tests d'invariants passent sur le socle.
 
 ## 13. Divergences avec les PDF et compromis
 
@@ -389,10 +520,15 @@ Jusqu'à la phase 6, les modes actuels restent ceux que l'on utilise, avec en pl
 | 5 | Tests exécutés par le programme | seulement avec « Full access » ; sinon par un agent vérificateur | exécuter du code produit par un modèle hors bac à sable est refusé | preuve plus faible |
 | 6 | Contexte de 7 000 à 8 000 tokens (H p.29, T p.22) | la cible vise la part ajoutée par MYRMIND | environ 27 000 tokens mesurés au premier appel d'un sous-agent Claude (consignes et outils du client) ; réductible à mesurer en phase 7 | coût élevé en `stateless` |
 | 7 | Wiki : SQLite canonique, Markdown en vue (H p.15) | oui dans les quatre modes ; les pages Markdown existantes sont importées comme notes de mission | une seule source | Solo doit passer par les outils du wiki, ce qu'un petit modèle peut oublier |
-| 8 | Deux stratégies seulement | Solo et Délégation sur le même socle, sans stratégie de population | les PDF ne les décrivent pas ; le wiki est commun | socle plus large à tester |
+| 8 | Statuts différents selon les PDF (`contradicted`, `disputed`, `contestée`, `vérifiée`, `supported`) | un seul jeu : `candidate, supported, validated, disputed, rejected, stale, superseded` | une base commune | traduction à maintenir dans l'interface |
 | 9 | Hive H p.11 : plafond 8 ; parfois 32 en simulation | 8 en réel, et `maxParallel` du fournisseur | modèles gratuits : environ 5 requêtes | — |
 | 10 | Diffusion, adaptation, génome social, coalitions | interfaces présentes, désactivées | calibrer le modèle minimal d'abord (H p.29) | — |
 | 11 | Modèles par API et locaux | interface fixée maintenant, intégration après la phase 8 | leur boucle d'outils vit aujourd'hui dans dsh | pas d'essaim gratuit avant |
+| 12 | Portée projet : connaissances validées (S p.13) | aussi les `supported`, les échecs et les contradictions, avec leur statut | sans cela, presque rien ne survivrait quand le moteur n'exécute pas les tests (divergence 5) | un lecteur peut prendre un `supported` pour acquis |
+| 13 | Test exécutable relu par le moteur (S p.13) | seulement avec « Full access » ; sinon le résultat rapporté par son auteur reste `supported` | même raison que la divergence 5 | en Solo, peu d'assertions deviennent `validated` sans vous ou un autre agent |
+| 14 | Instantané isolé (D p.11) | isolation imposée pour le wiki et les messages, déclarative pour la lecture de fichiers | les clients d'abonnement n'isolent pas la lecture | contamination possible entre sous-agents |
+| 15 | `proposeActivation` au singulier (S p.21) | `proposeActivations` rend un lot | Délégation et Hive activent en parallèle | — |
+| 16 | Adaptateur à une seule méthode `run` (v0.3 de cette spécification) | `start`, `next`, `probe` | une horloge logique et la reprise après panne demandent de séparer le lancement de la fin | contrat à trois méthodes au lieu d'une |
 
 ## 14. Décisions de l'auteur (16 décembre 2026)
 
@@ -406,4 +542,27 @@ Jusqu'à la phase 6, les modes actuels restent ceux que l'on utilise, avec en pl
 | Périmètre du socle | les quatre modes |
 | Point de restauration | commit de la 0.3.63, sans push |
 
-**Restent à confirmer :** JavaScript typé plutôt que TypeScript (divergence 1), `node:sqlite` (divergence 2), et la promotion vers la mémoire globale uniquement sur accord explicite.
+| Sous-agents natifs en Solo | désactivés ; outils, calculs et processus parallèles restent permis |
+| Portée projet | `validated`, `supported`, échecs et contradictions pertinentes, avec statut, provenance et conditions |
+| Langage | JavaScript ESM, JSDoc, types vérifiés en CI |
+| Base | `node:sqlite`, prérequis documentés |
+| Délégation | isolation par lot |
+| Validation en Solo | pas de vérificateur recruté (§3.4) |
+| Recherche dans le wiki | automatique et proportionnée dans les quatre modes (§5.3) |
+| Changement de mode | contrat au §3.5, implémentation reportée |
+
+## 15. Écarts entre les PDF et le code actuel (0.3.63)
+
+| N° | Aujourd'hui | Cible | Phase |
+|---|---|---|---|
+| 1 | En Solo, Claude Code garde son outil de sous-agents (`vscode/solo.js` ne l'interdit pas), Codex sa fonction `multi_agent` | une seule unité de décision : désactivés (§9.3). **Cela retire une capacité actuelle** | 7 |
+| 2 | Solo reprend toujours la session (`stateful`) | `hybrid`, avec point de reprise | 7 |
+| 3 | Délégation : la consigne dit « pas de wiki » et `wiki.md`, ajoutée ensuite, demande de donner des pages aux agents | outils du wiki et instantané | 4 bis |
+| 4 | Aucune isolation de lot : les sous-agents lisent le même dossier en cours de modification | §9.4 | 4 ter, 7 |
+| 5 | Ni `writeSet`, ni graphe, ni rapport structuré ; l'indépendance est demandée par la consigne | contrôlés par le moteur | 4 ter |
+| 6 | Sous-agents Claude sans outil de sous-agents (liste d'outils) ; fournisseurs « gérés par le client » : profondeur non contrôlée | refus tenu ou signalé `advisory` | 7 |
+| 7 | Wiki : pages libres par conversation, sans statut, preuve ni portée | assertions, quatre portées, pages en vue | 4, 4 bis |
+| 8 | Aucune connaissance ne passe d'une conversation à l'autre | portée projet | 4 bis |
+| 9 | Aucun budget en Solo ni en Délégation | limite souple commune | 7 |
+| 10 | Hive : besoins et castes, sans signaux, seuils ni population élastique | §9.1 | 5 |
+| 11 | Team : grades, forum et tickets, sans compétences mesurées ni mandats versionnés | §9.2 | 6 |

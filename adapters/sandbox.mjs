@@ -1,0 +1,44 @@
+// Confinement of the processes MYRMIND starts, enforced by the kernel through bubblewrap (Linux). Nothing of the host is
+// visible but the system directories, read-only, and what is bound here by name. No network at all: a client reaches its
+// provider through one unix socket, whose other end only accepts the hosts it is given.
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+
+const base = ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv', '--ro-bind', '/usr', '/usr',
+  '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
+  '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', ...['/etc/alternatives', '/etc/R', '/etc/ssl'].filter(existsSync).flatMap(p => ['--ro-bind', p, p])]
+
+export const confined = () => process.platform === 'linux' && existsSync('/usr/bin/bwrap')
+
+/** Runs a command on a throwaway copy of the project: no secret, no network, no home, and the project is not touched. */
+export const testsArgs = (copy, command) => [...base, '--bind', copy, '/sandbox/ws', '--chdir', '/sandbox/ws',
+  '--setenv', 'PATH', '/usr/local/bin:/usr/bin', '--setenv', 'HOME', '/tmp', '--setenv', 'LANG', 'C.UTF-8', ...command]
+
+/** A client that talks to a provider: a private home, an empty directory to work in, and the socket out.
+ *  @param {{home: string, socket: string, binds?: string[][], env?: Record<string, string>, command: string, args?: string[]}} o */
+export function clientArgs({ home, socket, binds = [], env = {}, command, args = [] }) {
+  const start = `socat TCP-LISTEN:8080,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/sandbox/provider.sock & sleep 0.3; exec ${command} "$@"`
+  return [...base, '--bind', home, '/sandbox/home', '--dir', '/sandbox/ws', '--bind', socket, '/sandbox/provider.sock', ...binds.flatMap(([mode, from, to]) => [mode, from, to]),
+    ...Object.entries({ HOME: '/sandbox/home', PATH: '/usr/local/bin:/usr/bin', HTTPS_PROXY: 'http://127.0.0.1:8080', LANG: 'C.UTF-8', ...env }).flatMap(([k, v]) => ['--setenv', k, v]),
+    '--chdir', '/sandbox/ws', '/usr/bin/sh', '-c', start, 'client', ...args]
+}
+
+/** One confined process, killed with all its children at the deadline.
+ *  @param {string[]} args @param {{input?: string, timeoutMs?: number, onStart?: (kill: () => void) => void}} [options] */
+export function run(args, { input = '', timeoutMs = 60000, onStart } = {}) {
+  return new Promise(resolve => {
+    const child = spawn('/usr/bin/bwrap', args, { detached: true, env: {} })
+    let stdout = ''
+    let stderr = ''
+    let timedOut = false
+    const kill = () => { try { process.kill(-Number(child.pid), 'SIGKILL') } catch { child.kill('SIGKILL') } }
+    const timer = setTimeout(() => { timedOut = true; kill() }, timeoutMs)
+    child.stdout.on('data', d => { stdout += d })
+    child.stderr.on('data', d => { stderr += d })
+    child.stdin.on('error', () => {})
+    child.stdin.end(input)
+    onStart?.(kill)
+    child.on('error', e => { stderr += String(e) })
+    child.on('close', code => { clearTimeout(timer); resolve({ code, stdout, stderr, timedOut }) })
+  })
+}

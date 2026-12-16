@@ -10,14 +10,17 @@ import { Reject, need, id, text, list, int, number } from './validate.mjs'
 export const LEASE_MS = 120000
 const MAX_ATTEMPTS = 3
 
+/** A write set that covers the whole project. */
+export const ALL = './'
 /** A path inside the repository, or a directory ending with "/". */
 export function path(value) {
   const p = text(value, 'path')
+  if (p === ALL) return p
   need(!p.startsWith('/') && !p.includes('\\') && !/^[A-Za-z]:/.test(p) && p.split('/').every((s, i, all) => s !== '.' && s !== '..' && (s !== '' || i === all.length - 1)),
     `path: not a relative path inside the repository: ${p}`)
   return p
 }
-export const overlap = (a, b) => a.some(x => b.some(y => x === y || (x.endsWith('/') && y.startsWith(x)) || (y.endsWith('/') && x.startsWith(y))))
+export const overlap = (a, b) => a.some(x => b.some(y => x === ALL || y === ALL || x === y || (x.endsWith('/') && y.startsWith(x)) || (y.endsWith('/') && x.startsWith(y))))
 
 const knownTask = (state, name) => {
   const task = state.task(name)

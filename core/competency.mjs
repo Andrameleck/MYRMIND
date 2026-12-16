@@ -16,7 +16,7 @@ export function level(db, agent, domain) {
   return (PRIOR * (agent.profile?.competencies?.[domain] ?? 0) + Number(row?.s)) / (PRIOR + Number(row?.n))
 }
 
-export const inScope = (writeSet, scope) => writeSet.every(p => scope.some(s => p === s || (s.endsWith('/') && p.startsWith(s))))
+export const inScope = (writeSet, scope) => writeSet.every(p => scope.some(s => s === './' || p === s || (s.endsWith('/') && p.startsWith(s))))
 
 const below = (db, agent, task, domains) => domains.filter(d => level(db, agent, d) < (required(task)[d] ?? DEFAULT_LEVEL) - 1e-9)
 /** Every requirement reached, by the current estimate. */

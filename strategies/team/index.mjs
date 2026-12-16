@@ -31,9 +31,10 @@ export const team = params => ({
       activations.push({ agent, task: task?.id, action, model, estimate: params.estimate, ...extra })
       return true
     }
+    const planned = () => { const all = [...new Set(view.tasks.flatMap(t => t.writeSet))]; return all.length ? all : undefined }
     const recruit = needs => {
       const name = `member-${view.agents.filter(a => a.role === 'member').length + 1}`
-      commands.push(orch('agent.create', { agent: name, role: 'member', parent: 'orch', profile: post(needs, view.agents.length - 1) }))
+      commands.push(orch('agent.create', { agent: name, role: 'member', parent: 'orch', profile: post(needs, view.agents.length - 1, planned()) }))
     }
 
     const leaving = new Set() // posts given up in this plan

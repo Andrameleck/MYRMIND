@@ -1,0 +1,222 @@
+// The adapter of a real mission, the same for every provider and every mode. A backend turns a prompt into text; this
+// file does the rest: it shows the model the files it asks for, applies what it proposes inside the task's write set,
+// runs the tests in the sandbox and reports what happened. The model has no tool of its own.
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, posix } from 'node:path'
+import { snapshot } from '../core/perimeter.mjs'
+import { MODEL_KINDS } from '../core/state.mjs'
+import { testsArgs, run, confined } from './sandbox.mjs'
+
+export const IGNORED = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__', 'dist', 'build', 'target']
+// Never shown to a model, never written by one.
+export const PRIVATE = /(^|\/)(\.env[^/]*|\.npmrc|\.netrc|\.ssh|\.aws|\.gnupg|auth\.json|\.credentials\.json|id_[a-z0-9]+|[^/]*\.(pem|key|p12|pfx|keystore))($|\/)/i
+const MAX_FILE = 60000
+const MAX_SHOWN = 200000
+const MAX_LISTED = 800
+const ROUNDS = 3
+
+const object = properties => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties })
+const str = { type: 'string' }
+const strings = { type: 'array', items: str }
+const TASK = object({ task: str, title: str, writeSet: strings, deps: strings })
+export const SCHEMAS = {
+  work: object({ read: strings, files: { type: 'array', items: object({ path: str, content: str }) }, summary: str, lesson: str, blocked: str, tasks: { type: 'array', items: TASK } }),
+  verify: object({ read: strings, verdict: { type: 'string', enum: ['pass', 'fail'] }, reasons: str }),
+  plan: object({ read: strings, tasks: { type: 'array', items: TASK } }),
+  say: object({ read: strings, text: str }),
+}
+const WORK = ['produce', 'repair', 'explore']
+
+/** Why this path may not be written, or null. */
+export function refused(workspace, path, writeSet) {
+  if (path !== posix.normalize(path) || path.startsWith('/') || path === '..' || path.startsWith('../') || path.endsWith('/') || path.split('/').includes('.git') || path.startsWith('.myrmind')) return 'not a plain path of the project'
+  if (PRIVATE.test(path)) return 'a file that may hold secrets'
+  if (!writeSet.some(w => w === './' || (w.endsWith('/') ? path.startsWith(w) : path === w))) return 'outside what this task may change'
+  let at = workspace
+  for (const part of path.split('/')) {
+    at = join(at, part)
+    try { if (lstatSync(at).isSymbolicLink()) return 'through a link' } catch { break }
+  }
+  return null
+}
+
+/** The files of the project a model may be shown, by name. */
+export const listing = workspace => [...snapshot(workspace, IGNORED).entries()].filter(([p, h]) => !PRIVATE.test(p) && !h.startsWith('link:')).map(([p]) => p).sort()
+
+function show(workspace, names, room) {
+  const known = new Set(listing(workspace))
+  const parts = []
+  for (const name of names) {
+    if (!known.has(name)) { parts.push(`--- ${name}\n(not a readable file of the project)`); continue }
+    const size = statSync(join(workspace, name)).size
+    if (size > MAX_FILE || size > room) { parts.push(`--- ${name}\n(too large to be shown: ${size} bytes)`); continue }
+    const content = readFileSync(join(workspace, name))
+    if (content.includes(0)) { parts.push(`--- ${name}\n(binary)`); continue }
+    room -= size
+    parts.push(`--- ${name}\n${content.toString('utf8')}`)
+  }
+  return { text: parts.join('\n'), room }
+}
+
+const parse = text => { try { return JSON.parse(String(text).replace(/^[^{]*/, '').replace(/[^}]*$/, '')) } catch { return null } }
+
+const ASK = {
+  produce: 'Do the task.', repair: 'The previous delivery was refused. Do the task again, correcting what was refused.', explore: 'Find out what the task asks and report it; change files only if the task says so.',
+  verify: 'You did not necessarily write this. Check that the delivery really does what the task asks; try to find where it fails. Answer pass only if you found nothing.',
+  plan: 'Break the objective into the smallest number of tasks that can each be delivered and checked. One task is often enough. Give each a short identifier (letters, digits, dashes), a title that says everything its author needs, the files or directories (ending in /) it may write, and the tasks it depends on (listed before it). Tasks without a dependency between them must not write the same files.',
+  organize: 'Say in a few lines how the work should be organised and what to watch.', discuss: 'Give your position in a few lines, with what it rests on.',
+  reply: 'Answer the request in your messages, briefly and concretely.', consolidate: 'Summarise what has been established, briefly, without adding anything.',
+}
+
+/**
+ * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string,
+ *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void}} options
+ *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
+ */
+export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {} }) {
+  const running = new Map()
+  const ended = new Set()
+  const finished = []
+  const written = new Map()
+  const refusals = new Map() // task → why the last check failed
+  /** @type {Map<string, string[]>} task → files it delivered */
+  const touched = new Map()
+  let wake = () => {}
+  const state = { halted: /** @type {string|null} */ (null) }
+
+  async function tests(label) {
+    const copy = mkdtempSync(join(tmpdir(), 'myrmind-tests-'))
+    try {
+      cpSync(workspace, copy, { recursive: true, verbatimSymlinks: true, filter: from => !['.git', '.myrmind'].includes(from.split('/').at(-1) ?? '') && !PRIVATE.test(from.slice(workspace.length + 1)) })
+      const done = await run(testsArgs(copy, ['/usr/bin/bash', '-c', String(test)]), { timeoutMs: 300000, onStart: kill => running.set(label, { abort: kill }) })
+      const output = `${done.stdout}${done.stderr}`.slice(-4000)
+      record(`${label}-tests.txt`, output)
+      return { pass: done.code === 0 && !done.timedOut, output, code: done.code }
+    } finally { rmSync(copy, { recursive: true, force: true }) }
+  }
+
+  function apply(call, files) {
+    const bad = files.map(f => [f.path, refused(workspace, f.path, call.writeSet)]).filter(([, why]) => why)
+    if (bad.length) return { bad: bad.map(([p, why]) => `${p} (${why})`).join(', ') }
+    const changes = { created: /** @type {string[]} */ ([]), modified: /** @type {string[]} */ ([]), deleted: [], moved: [] }
+    for (const { path, content } of files) {
+      const at = join(workspace, path)
+      const before = existsSync(at) ? readFileSync(at) : null
+      if (before?.toString('utf8') === content) continue
+      // The text replaced is kept, so that a delivery can be undone.
+      if (before !== null && backup) { const to = join(backup, call.activation, path); mkdirSync(posix.dirname(to), { recursive: true }); writeFileSync(to, before) }
+      mkdirSync(posix.dirname(at), { recursive: true })
+      writeFileSync(at, content)
+      changes[before === null ? 'created' : 'modified'].push(path)
+    }
+    written.set(call.activation, changes)
+    return { changes }
+  }
+
+  async function model(call, abort) {
+    const backend = backends[call.configuration?.group ?? call.model]
+    if (!backend) throw new Error(`no backend for ${call.model}`)
+    const kind = WORK.includes(call.action) ? 'work' : call.action === 'verify' ? 'verify' : call.action === 'organize' && !call.task ? 'plan' : 'say'
+    const names = listing(workspace)
+    /** @type {string[]} */
+    const delivered = call.action === 'verify' ? touched.get(call.task) ?? [] : []
+    const shown = show(workspace, [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])], MAX_SHOWN)
+    const head = [call.prompt, ASK[kind === 'plan' ? 'plan' : call.action] ?? ASK.organize,
+      'You have no tool and can not run anything. To see files, put their paths in "read" and leave the rest empty: they will be given to you.',
+      kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "tasks": sub-problems that need their own task, usually none.` : '',
+      refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : '',
+      delivered.length ? `Files delivered: ${delivered.join(', ')}` : '',
+      `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, shown.text].filter(Boolean).join('\n\n')
+
+    let prompt = head
+    let room = shown.room
+    const usage = {}
+    const add = u => { for (const [k, v] of Object.entries(u ?? {})) usage[k] = typeof v === 'number' ? (usage[k] ?? 0) + v : v }
+    /** @type {any} */
+    let answer = null
+    for (let round = 0; round < ROUNDS; round++) {
+      let got
+      try { got = await backend.ask({ prompt, schema: SCHEMAS[kind], signal: abort.signal }) } catch (error) {
+        const e = /** @type {any} */ (error)
+        add(e.usage)
+        throw Object.assign(e, { usage: Object.keys(usage).length ? usage : null })
+      }
+      add(got.usage)
+      record(`${call.activation}-${round}-prompt.txt`, prompt)
+      record(`${call.activation}-${round}-answer.txt`, got.text)
+      answer = parse(got.text)
+      if (!answer || !answer.read?.length || answer.files?.length || answer.tasks?.length || round === ROUNDS - 1) break
+      const more = show(workspace, answer.read.slice(0, 40), room)
+      room = more.room
+      prompt = `${prompt}\n\nThe files you asked for:\n${more.text}`
+    }
+    usage.promptChars = prompt.length
+    onEvent({ type: 'answer', activation: call.activation, action: call.action, task: call.task ?? null, summary: String(answer?.summary ?? answer?.text ?? answer?.reasons ?? '').slice(0, 600) })
+    if (!answer) return { status: 'error', usage, why: 'the answer is not in the required shape' }
+    const planned = (answer.tasks ?? []).map(t => ({ task: t.task, title: t.title, writeSet: t.writeSet ?? [], deps: t.deps ?? [] }))
+
+    if (kind === 'verify') {
+      if (answer.verdict === 'fail') refusals.set(call.task, String(answer.reasons).slice(0, 2000))
+      return { status: 'ok', usage, output: { verdict: answer.verdict === 'pass' ? 'pass' : 'fail', evidence: [String(answer.reasons || 'reviewed').slice(0, 500)] } }
+    }
+    if (kind === 'plan') return { status: 'ok', usage, output: { plan: { add: planned } } }
+    if (kind === 'say') return { status: 'ok', usage, output: { text: String(answer.text ?? '').slice(0, 600) || 'No remark.' } }
+
+    if (abort.signal.aborted) return { status: 'error', usage, why: 'cancelled' }
+    const done = apply(call, answer.files ?? [])
+    if (!done.changes) return { status: 'error', usage, why: `refused to write: ${done.bad}` }
+    const delivery = [...new Set([...touched.get(call.task) ?? [], ...done.changes.created, ...done.changes.modified])]
+    touched.set(call.task, delivery)
+    if (delivery.length) onEvent({ type: 'files', task: call.task, ...done.changes })
+    const prints = snapshot(workspace, IGNORED)
+    const artifacts = delivery.map(p => `${p}@${prints.get(p)?.slice(0, 16)}`)
+    const report = String(answer.summary ?? '').slice(0, 2000)
+    return { status: 'ok', usage, output: { artifacts: artifacts.length ? artifacts : [`report:${call.activation}`], fingerprint: JSON.stringify(artifacts.length ? artifacts : report), report,
+      ...(answer.blocked ? { blocked: String(answer.blocked).slice(0, 500) } : {}),
+      claims: answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : [], discovered: planned } }
+  }
+
+  async function deterministic(call) {
+    const started = Date.now()
+    if (!['verify', 'integrate'].includes(call.action)) throw new Error(`no deterministic action: ${call.action}`)
+    if (!test || !confined()) throw new Error('no test command, or no sandbox to run it in')
+    const done = await tests(call.activation)
+    if (call.task) done.pass ? refusals.delete(call.task) : refusals.set(call.task, done.output)
+    onEvent({ type: 'tests', activation: call.activation, task: call.task ?? null, pass: done.pass, output: done.output.slice(-800) })
+    return { status: 'ok', usage: { durationMs: Date.now() - started, source: 'measured' }, output: { verdict: done.pass ? 'pass' : 'fail', evidence: [`tests:${call.activation} exit ${done.code}`] } }
+  }
+
+  return {
+    state,
+    capabilities: () => ({ shell: false, toolList: true, writeConfinement: 'workspace', readConfinement: true, resume: false }),
+    observe: activation => written.get(activation) ?? { created: [], modified: [], deleted: [], moved: [] },
+    start(call) {
+      if (running.has(call.activation) || ended.has(call.activation)) throw new Error(`already started: ${call.activation}`)
+      const abort = new AbortController()
+      running.set(call.activation, abort)
+      const usesModel = MODEL_KINDS.includes(call.kind ?? 'cognitive')
+      ;(usesModel ? model(call, abort) : deterministic(call))
+        .catch(e => ({ status: e.limit ? 'limit' : abort.signal.aborted ? 'timeout' : 'error', usage: e.usage ?? null, why: String(e.message ?? e) }))
+        .then(done => {
+          const { why, ...result } = /** @type {any} */ (done)
+          // After a failure of the access nothing more is asked: repeating it would spend calls for the same answer.
+          if (why) { state.halted = why; onEvent({ type: 'failure', activation: call.activation, why }) }
+          running.delete(call.activation)
+          ended.add(call.activation)
+          finished.push({ activation: call.activation, ...result })
+          wake()
+        })
+    },
+    async next(until) {
+      if (!finished.length) await new Promise(resolve => {
+        const timer = setTimeout(resolve, Math.max(0, running.size ? until - Date.now() : Math.min(1000, until - Date.now())))
+        wake = () => { clearTimeout(timer); resolve(undefined) }
+      })
+      return finished.shift() ?? null
+    },
+    probe: activation => running.has(activation) ? 'running' : ended.has(activation) ? 'ended' : 'unknown',
+    cancel: activation => running.get(activation)?.abort(),
+    cancelAll: () => { for (const a of running.values()) a.abort() },
+  }
+}

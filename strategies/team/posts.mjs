@@ -15,7 +15,8 @@ export const preferred = (options, priorities) => Object.keys(options).sort((a, 
 
 const ADJACENT = { hydrology: 'numerics', numerics: 'rcpp', rcpp: 'quality', quality: 'hydrology', general: 'quality' }
 
-export function post(needs, index) {
+/** `scope`: what the post may write, taken from the files the plan touches. */
+export function post(needs, index, scope = ['src/']) {
   const [domain] = Object.keys(needs)
   const temperament = Object.keys(PRIORITIES)[index % 4]
   const competencies = { ...Object.fromEntries(Object.entries(needs).map(([d, r]) => [d, Math.min(1, Math.max(0.85, r))])) }
@@ -23,6 +24,6 @@ export function post(needs, index) {
   competencies[ADJACENT[domain] ?? 'quality'] ??= 0.6 // partial overlap: enough to review and to stand in
   return {
     position: `${domain}_${temperament}`, temperament, requires: { ...needs }, competencies, priorities: PRIORITIES[temperament],
-    mandate: { scope: ['src/'], rights: ['read_wiki', 'edit_scope', 'run_tests'], prohibitions: ['approve_own_critical_change'], version: 1 },
+    mandate: { scope, rights: ['read_wiki', 'edit_scope', 'run_tests'], prohibitions: ['approve_own_critical_change'], version: 1 },
   }
 }

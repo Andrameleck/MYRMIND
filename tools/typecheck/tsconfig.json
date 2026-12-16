@@ -4,5 +4,5 @@
     "target": "es2022", "module": "nodenext", "moduleResolution": "nodenext",
     "types": ["node"], "typeRoots": ["./node_modules/@types"], "skipLibCheck": true
   },
-  "include": ["../../core/**/*.mjs", "../../strategies/**/*.mjs", "../../adapters/**/*.mjs", "../../sim/**/*.mjs"]
+  "include": ["../../core/**/*.mjs", "../../strategies/**/*.mjs", "../../adapters/**/*.mjs", "../../app/**/*.mjs", "../../sim/**/*.mjs"]
 }

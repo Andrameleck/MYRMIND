@@ -6,6 +6,7 @@ import { buildContext } from './context.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { WORK } from './activations.mjs'
 import { incident } from './plan.mjs'
+import { allowed } from './validation.mjs'
 import { decide } from './routing.mjs'
 import { accessOf } from './resources.mjs'
 import { choose, lastSession, checkpoint, checkpointText } from './sessions.mjs'
@@ -16,9 +17,10 @@ const MAX_IDLE = 40
 
 /**
  * @param {{engine: any, adapter: any, policy: any, mission: string, capabilities?: any,
- *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number}} options
+ *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean}} options
+ * interactive: a person is there. A mission waiting for them is left open instead of being closed.
  */
-export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000 }) {
+export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000, interactive = false }) {
   const run = (type, author, payload, key) => engine.execute({ key: key ?? `${mission}:${type}:${engine.lastSeq()}`, type, mission, author, payload })
   const view = () => engine.view(mission)
 
@@ -50,7 +52,11 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     const after = a.follow?.then
     if (after) run(after.type, a.agent, after.payload, `then:${mission}:${a.id}`)
     if (a.action === 'reply') answer(a, output)
-    if (!task) return
+    // A planning call has no task of its own: what it lays out goes in as the engine's proposals.
+    if (!task) {
+      for (const found of output.plan?.add ?? []) run('task.propose', 'engine', found, `plan:${mission}:${found.task}`)
+      return
+    }
     // A quarantined call contributes nothing: no knowledge, no new task, no delivery.
     if (view().task(task.id).state === 'waiting' && incident(engine.db, mission, view().task(task.id))) return
     if (WORK.includes(a.action) && output.blocked && held !== null) block(a, task, held, String(output.blocked))
@@ -118,8 +124,13 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     if (saved?.calls) call.prompt = [call.prompt, checkpointText(saved)].filter(Boolean).join('\n\n')
   }
 
+  /** Only a person can move this task on. */
+  const forUser = t => t.state === 'parked' || (t.state === 'review' && String(allowed(t)) === 'user')
+    || (t.state === 'waiting' && (!!incident(engine.db, mission, t) || !!engine.db.prepare("SELECT 1 FROM messages WHERE mission = ? AND task = ? AND intent = 'REQUEST' AND recipient = 'user'").get(mission, t.id)))
+
   function start(request) {
     const task = request.task ? view().task(request.task) : null
+    if (interactive && request.action === 'verify' && task && String(allowed(task)) === 'user') return 'user: this delivery waits for your decision'
     let token = null
     if (WORK.includes(request.action)) {
       const leased = run('task.lease', 'engine', { task: request.task, agent: request.agent })
@@ -216,6 +227,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       }
       if (flying.length) idle = 0
       if (!flying.length) {
+        if (interactive && unmet(view()).length && view().tasks.some(forUser)) return { status: 'WAITING_USER', tasks: view().tasks.filter(forUser).map(t => t.id), refusals }
         const status = outcome(view(), refusals)
         run('mission.close', 'engine', { status })
         return { status, refusals }

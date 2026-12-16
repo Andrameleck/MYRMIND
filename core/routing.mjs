@@ -39,7 +39,7 @@ export function decide(db, state, { task: name, agent, estimate = 0, busy = {} }
     const why = eligibility(task?.requirements ?? {}, r, state.params.constraints)
       ?? (estimate > r.contextWindow ? 'context too small for this call' : null)
       ?? (r.quotaUsed >= 1 ? 'quota exhausted' : null)
-      ?? (r.maxParallel && (busy[r.id] ?? 0) >= r.maxParallel ? 'resource full' : null)
+      ?? (r.maxParallel && (busy[r.group ?? r.id] ?? 0) >= r.maxParallel ? 'resource full' : null)
     if (why) rejected.push({ resource: r.id, why })
     else open.push(r)
   }
@@ -58,12 +58,14 @@ export function decide(db, state, { task: name, agent, estimate = 0, busy = {} }
   const price = r => r.price ? estimate * (r.price.input ?? 0) + estimate * 0.2 * (r.price.output ?? 0) : null
   const highest = values => Math.max(0, ...values.filter(v => v !== null && v !== undefined))
   const dearest = Number(highest(open.map(price)))
+  // Amounts in different currencies do not compare: then only what is free is cheaper than the rest.
+  const mixed = new Set(open.filter(r => Number(price(r)) > 0).map(r => r.currency ?? '')).size > 1
   const slowest = highest(open.map(r => r.latencyMs))
   const last = db.prepare("SELECT resource FROM sessions WHERE mission = ? AND agent = ? AND state = 'open' ORDER BY seq DESC LIMIT 1").get(state.mission, agent ?? '')
   const candidates = open.map(r => {
     const q = quality(db, r, descriptor.domain, policy === 'adaptive')
     // Unknown is never free: an unknown price or latency counts as the worst, an unknown quota as half used.
-    const terms = { quality: q, cost: price(r) === null ? 1 : dearest ? Number(price(r)) / dearest : 0,
+    const terms = { quality: q, cost: price(r) === null || (mixed && Number(price(r)) > 0) ? 1 : dearest ? Number(price(r)) / dearest : 0,
       latency: r.latencyMs === undefined ? 1 : slowest ? r.latencyMs / slowest : 0,
       risk: (1 - q) * stakes(descriptor), switch: last && last.resource !== r.id ? 1 : 0, quota: r.quotaUsed ?? 0.5 }
     const utility = q - Object.entries(weights).reduce((sum, [key, w]) => sum + w * terms[key], 0)

@@ -2,7 +2,7 @@
 
 16 décembre 2026. Porte sur le **nouveau noyau** (`core/`, `strategies/`, `sim/`), non livré. Les quatre modes utilisables dans l'extension n'ont pas été évalués et n'ont pas changé.
 
-État mis à jour après le [bilan intermédiaire de la phase 7](bilan-phase-7-intermediaire.md).
+État mis à jour après la [finalisation de Solo et Délégation, le registre et les mesures](bilan-solo-delegation-registre.md). « I » veut dire vérifié avec des agents fictifs : aucun modèle réel n'a été appelé.
 
 Références : la spécification (v1.0) et les cinq PDF de [docs/models](models/) (« S » Solo, « D » Délégation, « T » Team, « H » Hive, « C » CORE).
 
@@ -34,13 +34,16 @@ Colonnes : So = Solo, De = Delegation, Te = Team, Hi = Hive. « — » : sans ob
 | Projection en pages Markdown | S12 | A | A | A | A | |
 | Recherche (texte et graphe) | S14 | I | I | I | I | ni synonymes, ni autre langue ; vectorielle R |
 | Validation par preuve, revue, test | S9, D11 | I | I | I | I | accord prouvé par une vérification exécutée |
-| Cognitive Router : éligibilité | C6 | I | I | I | I | DELEGATION l'ignorait pour son orchestrateur : corrigé |
+| Cognitive Router : éligibilité | C6 | I | I | I | I | contraintes ajoutées : données sortantes, mémoire locale |
+| Registre : modèles, accès, performances observées | demande du 16/12 | I | I | I | I | choisit une configuration `accès.effort` ; descriptions fictives seulement |
+| Révision du plan, reprise après quarantaine | demande du 16/12 | I | I | I | I | `task.cancel`, `amend`, `answer`, `reopen` ; reprise réservée à l'utilisateur |
+| Absence de progrès : même travail rendu deux fois | S9 | I | I | I | I | dépend de l'empreinte fournie par l'adaptateur |
 | Cognitive Router : politiques et score | C7 | P | P | P | P | quatre politiques ; optimisation de mission A |
 | Repli et escalade selon la cause | C8 | A | A | A | A | |
 | Dimensionnement quantitatif et qualitatif | C5 | P | P | P | P | champs d'action enregistrés ; ni effort, ni volume, ni estimation |
 | Sessions et points de reprise | S16, D19 | S | S | S | S | trois politiques ; aucune session réelle |
 | Adaptateurs et capacités déclarées | C6 | S | S | S | S | un seul adaptateur fictif |
-| Mesure des ressources | C18 | P | P | P | P | tokens pondérés et durée d'outils ; ni argent, ni quota, ni énergie |
+| Mesure des ressources | C18 | I | I | I | I | mesures brutes et provenance, inconnu conservé ; valeurs simulées, aucun adaptateur réel |
 | Permissions calculées depuis le confinement | D21 | I | I | I | I | aucun bac à sable réel |
 | Identité de l'auteur d'une commande | D21 | P | P | P | P | le moteur croit l'appelant |
 
@@ -50,17 +53,18 @@ Colonnes : So = Solo, De = Delegation, Te = Team, Hi = Hive. « — » : sans ob
 |---|---|---|---|---|
 | Un seul agent décisionnel, un appel à la fois | S4 | I | — | |
 | Aucune revue implicite ; critère ouvert sinon | S9 | I | — | |
-| Plan révisable par l'agent | S6 | S | S | tâches découvertes seulement ; ni retrait ni reclassement |
-| Détection de boucle et d'absence de progrès | S9 | A | A | seul le nombre de tentatives borne |
+| Plan révisable par l'agent | S6 | I | I | retrait, dépendances, difficulté ; la décision de réviser reste simulée |
+| Détection de boucle et d'absence de progrès | S9 | P | P | livraison identique arrêtée ; l'empreinte action + état + erreur de SOLO manque |
 | Étoile parent ↔ sous-agents | D4 | — | I | |
 | Seul le parent crée, attribue et vérifie | D4-5 | — | I | |
 | Montée des résultats | D11 | — | I | par la livraison |
 | Montée des blocages et demandes de précision | D12 | — | S | demande au parent, réponse, reprise |
 | Isolation des lots, publication à la jointure | D10 | — | I | connaissances ; pas les fichiers |
-| Effectif `n* = min(…)` | D8 | — | S | |
-| Mandat par sous-agent (chemins, capacités, session) | D7 | — | A | |
-| Jointure : schéma, base, périmètre, tests intégrés | D11 | — | P | verdict par tâche ; aucun contrôle de l'intégration |
-| Reprise sur échec (préciser, changer de modèle, redécouper) | D12 | — | P | nouvelle tentative seulement |
+| Effectif `n* = min(…)` | D8 | — | I / S | 4 au plus imposé par le moteur ; calcul par la stratégie |
+| Mandat par sous-agent (tâche, chemins, capacités, essais, session) | D7 | — | I | exigé pour prendre un bail ; 2 essais |
+| Exécution directe par l'orchestrateur | demande du 16/12 | — | S | une seule tâche ordinaire et aucun lot ouvert ; règle fixe, sans estimation de bénéfice |
+| Jointure : schéma, base, périmètre, tests intégrés | D11 | — | P | verdict par tâche, périmètre contrôlé, intégration vérifiée dès deux livraisons qui écrivent (verdict simulé) ; schéma et révision de base non contrôlés |
+| Reprise sur échec (préciser, changer de modèle, redécouper) | D12 | — | P | réponse à un blocage, autre ressource, autre sous-agent, tâche corrective ; redécoupage non décidé par la stratégie |
 
 ## 3. TEAM
 
@@ -140,12 +144,12 @@ Corrigés (chacun a un test dans `scripts/ci/test-invariants.mjs` ou `test-team-
 
 ## 7. Divergences qui compromettraient une comparaison
 
-1. **Les stratégies n'ont pas la même maturité.** SOLO et DELEGATION sont des politiques minimales ; TEAM et HIVE ont des mécanismes propres. Une comparaison réelle mesurerait l'écart de travail, pas l'organisation.
+1. **Les stratégies n'ont pas la même maturité.** SOLO et DELEGATION couvrent leur contrat avec des décisions fixes ; TEAM et HIVE ont des mécanismes propres. Le contrôle intégré n'existe que dans DELEGATION (à la jointure) et HIVE (à la clôture), pas dans SOLO ni TEAM. Une comparaison réelle mesurerait l'écart de travail, pas l'organisation.
 2. **La revue n'est pas la même** : producteur en SOLO, parent en DELEGATION, pair en TEAM et HIVE.
 3. **Les tâches à arbitrage sont déclarées par le scénario.** Le bénéfice d'un débat ne peut pas apparaître autrement.
 4. **Aucun modèle de l'erreur de conception** : un mauvais choix d'architecture ne coûte rien aux tâches suivantes, alors que c'est là que la délibération peut servir.
 5. **La spécialisation est sans effet** sur le succès simulé : la compétence déclarée ne change pas la probabilité de réussir.
-6. **Les coûts d'organisation sont incomplets** : `coordinationFactor` à 0, coût du routage et de la consolidation non comptés.
+6. **Les coûts d'organisation sont incomplets** : `coordinationFactor` à 0 par défaut, coût du routage et de la consolidation non comptés.
 
 ## 8. Scénarios à ajouter
 

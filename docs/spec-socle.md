@@ -1,4 +1,4 @@
-# MYRMIND : spécification du socle commun (v1.0)
+# MYRMIND : spécification du socle commun (v1.1)
 
 **[CORE](models/MYRMIND_CORE_vision_et_efficience_cognitive.pdf) définit la finalité de MYRMIND : l'efficience globale. Les quatre documents organisationnels décrivent les stratégies pour l'atteindre.**
 
@@ -710,3 +710,36 @@ La simplicité organisationnelle de SOLO et DELEGATION n'autorise aucun service 
 - **Sessions** (`core/sessions.mjs`) : `params.sessions` ; la session appartient à un agent et à une ressource, sans être son identité ; reconstruction depuis le journal et le wiki.
 - **Adressage par compétence** : le moteur route un message, jamais une tâche.
 - Schéma de base : version 5.
+
+## 22. Solo et Délégation finalisés, registre et mesures (v1.1)
+
+Vérifié avec des agents fictifs seulement. Là où cette section diffère du §7.3 ou du §9, elle prime.
+
+### 22.1 Plan, arrêt et reprise (les quatre modes)
+
+- **Révision** (`core/plan.mjs`) : `task.cancel` et `task.amend` par qui tient le plan (agent unique, orchestrateur, utilisateur ; personne en HIVE), avec un motif ; dépendances sans cycle, critères requis toujours couverts.
+- **Absence de progrès** : la même empreinte de résultat rendue après un refus met la tâche en attente (`task.stalled`).
+- **Quarantaine** : rien de l'appel n'est repris (ni livraison, ni connaissance, ni tâche découverte). Seul l'utilisateur rouvre (`task.reopen`), après inspection, avec `restored` ou `arbitrated`, une preuve et une note. La tâche repart en révision suivante ; l'incident reste au journal.
+
+### 22.2 Solo et Délégation
+
+- **Solo** : un seul appel à un modèle à la fois ; les actions déterministes ne sont pas des agents.
+- **Délégation** : un mandat par tâche (chemins, capacités, révision de base, instantané du wiki, 2 essais, échanges avec le parent seulement) sans lequel aucun bail n'est donné. Jointure : dès deux livraisons qui écrivent, un contrôle d'intégration ; en échec, une tâche corrective. L'orchestrateur fait lui-même une tâche unique, ordinaire et sans lot ouvert (`plan.noted`, `direct`) ; `params.delegation.direct: false` le désactive.
+
+### 22.3 Registre des ressources cognitives (`core/registry.mjs`)
+
+| Dimension | Contenu | Origine |
+|---|---|---|
+| modèle | famille, version, encodage, capacités déclarées, contexte, efforts | `params.registry.models` |
+| accès | modèle, fournisseur, adaptateur, type, capacités opérationnelles, contexte réduit, parallélisme, prix et devise, quota, matériel, données sortantes, confinement, estimations initiales par effort | `params.registry.accesses` |
+| observé | appels, échecs, latence, tokens, verdicts par configuration | journal seul (`observed`) |
+
+À la création de la mission, chaque accès est déplié en **configurations** `accès.effort`, que le Cognitive Router choisit ; le registre et les configurations sont journalisés. Une propriété non déclarée reste absente. Les efforts d'un même accès partagent son parallélisme. Aucune description ne contient d'identifiant secret.
+
+### 22.4 Mesures (`core/measures.mjs`)
+
+- `activation.finished` garde l'usage brut : `input`, `output`, `reasoning`, `cacheRead`, `cacheWrite`, `providerContext`, `durationMs`, `queueMs`, `cost {amount, currency}`, `quota {used, unit}`, `hardware {gpuMs, peakMemoryMb, energyJ}`, `source` (`measured`, `declared`, `estimated`, `simulated`). `context.built` donne le contexte ajouté par MYRMIND, estimé.
+- Une somme dont un terme manque vaut `null` (`known` garde la part vue). Tokens par encodage, argent par devise, jamais additionnés entre eux. Coût estimé depuis le prix seulement si les tokens facturés sont connus.
+- Indicateurs distincts par tâche acceptée : tokens, argent, latence, temps écoulé, énergie. Aucun score unique.
+- Coûts ventilés en cognitif, organisationnel et documentaire selon l'action.
+- Le budget en tokens pondérés (§8) reste un **plafond de sécurité**, pas une mesure d'efficience : ses poids comparent des unités qui ne le sont pas.

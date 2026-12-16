@@ -13,7 +13,7 @@ const LEVELS = ['low', 'normal', 'high']
  *            reversible: boolean, uncertainty: number, rights: string[], ceilingTokens: number|null}} ActionRequirements
  * @typedef {{id: string, model: string, version: string|null, provider: string, access: string, adapter: string,
  *            capabilities: string[], contextWindow: number, maxParallel: number, confinement?: import('./permissions.mjs').Capabilities}} Resource
- * @typedef {{localOnly?: boolean, noPaid?: boolean, providers?: string[]}} Constraints  strict: no fallback relaxes them
+ * @typedef {{noDataLeaves?: boolean, hardware?: {memoryMb?: number}, localOnly?: boolean, noPaid?: boolean, providers?: string[]}} Constraints  strict: no fallback relaxes them
  * @typedef {{resource: string|null, kind: string, rejected: {resource: string, why: string}[], reason: string}} Routing
  */
 
@@ -61,6 +61,10 @@ export function resource(r) {
 export function eligibility(needs, r, constraints = {}) {
   if (constraints.localOnly && r.access !== 'local') return 'local only'
   if (constraints.noPaid && r.access === 'paid_api') return 'no paid access'
+  // What an access does with data is unknown until it says so: unknown counts as leaving.
+  if (constraints.noDataLeaves && /** @type {any} */ (r).dataLeaves !== false) return 'data would leave the machine'
+  const memory = /** @type {any} */ (r).hardware?.memoryMb
+  if (constraints.hardware?.memoryMb !== undefined && memory > constraints.hardware.memoryMb) return 'not enough memory on this machine'
   if (constraints.providers && !constraints.providers.includes(r.provider)) return 'provider not allowed'
   const missing = (needs.capabilities ?? []).filter(c => !r.capabilities.includes(c))
   if (missing.length) return `missing capability: ${missing.join(', ')}`

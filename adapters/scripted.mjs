@@ -45,12 +45,13 @@ export function createScripted({ clock, seed, world = {}, problem = {} }) {
     const relevant = Math.min(5, read.length)
     const learnt = call.action === 'produce' || call.action === 'explore' ? problem.methods?.[call.task] : undefined
     const usage = noModel || !w.usageKnown ? null
-      : { input: Math.round(w.input * m.inputFactor * (0.5 + u('in')) * Math.max(0.1, 1 - w.contextSaving * relevant)) + (learnt ? w.maintenanceTokens : 0), cacheRead: 0, cacheWrite: 0, output: Math.round(w.output * m.outputFactor * (0.5 + u('out'))), reasoning: null }
+      : { input: Math.round(w.input * m.inputFactor * (0.5 + u('in')) * Math.max(0.1, 1 - w.contextSaving * relevant)) + (learnt ? w.maintenanceTokens : 0), cacheRead: 0, cacheWrite: 0, output: Math.round(w.output * m.outputFactor * (0.5 + u('out'))), reasoning: null, source: 'simulated' }
     let durationMs = Math.round(w.durationMs * m.durationFactor * (0.5 + u('duration')))
     if (call.action === 'organize') {
       durationMs = Math.round(durationMs * w.coordinationFactor)
       if (usage) { usage.input = Math.round(usage.input * w.coordinationFactor); usage.output = Math.round(usage.output * w.coordinationFactor) }
     }
+    if (usage) usage.durationMs = durationMs
     if (u('hang') < w.hangRate) return { durationMs: Infinity, status: 'timeout', usage }
     if (u('error') < w.errorRate) return { durationMs, status: 'error', usage }
     const works = ['produce', 'repair', 'explore'].includes(call.action) && !noModel

@@ -1,6 +1,7 @@
 // Objective, criteria, budget, and the end of a mission: proven criteria, never silence.
 import { MODES } from '../strategies/rules.mjs'
 import { resource } from './router.mjs'
+import { expand } from './registry.mjs'
 import { ROUTING } from './routing.mjs'
 import { POLICIES as SESSIONS } from './sessions.mjs'
 import { promotions } from './knowledge.mjs'
@@ -35,12 +36,15 @@ export const missionCommands = {
     need(new Set(criteria.map(c => c.id)).size === criteria.length, 'mission: duplicate criterion')
     need(criteria.some(c => c.required), 'mission: at least one required criterion')
     list(payload.params?.requiredRights, 'requiredRights')
-    payload.params?.resources?.forEach(resource)
+    // The registry is unfolded once, into the configurations the router chooses from; both are journalled.
+    need(!(payload.params?.registry && payload.params?.resources), 'mission: a registry or a list of resources, not both')
+    const params = payload.params?.registry ? { ...payload.params, resources: expand(payload.params.registry) } : payload.params ?? {}
+    params.resources?.forEach(resource)
     need(ROUTING.includes(payload.params?.routing?.policy ?? 'first'), `routing: one of ${ROUTING.join(', ')}`)
     need(SESSIONS.includes(payload.params?.sessions ?? 'stateless'), `sessions: one of ${SESSIONS.join(', ')}`)
     return [{ type: 'mission.created', version: 1, mode: payload.mode, payload: {
       objective: text(payload.objective, 'objective'), criteria, budget: budget(payload.budget),
-      params: payload.params ?? {}, seed: int(payload.seed ?? 0, 'seed', 0) } }]
+      params, seed: int(payload.seed ?? 0, 'seed', 0) } }]
   },
 
   'budget.raise'({ state, payload, author }) {

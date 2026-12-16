@@ -4,6 +4,7 @@ import { notEnforced } from './permissions.mjs'
 import { eligibility, KINDS } from './router.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { need, id, text, number, list } from './validate.mjs'
+import { SOURCES, HARDWARE } from './measures.mjs'
 
 const ACTIONS = ['explore', 'produce', 'verify', 'repair', 'consolidate', 'reply', 'discuss', 'organize', 'integrate']
 export const WORK = ['produce', 'repair', 'explore']
@@ -84,6 +85,11 @@ export const activationCommands = {
     need(OUTCOMES.includes(payload.outcome), `activation: unknown outcome: ${payload.outcome}`)
     const usage = payload.usage ?? null
     if (usage) for (const [key, v] of Object.entries(usage)) if (typeof v === 'number') number(v, `usage.${key}`, 0)
+    // Raw measures, each optional: what is absent stays unknown.
+    need(usage?.source === undefined || SOURCES.includes(usage.source), `usage: source is one of ${SOURCES.join(', ')}`)
+    if (usage?.cost) { number(usage.cost.amount, 'usage.cost.amount', 0); text(usage.cost.currency, 'usage.cost.currency') }
+    if (usage?.quota) { number(usage.quota.used, 'usage.quota.used', 0); text(usage.quota.unit, 'usage.quota.unit') }
+    for (const key of HARDWARE) if (usage?.hardware?.[key] !== undefined) number(usage.hardware[key], `usage.hardware.${key}`, 0)
     const usesModel = MODEL_KINDS.includes(a.kind)
     need(usesModel || !(usage?.input || usage?.output), 'usage: a call without model has no tokens')
     const measured = usesModel ? weigh(usage) : 0

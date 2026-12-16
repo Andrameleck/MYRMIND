@@ -7,6 +7,7 @@ import { MODEL_KINDS } from './state.mjs'
 import { WORK } from './activations.mjs'
 import { incident } from './plan.mjs'
 import { decide } from './routing.mjs'
+import { accessOf } from './resources.mjs'
 import { choose, lastSession, checkpoint, checkpointText } from './sessions.mjs'
 
 const RENEW_MS = LEASE_MS / 3
@@ -109,7 +110,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     const resource = state.params.resources?.find(r => r.id === call.model)
     const policy = state.params.sessions ?? 'stateless'
     const last = lastSession(engine.db, mission, call.agent)
-    const chosen = choose({ policy, last, resource: call.model, window: resource?.contextWindow, canResume: capabilities?.resume === true })
+    const chosen = choose({ policy, last, resource: call.model, window: resource?.contextWindow, canResume: capabilities?.resume === true && resource?.operational?.resume !== false })
     const id = chosen.resume && last ? last.id : `session-${call.activation}`
     const saved = chosen.resume ? null : checkpoint(state, { agent: call.agent, task: call.task })
     run('session.use', 'engine', { activation: call.activation, session: id, agent: call.agent, resource: call.model, policy, resume: chosen.resume, why: chosen.why, checkpoint: saved }, `session:${mission}:${call.activation}`)
@@ -131,7 +132,10 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     let routing = null
     if (MODEL_KINDS.includes(request.kind ?? 'cognitive') && view().params.resources) {
       const busy = {}
-      for (const x of view().modelCalls()) busy[x.model] = (busy[x.model] ?? 0) + 1
+      for (const x of view().modelCalls()) {
+        const access = accessOf(view(), x.model)
+        busy[access] = (busy[access] ?? 0) + 1
+      }
       routing = decide(engine.db, view(), { task: request.task, agent: request.agent, estimate: request.estimate, busy })
       if (!routing.resource) {
         if (token !== null) run('task.release', 'engine', { task: request.task, token })
@@ -149,7 +153,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       return started.why
     }
     if (routing) run('routing.record', 'engine', { activation, ...routing }, `routing:${mission}:${activation}`)
-    const call = { activation, ...request, revision: task?.revision ?? null, producer: task?.producer ?? null, result: task?.result ?? null, domain: task?.domain, difficulty: task?.difficulty, deadlineMs: request.deadlineMs ?? deadlineMs }
+    // The adapter receives the whole configuration: model, access and effort, not a name to guess from.
+    const call = { activation, ...request, configuration: view().params.resources?.find(r => r.id === request.model) ?? null, revision: task?.revision ?? null, producer: task?.producer ?? null, result: task?.result ?? null, domain: task?.domain, difficulty: task?.difficulty, deadlineMs: request.deadlineMs ?? deadlineMs }
     // Knowledge is looked up for every call to a model, in every mode, whether the model asks or not.
     if (MODEL_KINDS.includes(request.kind ?? 'cognitive') && view().params.wiki !== false) {
       const context = buildContext(engine.db, view(), { agent: request.agent, task: request.task })

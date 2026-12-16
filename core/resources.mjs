@@ -28,6 +28,10 @@ export function ledger(state) {
   return { spent, reserved, toolMs, limit: state.budget.tokens, started: state.activations.length, inFlight: state.inFlight().length }
 }
 
+/** The efforts of one access share its limits. */
+export const accessOf = (state, name) => state.params.resources?.find(r => r.id === name)?.group ?? name
+const sameAccess = (state, a, b) => accessOf(state, a) === accessOf(state, b)
+
 /** Why this activation may not start, or null. Only calls to a model take model slots and tokens. */
 export function refusal(state, { agent, action, kind, estimate, estimateMs, model }) {
   const { spent, reserved, toolMs, limit, started } = ledger(state)
@@ -42,7 +46,7 @@ export function refusal(state, { agent, action, kind, estimate, estimateMs, mode
   if (calls.length >= maxConcurrent) return 'slots: all busy'
   if (calls.some(a => a.agent === agent)) return 'slots: this agent already has an activation in flight'
   const resource = state.params.resources?.find(r => r.id === model)
-  if (resource?.maxParallel && calls.filter(a => a.model === model).length >= resource.maxParallel) return 'slots: this resource is full'
+  if (resource?.maxParallel && calls.filter(a => sameAccess(state, a.model, model)).length >= resource.maxParallel) return 'slots: this resource is full'
   if (spent + reserved + estimate > limit) return 'budget: exceeded'
   if (spent + reserved >= CLOSING_SHARE * limit && !CLOSING_ACTIONS.includes(action)) return 'budget: only verification and closing from 85 %'
   return null

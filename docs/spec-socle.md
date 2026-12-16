@@ -1,4 +1,4 @@
-# MYRMIND : spécification du socle commun (v0.9)
+# MYRMIND : spécification du socle commun (v1.0)
 
 **[CORE](models/MYRMIND_CORE_vision_et_efficience_cognitive.pdf) définit la finalité de MYRMIND : l'efficience globale. Les quatre documents organisationnels décrivent les stratégies pour l'atteindre.**
 
@@ -701,3 +701,12 @@ Une infrastructure, une topologie par stratégie : SOLO aucune ; DELEGATION vert
 ### 20.4 Socle égal pour les quatre modes
 
 La simplicité organisationnelle de SOLO et DELEGATION n'autorise aucun service dégradé : connaissances, routage, dimensionnement, validation, sessions, mesure et exécution déterministe sont communs. Ce qui manque manque aux quatre.
+
+## 21. Phase 7 préparatoire (v1.0)
+
+- **Preuve d'un accord** (`core/validation.mjs`) : méthode autorisée par la tâche, révision livrée, vérification terminée dont le moteur a enregistré le verdict, vérificateur distinct du producteur pour une revue indépendante. Seule la décision humaine se passe d'exécution.
+- **Périmètre** (`core/publication.mjs`, `core/perimeter.mjs`) : avec `params.workspace`, rien n'est publié sans observation ; hors `writeSet` ou mandat, quarantaine. Détection, non confinement.
+- **Routage** (`core/routing.mjs`) : éligibilité puis politique (`params.routing`), choisie par le runtime pour tous les modes. Inconnu n'est jamais gratuit. Aucun nom de fournisseur dans le moteur.
+- **Sessions** (`core/sessions.mjs`) : `params.sessions` ; la session appartient à un agent et à une ressource, sans être son identité ; reconstruction depuis le journal et le wiki.
+- **Adressage par compétence** : le moteur route un message, jamais une tâche.
+- Schéma de base : version 5.

@@ -102,7 +102,7 @@ export const team = params => ({
     for (const m of db.prepare("SELECT * FROM messages WHERE mission = ? AND intent = 'REQUEST' ORDER BY seq").all(view.mission).map(toMessage)) {
       const answered = thread(m.thread).some(r => r.from === m.to && r.seq > m.seq)
       const task = m.task ? view.task(m.task) : null
-      if (!answered && view.agent(m.to)?.role === 'member' && task && !over(task)) call(m.to, 'reply', task, { thread: m.thread })
+      if (!answered && view.agent(m.to) && task && !over(task)) call(m.to, 'reply', task, { thread: m.thread })
     }
 
     // Reorganisation: a member with nothing left to do leaves; its contributions stay.

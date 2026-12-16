@@ -5,6 +5,8 @@ import { unmet } from './missions.mjs'
 import { buildContext } from './context.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { WORK } from './activations.mjs'
+import { decide } from './routing.mjs'
+import { choose, lastSession, checkpoint, checkpointText } from './sessions.mjs'
 
 const RENEW_MS = LEASE_MS / 3
 const IDLE_MS = 30000
@@ -18,20 +20,37 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
   const run = (type, author, payload, key) => engine.execute({ key: key ?? `${mission}:${type}:${engine.lastSeq()}`, type, mission, author, payload })
   const view = () => engine.view(mission)
 
+  /** What the call changed goes in first: a change out of bounds quarantines the task, whatever the outcome. */
+  function observe(a) {
+    const changes = view().params.workspace && a.task ? adapter.observe?.(a.id) : null
+    if (changes) run('changes.record', 'engine', { activation: a.id, changes }, `changes:${mission}:${a.id}`)
+  }
+
+  /** A call that says it can not go on: the task waits, and the request goes up, sideways or to the user. */
+  function block(a, task, token, reason) {
+    if (!run('task.block', a.agent, { task: task.id, token, reason }, `block:${mission}:${a.id}`).ok) return
+    const state = view()
+    const boss = state.agents.find(x => x.role === 'orchestrator')
+    const to = boss?.id ?? (state.mode === 'hive' && state.agents.some(x => x.id !== a.agent && x.state !== 'dormant') ? { domain: task.domain } : 'user')
+    run('message.send', a.agent, { to, intent: 'REQUEST', thread: `blocked-${task.id}-${a.id}`, task: task.id, replyExpected: to !== 'user', content: reason.slice(0, 500) }, `blocked:${mission}:${a.id}`)
+  }
+
   /** What a finished call changes. Keys by activation: doing it twice is harmless. */
   function settle(done) {
     const a = view().activation(done.activation)
     if (!a || (a.state !== 'running' && a.state !== 'unknown')) return
     const task = a.task ? view().task(a.task) : null
     const held = task?.lease?.agent === a.agent && task.revision === a.revision ? task.lease.token : null
-    run('activation.finish', 'engine', { activation: a.id, outcome: done.status, usage: done.usage ?? null }, `finish:${mission}:${a.id}`)
+    observe(a)
+    run('activation.finish', 'engine', { activation: a.id, outcome: done.status, usage: done.usage ?? null, verdict: done.output?.verdict }, `finish:${mission}:${a.id}`)
     if (done.status !== 'ok') return
     const output = done.output ?? {}
-    const after = followUps.get(a.id)
+    const after = a.follow?.then
     if (after) run(after.type, a.agent, after.payload, `then:${mission}:${a.id}`)
     if (a.action === 'reply') answer(a, output)
     if (!task) return
-    if (WORK.includes(a.action)) {
+    if (WORK.includes(a.action) && output.blocked && held !== null) block(a, task, held, String(output.blocked))
+    else if (WORK.includes(a.action)) {
       // What an agent reports having learnt, and the sub-problems it found, go in under its name.
       for (const [i, claim] of (output.claims ?? []).entries()) {
         const name = `${a.id}-${mission}-${i}`
@@ -44,23 +63,25 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       const test = !MODEL_KINDS.includes(a.kind)
       const author = test ? 'engine' : a.agent
       const method = test ? 'test' : a.agent === task.producer ? 'self' : 'independent_review'
-      run('task.verdict', author, { task: a.task, revision: a.revision, method, execution: test ? a.id : undefined, verdict: done.output.verdict,
+      run('task.verdict', author, { task: a.task, revision: a.revision, method, execution: a.id, verdict: done.output.verdict,
         evidence: done.output.evidence, artifacts: task.result?.artifacts }, `verdict:${mission}:${a.id}`)
     }
   }
 
   /** The reply to a request for help goes back in its thread. */
   function answer(a, output) {
-    const asked = engine.db.prepare("SELECT thread, sender, task FROM messages WHERE mission = ? AND recipient = ? AND intent = 'REQUEST' AND thread = ?").get(mission, a.agent, threads.get(a.id) ?? '')
-    if (asked) run('message.send', a.agent, { to: asked.sender, intent: 'INFORM', thread: asked.thread, task: asked.task, content: output.text ?? 'Advice given.' }, `reply:${mission}:${a.id}`)
+    const asked = engine.db.prepare("SELECT thread, sender, task FROM messages WHERE mission = ? AND recipient = ? AND intent = 'REQUEST' AND thread = ?").get(mission, a.agent, a.follow?.thread ?? '')
+    if (!asked) return
+    run('message.send', a.agent, { to: asked.sender, intent: 'INFORM', thread: asked.thread, task: asked.task, content: output.text ?? 'Advice given.' }, `reply:${mission}:${a.id}`)
+    // Only a blocked task is freed by an answer: a quarantined one is not.
+    if (String(asked.thread).startsWith('blocked-') && view().task(String(asked.task))?.state === 'waiting') run('task.unblock', 'engine', { task: asked.task }, `unblock:${mission}:${a.id}`)
   }
-  const threads = new Map()
-  const followUps = new Map() // what an agent says once its call is over
 
   /** After a restart, or while calls are unknown: ask the adapter what became of them. */
   function reconcile() {
     for (const a of view().inFlight()) {
       const status = adapter.probe(a.id)
+      if (status === 'ended') observe(a)
       if (status === 'ended') run('activation.finish', 'engine', { activation: a.id, outcome: 'ended', usage: null }, `finish:${mission}:${a.id}`)
       else if (status === 'unknown' && a.state === 'running') run('activation.lost', 'engine', { activation: a.id, reason: 'no handle' }, `lost:${mission}:${a.id}`)
     }
@@ -76,6 +97,20 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     }
   }
 
+  /** Continue the agent's session or open one; a new one is told where things stand. */
+  function session(call) {
+    const state = view()
+    const resource = state.params.resources?.find(r => r.id === call.model)
+    const policy = state.params.sessions ?? 'stateless'
+    const last = lastSession(engine.db, mission, call.agent)
+    const chosen = choose({ policy, last, resource: call.model, window: resource?.contextWindow, canResume: capabilities?.resume === true })
+    const id = chosen.resume && last ? last.id : `session-${call.activation}`
+    const saved = chosen.resume ? null : checkpoint(state, { agent: call.agent, task: call.task })
+    run('session.use', 'engine', { activation: call.activation, session: id, agent: call.agent, resource: call.model, policy, resume: chosen.resume, why: chosen.why, checkpoint: saved }, `session:${mission}:${call.activation}`)
+    call.session = { id, resume: chosen.resume }
+    if (saved?.calls) call.prompt = [call.prompt, checkpointText(saved)].filter(Boolean).join('\n\n')
+  }
+
   function start(request) {
     const task = request.task ? view().task(request.task) : null
     let token = null
@@ -86,13 +121,26 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     }
     const activation = `act-${engine.lastSeq() + 1}`
     const { thread, then, ...asked } = request
-    if (then) followUps.set(activation, then)
-    if (thread) threads.set(activation, thread)
+    // The route is chosen here, the same way for every mode; a strategy only says that a model is needed.
+    let routing = null
+    if (MODEL_KINDS.includes(request.kind ?? 'cognitive') && view().params.resources) {
+      const busy = {}
+      for (const x of view().modelCalls()) busy[x.model] = (busy[x.model] ?? 0) + 1
+      routing = decide(engine.db, view(), { task: request.task, agent: request.agent, estimate: request.estimate, busy })
+      if (!routing.resource) {
+        if (token !== null) run('task.release', 'engine', { task: request.task, token })
+        return `resource: ${routing.reason}`
+      }
+      request = { ...request, model: routing.resource }
+      asked.model = routing.resource
+    }
+    if (thread || then) asked.follow = { thread, then }
     const started = run('activation.start', 'engine', { activation, ...asked, capabilities }, `start:${mission}:${activation}`)
     if (!started.ok) {
       if (token !== null) run('task.release', 'engine', { task: request.task, token })
       return started.why
     }
+    if (routing) run('routing.record', 'engine', { activation, ...routing }, `routing:${mission}:${activation}`)
     const call = { activation, ...request, revision: task?.revision ?? null, producer: task?.producer ?? null, result: task?.result ?? null, domain: task?.domain, difficulty: task?.difficulty, deadlineMs: request.deadlineMs ?? deadlineMs }
     // Knowledge is looked up for every call to a model, in every mode, whether the model asks or not.
     if (MODEL_KINDS.includes(request.kind ?? 'cognitive') && view().params.wiki !== false) {
@@ -101,6 +149,10 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       call.prompt = context.text
       call.claims = context.claims
     }
+    if (MODEL_KINDS.includes(request.kind ?? 'cognitive')) session(call)
+    // Whether anyone has already answered about this task.
+    call.advised = !!(task && engine.db.prepare("SELECT 1 FROM messages WHERE mission = ? AND task = ? AND intent = 'INFORM'").get(mission, task.id))
+    call.writeSet = task?.writeSet ?? []
     call.debated = !!(task && engine.db.prepare("SELECT 1 FROM decisions WHERE mission = ? AND task = ? AND data LIKE '%\"debated\":true%'").get(mission, task.id))
     // A sub-agent or peer answered a request about this task.
     call.helped = !!(task && engine.db.prepare("SELECT 1 FROM messages WHERE mission = ? AND task = ? AND intent = 'INFORM' AND recipient = ?").get(mission, task.id, request.agent))

@@ -25,8 +25,20 @@ export function setup({ mode = 'hive', budget = {}, params = {}, agents = ['a', 
     finish(activation)
     ok('task.deliver', agent, { task, token, revision: engine.view('m').task(task).revision, model: 'x', result: {} })
   }
-  const verdict = (task, author, method, pass = 'pass', evidence = ['e']) =>
-    ['task.verdict', author, { task, method, verdict: pass, evidence, revision: engine.view('m').task(task).revision }]
+  /** Runs the verification the verdict rests on, when the author can run one, then returns the verdict command. */
+  const verdict = (task, author, method, pass = 'pass', evidence = ['e']) => {
+    const revision = engine.view('m').task(task).revision
+    let execution
+    if (method !== 'user' && author !== 'user') {
+      const activation = `check-${++keys}`
+      const call = method === 'test' ? { agent: 'engine', kind: 'deterministic' } : { agent: author, model: 'x', estimate: 1 }
+      if (run('activation.start', 'engine', { activation, task, action: 'verify', ...call }).ok) {
+        run('activation.finish', 'engine', { activation, outcome: 'ok', verdict: pass, usage: method === 'test' ? null : { input: 1, output: 0 } })
+        execution = activation
+      }
+    }
+    return ['task.verdict', author, { task, method, verdict: pass, evidence, revision, execution }]
+  }
   return { engine, clock, run, ok, no, lease, start, finish, deliver, verdict, view: () => engine.view('m') }
 }
 

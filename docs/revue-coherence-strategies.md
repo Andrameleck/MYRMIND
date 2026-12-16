@@ -2,7 +2,9 @@
 
 16 décembre 2026. Porte sur le **nouveau noyau** (`core/`, `strategies/`, `sim/`), non livré. Les quatre modes utilisables dans l'extension n'ont pas été évalués et n'ont pas changé.
 
-Références : la spécification (v0.9) et les cinq PDF de [docs/models](models/) (« S » Solo, « D » Délégation, « T » Team, « H » Hive, « C » CORE).
+État mis à jour après le [bilan intermédiaire de la phase 7](bilan-phase-7-intermediaire.md).
+
+Références : la spécification (v1.0) et les cinq PDF de [docs/models](models/) (« S » Solo, « D » Délégation, « T » Team, « H » Hive, « C » CORE).
 
 ## Légende
 
@@ -31,11 +33,12 @@ Colonnes : So = Solo, De = Delegation, Te = Team, Hi = Hive. « — » : sans ob
 | Consolidation | S15, H15 | P | P | P | P | déclencheurs seulement ; aucune synthèse |
 | Projection en pages Markdown | S12 | A | A | A | A | |
 | Recherche (texte et graphe) | S14 | I | I | I | I | ni synonymes, ni autre langue ; vectorielle R |
-| Validation par preuve, revue, test | S9, D11 | P | P | P | P | voir V1 |
+| Validation par preuve, revue, test | S9, D11 | I | I | I | I | accord prouvé par une vérification exécutée |
 | Cognitive Router : éligibilité | C6 | I | I | I | I | DELEGATION l'ignorait pour son orchestrateur : corrigé |
-| Cognitive Router : score, repli, escalade | C7-8 | A | A | A | A | première ressource admissible |
+| Cognitive Router : politiques et score | C7 | P | P | P | P | quatre politiques ; optimisation de mission A |
+| Repli et escalade selon la cause | C8 | A | A | A | A | |
 | Dimensionnement quantitatif et qualitatif | C5 | P | P | P | P | champs d'action enregistrés ; ni effort, ni volume, ni estimation |
-| Sessions et checkpoints | S16, D19 | A | A | A | A | |
+| Sessions et points de reprise | S16, D19 | S | S | S | S | trois politiques ; aucune session réelle |
 | Adaptateurs et capacités déclarées | C6 | S | S | S | S | un seul adaptateur fictif |
 | Mesure des ressources | C18 | P | P | P | P | tokens pondérés et durée d'outils ; ni argent, ni quota, ni énergie |
 | Permissions calculées depuis le confinement | D21 | I | I | I | I | aucun bac à sable réel |
@@ -52,7 +55,7 @@ Colonnes : So = Solo, De = Delegation, Te = Team, Hi = Hive. « — » : sans ob
 | Étoile parent ↔ sous-agents | D4 | — | I | |
 | Seul le parent crée, attribue et vérifie | D4-5 | — | I | |
 | Montée des résultats | D11 | — | I | par la livraison |
-| Montée des blocages et demandes de précision | D12 | — | P | le moteur les accepte ; la stratégie n'en émet ni n'y répond |
+| Montée des blocages et demandes de précision | D12 | — | S | demande au parent, réponse, reprise |
 | Isolation des lots, publication à la jointure | D10 | — | I | connaissances ; pas les fichiers |
 | Effectif `n* = min(…)` | D8 | — | S | |
 | Mandat par sous-agent (chemins, capacités, session) | D7 | — | A | |
@@ -96,7 +99,7 @@ Colonnes : So = Solo, De = Delegation, Te = Team, Hi = Hive. « — » : sans ob
 | Diffusion, adaptation des seuils | H7, H11 | A | |
 | Tâches autonomes | H5 | S | |
 | Dormance | H8 | I | |
-| Communication directe | H17 | P | pair désigné par le code, non choisi |
+| Communication directe | H17 | I | adressage par compétence ou destinataire choisi |
 | Forums, coalitions, génome social, confiance | H18 | A | |
 | Terminaison sur preuve | H21 | I | vérification finale ; BLOCKED, EXHAUSTED |
 | Consolidation comme action | H15 | P | choisie et payée, sans effet |
@@ -105,11 +108,11 @@ Colonnes : So = Solo, De = Delegation, Te = Team, Hi = Hive. « — » : sans ob
 
 Le moteur n'affecte rien : dans `hive`, aucune commande d'attribution n'est acceptée et dix exécutions n'en produisent aucune. Trois choix restent faits par le code commun de la stratégie, et non par un agent :
 
-1. **le destinataire d'une demande d'aide** (le premier pair éveillé) et la rédaction de la demande au nom du producteur ;
+1. **la rédaction d'une demande d'aide** au nom du producteur (le destinataire est désormais trouvé par compétence) ;
 2. **le profil réveillé** par l'homéostasie ;
 3. **l'ordre de choix** des agents, tiré au sort, dans un seul processus : ce que l'un prend disparaît de la vue du suivant.
 
-Aucun n'attribue une tâche. Le premier est un adressage central, à remplacer par un adressage par compétence.
+Aucun n'attribue une tâche.
 
 ## 5. Défauts trouvés par la revue
 
@@ -125,12 +128,12 @@ Corrigés (chacun a un test dans `scripts/ci/test-invariants.mjs` ou `test-team-
 
 | N° | Constat | Risque pour les expériences | À faire avant |
 |---|---|---|---|
-| V1 | Une revue « indépendante » est acceptée **sans appel de revue** | taux de succès faussé | SOLO réel |
+| V1 | ~~Revue acceptée sans appel de revue~~ **corrigé** | | |
 | V2 | Les plafonds d'effectif (4 en TEAM, 8 en HIVE) ne sont tenus que par les stratégies | une stratégie fautive dépasse sans alerte | TEAM réel |
 | V3 | L'auteur d'une commande est cru | un modèle doté d'un outil pourrait usurper un rôle | tout outil donné à un modèle |
-| V4 | Aucun contrôle des fichiers réellement écrits contre `writeSet` et le mandat | I2 de TEAM non vérifié | SOLO réel |
+| V4 | Contrôle des fichiers écrits : **fait après coup**, non branché à un adaptateur réel | hors périmètre détecté, pas empêché | SOLO réel |
 | V5 | L'ordre de tirage de HIVE n'a pas de test d'équité | un agent pourrait être toujours servi le dernier | HIVE réel |
-| V6 | Le message qui suit un appel est perdu au redémarrage | débat rejoué et repayé | TEAM réel |
+| V6 | ~~Suivi d'un appel perdu au redémarrage~~ **corrigé** | | |
 | V7 | Une identité d'agent vaut pour tout le projet | les compétences observées se mélangent entre missions | TEAM réel |
 | V8 | La coupure du réseau et la confidentialité ne sont pas vérifiables | fuite de données | ressources distantes |
 | V9 | Dépassement réel du budget par un appel parti : enregistré, non borné | coût supérieur au plafond | ressources payantes |

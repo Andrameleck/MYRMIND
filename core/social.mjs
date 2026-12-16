@@ -1,5 +1,6 @@
 // Elementary communication: addressed messages, short threads, routed without any model.
 import { need, id, text, list, int } from './validate.mjs'
+import { draw } from './util.mjs'
 
 export const INTENTS = ['INFORM', 'ASK', 'REQUEST', 'WARN', 'PROPOSE', 'CHALLENGE', 'REFUTE', 'CONCLUDE']
 export const LIMITS = { content: 600, participants: 3, contributions: 6, unread: 5, ttlMs: 600000 }
@@ -14,9 +15,23 @@ const thread = (db, mission, name) => db.prepare('SELECT * FROM messages WHERE m
 export const inbox = (db, mission, agent) => db.prepare('SELECT * FROM messages WHERE mission = ? AND recipient = ? AND read = 0 AND expired = 0 ORDER BY seq LIMIT ?')
   .all(mission, agent, LIMITS.unread).map(toMessage)
 
+/** Most successes in the domain, then the fewest unanswered requests, then a seeded draw. */
+function addressee(db, state, author, domain, seq) {
+  need(state.mode === 'squad' || state.mode === 'hive', 'message: addressing by competence needs peers')
+  const others = state.agents.filter(a => a.id !== author && a.role !== 'orchestrator' && !['dormant', 'archived'].includes(a.state))
+  need(others.length, 'message: no one to address')
+  const rank = a => {
+    const row = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS s FROM observations WHERE agent = ? AND domain = ?').get(a.id, domain)
+    const load = Number(db.prepare("SELECT COUNT(*) AS n FROM messages WHERE mission = ? AND recipient = ? AND intent = 'REQUEST' AND read = 0").get(state.mission, a.id)?.n)
+    return [((a.profile?.competencies?.[domain] ?? 0.5) * 4 + Number(row?.s)) / (4 + Number(row?.n)), -load, draw(state.seed, seq, a.id)]
+  }
+  return others.map(a => ({ a, r: rank(a) })).sort((x, y) => y.r[0] - x.r[0] || y.r[1] - x.r[1] || y.r[2] - x.r[2])[0].a.id
+}
+
 export const socialCommands = {
   'message.send'({ db, mission, state, payload, author, now, seq }) {
-    const to = text(payload.to, 'to')
+    // To a named agent, or to whoever is best placed for a domain: the engine routes a message, it assigns no work.
+    const to = typeof payload.to === 'object' && payload.to ? addressee(db, state, author, text(payload.to.domain, 'to.domain'), seq) : text(payload.to, 'to')
     const role = name => state.agent(name)?.role
     need(to === 'user' || state.agent(to), `message: unknown recipient: ${to}`)
     need(to !== author, 'message: not to oneself')

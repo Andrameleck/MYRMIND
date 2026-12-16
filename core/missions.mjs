@@ -1,6 +1,8 @@
 // Objective, criteria, budget, and the end of a mission: proven criteria, never silence.
 import { MODES } from '../strategies/rules.mjs'
 import { resource } from './router.mjs'
+import { ROUTING } from './routing.mjs'
+import { POLICIES as SESSIONS } from './sessions.mjs'
 import { promotions } from './knowledge.mjs'
 import { need, text, list, int, number, id } from './validate.mjs'
 
@@ -34,6 +36,8 @@ export const missionCommands = {
     need(criteria.some(c => c.required), 'mission: at least one required criterion')
     list(payload.params?.requiredRights, 'requiredRights')
     payload.params?.resources?.forEach(resource)
+    need(ROUTING.includes(payload.params?.routing?.policy ?? 'first'), `routing: one of ${ROUTING.join(', ')}`)
+    need(SESSIONS.includes(payload.params?.sessions ?? 'stateless'), `sessions: one of ${SESSIONS.join(', ')}`)
     return [{ type: 'mission.created', version: 1, mode: payload.mode, payload: {
       objective: text(payload.objective, 'objective'), criteria, budget: budget(payload.budget),
       params: payload.params ?? {}, seed: int(payload.seed ?? 0, 'seed', 0) } }]

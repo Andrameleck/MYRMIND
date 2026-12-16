@@ -68,9 +68,9 @@ export const hive = params => ({
       for (const t of view.tasks) {
         const producer = t.state === 'ready' && t.revision > 1 ? view.activations.find(a => a.task === t.id && a.action !== 'verify' && a.revision === t.revision - 1)?.agent : null
         const thread = `help-${t.id}-${t.revision}`
-        const peer = producer && awake.find(a => a.id !== producer)
+        const peer = producer && awake.some(a => a.id !== producer)
         if (peer && view.agent(producer) && !db.prepare('SELECT 1 FROM messages WHERE mission = ? AND thread = ?').get(view.mission, thread)) {
-          commands.push({ type: 'message.send', author: producer, payload: { to: peer.id, intent: 'REQUEST', thread, task: t.id, replyExpected: true, content: `Task ${t.id} was refused; advice wanted before retrying.` } })
+          commands.push({ type: 'message.send', author: producer, payload: { to: { domain: t.domain }, intent: 'REQUEST', thread, task: t.id, replyExpected: true, content: `Task ${t.id} was refused; advice wanted before retrying.` } })
         }
       }
     }

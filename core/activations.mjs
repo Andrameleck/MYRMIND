@@ -52,7 +52,9 @@ export const activationCommands = {
     }
     /** @type {import('./validate.mjs').Change[]} */
     const out = [{ type: 'activation.started', version: task?.revision ?? 1, payload: {
-      activation: name, agent: payload.agent, task: task?.id ?? null, revision: task?.revision ?? null, action: payload.action, model, kind, estimate, estimateMs } }]
+      activation: name, agent: payload.agent, task: task?.id ?? null, revision: task?.revision ?? null, action: payload.action, model, kind, estimate, estimateMs,
+      // What follows the call (a thread to answer, a message to post) is journalled: a restart does not lose it.
+      follow: payload.follow ?? null } }]
     if (WORK.includes(payload.action)) {
       need(task, 'activation: this action needs a task')
       need(MODEL_KINDS.includes(task.kind) ? usesModel : kind === task.kind, `activation: a ${task.kind} task is not done by a ${kind} action`)
@@ -83,7 +85,8 @@ export const activationCommands = {
     const measured = usesModel ? weigh(usage) : 0
     /** @type {import('./validate.mjs').Change[]} */
     const out = [{ type: 'activation.finished', version: 1, payload: {
-      activation: a.id, outcome: payload.outcome, usage, measured: measured !== null, charged: measured ?? a.estimate } }]
+      activation: a.id, outcome: payload.outcome, usage, measured: measured !== null, charged: measured ?? a.estimate,
+      verdict: a.action === 'verify' && payload.outcome === 'ok' && ['pass', 'fail'].includes(payload.verdict) ? payload.verdict : null } }]
     const task = a.task ? state.task(a.task) : null
     // A call that failed gives its task back; a quota or a vanished process is not the fault of the task.
     if (task && WORK.includes(a.action) && payload.outcome !== 'ok' && task.lease?.agent === a.agent && task.revision === a.revision) {

@@ -39,6 +39,9 @@ function assign(view, workers, reviewer, params) {
   return activations.filter(a => a.kind || slots-- > 0)
 }
 
+/** Requests about a blocked task that no one has answered. */
+const blocked = (view, engine) => engine.db.prepare("SELECT * FROM messages m WHERE mission = ? AND intent = 'REQUEST' AND thread LIKE 'blocked-%' AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.mission = m.mission AND r.thread = m.thread AND r.intent = 'INFORM') ORDER BY seq").all(view.mission)
+
 const size = view => Math.min(WORKERS, ready(view).length + toVerify(view).length)
 
 export const POLICIES = {
@@ -55,7 +58,7 @@ export const POLICIES = {
 
   subagents: params => ({
     proposer: () => 'orch',
-    propose(view) {
+    propose(view, engine) {
       if (!view.agents.length) return { commands: [create('engine', 'orch', 'orchestrator')] }
       const workers = view.agents.filter(a => a.role === 'worker')
       const commands = []
@@ -63,6 +66,11 @@ export const POLICIES = {
       // One batch at a time: freeze the ready tasks, integrate them all, then open the next.
       // The parent's planning is an organisational call too, at the same price as the team's.
       const planned = view.activations.filter(a => a.agent === 'orch').length
+      // A blocked sub-agent asks its parent, and only its parent answers.
+      const asked = blocked(view, engine).filter(m => m.to === 'orch')
+      if (asked.length && !view.modelCalls().some(a => a.agent === 'orch')) {
+        return { commands, activations: [{ agent: 'orch', task: String(asked[0].task), action: 'reply', thread: String(asked[0].thread), model: params.model, estimate: params.estimate }] }
+      }
       if (open && planned < view.batches.length && !view.modelCalls().some(a => a.agent === 'orch')) {
         // The organiser is a model call like any other: it goes through the router.
         const model = view.params.resources ? route({}, view.params.resources, view.params.constraints).resource : params.model

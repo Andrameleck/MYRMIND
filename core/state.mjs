@@ -51,11 +51,24 @@ const appliers = {
     .run(p.state, p.revision, p.attempts, e.mission, p.task),
   'competency.observed': (db, e, p) => db.prepare('INSERT INTO observations VALUES (?,?,?,?,?,?,?,?,?,?,?)')
     .run(e.seq, e.mission, p.agent, p.model, p.domain, p.difficulty, p.ok ? 1 : 0, p.quality ?? null, p.method, p.task, p.revision),
-  'activation.started': (db, e, p) => db.prepare('INSERT INTO activations VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,?,NULL)')
-    .run(e.mission, p.activation, p.agent, p.task ?? null, p.revision ?? null, p.action, p.model, p.kind, p.estimateMs, 'running', p.estimate, e.at),
-  'activation.lost': (db, e, p) => db.prepare("UPDATE activations SET state = 'unknown' WHERE mission = ? AND id = ?").run(e.mission, p.activation),
-  'activation.finished': (db, e, p) => db.prepare('UPDATE activations SET state = ?, charged = ?, measured = ?, usage = ?, ended = ? WHERE mission = ? AND id = ?')
-    .run(p.outcome, p.charged, p.measured ? 1 : 0, json(p.usage), e.at, e.mission, p.activation),
+  'activation.started': (db, e, p) => db.prepare('INSERT INTO activations VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,?,NULL,NULL,NULL,?)')
+    .run(e.mission, p.activation, p.agent, p.task ?? null, p.revision ?? null, p.action, p.model, p.kind, p.estimateMs, 'running', p.estimate, e.at, json(p.follow)),
+  'activation.lost': (db, e, p) => {
+    db.prepare("UPDATE activations SET state = 'unknown' WHERE mission = ? AND id = ?").run(e.mission, p.activation)
+    db.prepare("UPDATE sessions SET state = 'broken' WHERE mission = ? AND activation = ?").run(e.mission, p.activation)
+  },
+  'activation.finished': (db, e, p) => {
+    db.prepare('UPDATE activations SET state = ?, charged = ?, measured = ?, usage = ?, ended = ?, verdict = ? WHERE mission = ? AND id = ?')
+      .run(p.outcome, p.charged, p.measured ? 1 : 0, json(p.usage), e.at, p.verdict ?? null, e.mission, p.activation)
+    const size = (p.usage?.input ?? 0) + (p.usage?.cacheRead ?? 0) + (p.usage?.output ?? 0)
+    db.prepare('UPDATE sessions SET context = context + ?, state = ? WHERE mission = ? AND activation = ?').run(size, p.outcome === 'ok' ? 'open' : 'broken', e.mission, p.activation)
+  },
+  'session.used': (db, e, p) => db.prepare(`INSERT INTO sessions VALUES (?,?,?,?,1,0,'open',?,?)
+    ON CONFLICT (mission, id) DO UPDATE SET turns = turns + 1, state = 'open', activation = excluded.activation, seq = excluded.seq`)
+    .run(e.mission, p.session, p.agent, p.resource, p.activation, e.seq),
+  'changes.recorded': (db, e, p) => db.prepare('UPDATE activations SET changes = ? WHERE mission = ? AND id = ?').run(json(p.changes), e.mission, p.activation),
+  'task.quarantined': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, 'waiting') },
+  'routing.decided': () => {},
   'claim.asserted': (db, e, p) => {
     db.prepare('INSERT INTO claims VALUES (?,1,?,?,?,?,?,?,?,?,?,NULL,0,NULL,NULL,?,?)').run(p.claim, e.mission, p.batch ?? null, p.author,
       p.scope, p.kind, p.text, json(p.conditions), json(p.files), 'candidate', p.reviewAfter ?? null, e.seq)
@@ -138,7 +151,7 @@ export function view(db, mission) {
   const activations = rows('activations').map(a => ({
     id: String(a.id), agent: String(a.agent), task: a.task, revision: a.revision, action: String(a.action),
     model: a.model, kind: String(a.kind), estimateMs: Number(a.estimate_ms), state: String(a.state), estimate: Number(a.estimate), charged: a.charged,
-    measured: a.measured, usage: parse(a.usage), started: Number(a.started), ended: a.ended,
+    measured: a.measured, usage: parse(a.usage), started: Number(a.started), ended: a.ended, verdict: a.verdict, changes: parse(a.changes), follow: parse(a.follow),
   }))
   const batches = rows('batches').map(b => ({
     id: String(b.id), state: String(b.state),

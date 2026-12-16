@@ -19,6 +19,8 @@ export const DEFAULT_WORLD = {
   detect: 0.9, // a wrong artefact is refused: the same for a self-check and for a review by another agent
   falseReject: 0,
   errorRate: 0, hangRate: 0,
+  blockRate: 0, // a call says it can not go on until someone answers
+  strayRate: 0, // a call writes outside the files of its task
   input: 4000, output: 800, durationMs: 60000,
   usageKnown: true,
   /** Fictitious models: what differs from the numbers above, by resource id. */
@@ -49,6 +51,8 @@ export function createScripted({ clock, seed, world = {}, problem = {} }) {
     }
     if (u('hang') < w.hangRate) return { durationMs: Infinity, status: 'timeout', usage }
     if (u('error') < w.errorRate) return { durationMs, status: 'error', usage }
+    const works = ['produce', 'repair', 'explore'].includes(call.action) && !noModel
+    if (works && !call.advised && u('block') < w.blockRate) return { durationMs, status: 'ok', usage, output: { blocked: `blocked on ${call.task}: a precision is needed` } }
     if (call.action === 'verify') {
       const right = truth.get(call.result?.artifact) === true
       const pass = right ? u('reject') >= w.falseReject : u('detect') >= w.detect
@@ -66,11 +70,17 @@ export function createScripted({ clock, seed, world = {}, problem = {} }) {
     return { durationMs, status: 'ok', usage, output: { artifact, claims: learnt ? [learnt] : [], discovered: right ? problem.discoveries?.[call.task] ?? [] : [] } }
   }
 
+  const written = new Map()
   return {
-    capabilities: () => ({ shell: false, toolList: true, writeConfinement: 'none', readConfinement: false }),
+    capabilities: () => ({ shell: false, toolList: true, writeConfinement: 'none', readConfinement: false, resume: true }),
+    /** The files a call changed, as an observer of the workspace would report them. */
+    observe: activation => written.get(activation) ?? null,
     start(call) {
       if (running.has(call.activation) || ended.has(call.activation)) throw new Error(`already started: ${call.activation}`)
       const { durationMs, ...rest } = answer(call)
+      const files = (call.writeSet ?? []).map(p => p.endsWith('/') ? `${p}out` : p)
+      if (draw(seed, call.task, call.revision, call.action, 'stray') < w.strayRate) files.push('elsewhere/stray')
+      written.set(call.activation, { created: [], modified: ['produce', 'repair', 'explore'].includes(call.action) ? files : [], deleted: [], moved: [] })
       running.set(call.activation, { endsAt: clock.now() + durationMs, done: { activation: call.activation, ...rest } })
     },
     async next(until) {

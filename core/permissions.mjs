@@ -1,7 +1,7 @@
 // The level of a restriction is computed from what the adapter can really hold, never declared.
 // `enforced` means: a process with an unconfined shell can not get around it, or there is no such shell.
 
-/** @typedef {{shell: boolean, toolList: boolean, writeConfinement: 'worktree'|'workspace'|'none', readConfinement: boolean}} Capabilities */
+/** @typedef {{shell: boolean, toolList: boolean, writeConfinement: 'worktree'|'workspace'|'none', readConfinement: boolean, resume?: boolean}} Capabilities */
 /** @typedef {{level: 'enforced'|'advisory'|'unavailable', mechanism?: 'engine'|'os'|'client'|'detected'|'declared'}} Level */
 
 /** @param {'state'|'write_paths'|'write_workspace'|'read'|'spawn_agent'} action @param {Capabilities} c @returns {Level} */

@@ -1,6 +1,6 @@
 # Plan d'intégration des ressources cognitives réelles
 
-16 décembre 2026. Proposition : rien de ce plan n'est commencé. Il suit la [revue de cohérence](revue-coherence-strategies.md).
+16 décembre 2026. En cours : 7.0 est faite (hors branchement réel du périmètre), 7.2 en partie, les sessions de 7.1 aussi. Voir le [bilan](bilan-phase-7-intermediaire.md). Il suit la [revue de cohérence](revue-coherence-strategies.md).
 
 ## Règles de toutes les étapes
 

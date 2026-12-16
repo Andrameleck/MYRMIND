@@ -3,6 +3,7 @@ import { HELD, MODEL_KINDS } from './state.mjs'
 import { requirements } from './router.mjs'
 import { failureClaim } from './knowledge.mjs'
 import { ineligibility, inScope } from './competency.mjs'
+import { allowed, proven, METHODS } from './validation.mjs'
 import { canonical } from './util.mjs'
 import { Reject, need, id, text, list, int, number } from './validate.mjs'
 
@@ -141,6 +142,12 @@ export const taskCommands = {
     need(task.lease.expires > now, 'lease: expired')
     need(task.revision === payload.revision, `task: revision ${task.revision} expected, got ${payload.revision}`)
     need(task.state === 'running' || task.state === 'leased', `task: can not deliver from ${task.state}`)
+    // With a real workspace, nothing is published before what the call changed has been observed.
+    if (state.params.workspace && MODEL_KINDS.includes(task.kind)) {
+      need(state.activations.some(a => a.task === task.id && a.agent === author && a.revision === task.revision && a.changes), 'perimeter: the changes of this call were not observed')
+    }
+    const holder = state.agent(author)
+    need(state.mode !== 'squad' || !holder || inScope(task.writeSet, holder.profile?.mandate?.scope ?? []), 'mandate: no longer covers the files')
     // Validation impossible in this mode: keep responsibility and the proof requirement, give the files back.
     const park = task.peerReview && state.mode === 'agent'
     const model = MODEL_KINDS.includes(task.kind) ? text(payload.model, 'model') : null
@@ -156,16 +163,12 @@ export const taskCommands = {
     need(task.revision === payload.revision, `task: revision ${task.revision} expected, got ${payload.revision}`)
     const { verdict, method } = payload
     need(verdict === 'pass' || verdict === 'fail', 'verdict: pass or fail')
+    if (!METHODS.includes(method)) throw new Reject(`review: unknown method: ${method}`)
     if (method === 'self') need(author === task.producer, 'review: a self-check is made by the producer')
-    else if (method === 'independent_review') need(state.agent(author) && author !== task.producer, 'review: another agent is required')
-    else if (method === 'test') {
-      need(author === 'engine', 'review: only the engine reports a test it ran')
-      const run = state.activation(payload.execution)
-      need(run && run.task === task.id && run.revision === task.revision && run.action === 'verify' && !MODEL_KINDS.includes(run.kind) && run.kind !== 'human' && run.state === 'ok',
-        'review: no finished test run of this revision')
-    }
-    else if (method === 'user') need(author === 'user', 'review: only the user reports their own decision')
-    else throw new Reject(`review: unknown method: ${method}`)
+    if (method === 'independent_review') need(state.agent(author) && author !== task.producer, 'review: another agent is required')
+    if (method === 'test') need(author === 'engine', 'review: only the engine reports a test it ran')
+    if (method === 'user') need(author === 'user', 'review: only the user reports their own decision')
+    const execution = proven({ state, task, author, method, verdict, execution: payload.execution })
     const evidence = list(payload.evidence, 'evidence')
     if (verdict === 'pass') {
       need(evidence.length > 0, 'proof: a pass needs evidence')
@@ -175,7 +178,10 @@ export const taskCommands = {
         need(!delivered || canonical(delivered) === canonical(payload.artifacts), 'proof: check the fingerprints that were delivered')
       }
       // A refusal is always heard; only a pass has to be strong enough.
-      need(!task.peerReview || method === 'independent_review', 'proof: this task needs a review by another agent')
+      need(allowed(task).includes(method), task.peerReview ? 'proof: this task needs a review by another agent' : `proof: this task is validated by ${allowed(task).join(' or ')}, not ${method}`)
+      // The mandate in force at publication, against the files really changed.
+      const holder = state.agent(task.producer)
+      if (state.mode === 'squad' && holder) need(inScope(task.writeSet, holder.profile?.mandate?.scope ?? []), 'mandate: no longer covers the files')
       need(!(method === 'self' && task.critical && state.mode !== 'agent'), 'proof: a critical task is not checked by its producer')
     }
     const passed = verdict === 'pass'
@@ -186,7 +192,7 @@ export const taskCommands = {
       quality: payload.quality === undefined ? null : number(payload.quality, 'quality', 0), method, task: task.id, revision: task.revision } }] : []
     if (passed) {
       /** @type {import('./validate.mjs').Change[]} */
-      const out = [{ type: 'task.accepted', version: task.revision, payload: { task: task.id, proof: { method, reviewer: author, evidence } } }, ...observed]
+      const out = [{ type: 'task.accepted', version: task.revision, payload: { task: task.id, proof: { method, reviewer: author, evidence, execution, revision: task.revision } } }, ...observed]
       for (const t of state.tasks) {
         if (t.state === 'blocked' && t.deps.every(d => d === task.id || state.task(d).state === 'done')) out.push({ type: 'task.ready', version: t.revision, payload: { task: t.id } })
       }

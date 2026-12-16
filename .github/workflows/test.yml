@@ -49,3 +49,15 @@ jobs:
       - run: node scripts/ci/test-limits.mjs
       - run: node scripts/ci/test-solo.mjs
       - run: node scripts/ci/test-extension.js unzipped/extension
+  # The new core (no model, not yet in the package): types, invariants, simulator. Needs Node.js 22.13 or later.
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix tools/typecheck --no-audit --no-fund
+      - run: npm run --prefix tools/typecheck check
+      - run: node --test scripts/ci/test-core.mjs scripts/ci/test-sim.mjs

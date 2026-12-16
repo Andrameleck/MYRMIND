@@ -38,3 +38,4 @@ unit-converter/
 # Reference papers: local only (copyright)
 docs/ref/
 config/tiers.json
+.myrmind/

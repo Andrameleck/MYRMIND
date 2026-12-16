@@ -1,0 +1,7 @@
+{
+  "name": "myrmind-typecheck",
+  "private": true,
+  "description": "Type checks the new core from its JSDoc. Not shipped with the extension.",
+  "scripts": { "check": "tsc -p tsconfig.json" },
+  "devDependencies": { "@types/node": "^22.13.0", "typescript": "^5.6.0" }
+}

@@ -15,12 +15,13 @@ import { contextCommands } from './context.mjs'
 import { sessionCommands } from './sessions.mjs'
 import { routingCommands } from './routing.mjs'
 import { perimeterCommands } from './publication.mjs'
+import { planCommands } from './plan.mjs'
 import { RULES } from '../strategies/rules.mjs'
 import { deposits } from '../strategies/hive/signals.mjs'
 
 const COMMANDS = { ...missionCommands, ...agentCommands, ...taskCommands, ...activationCommands,
   ...knowledgeCommands, ...batchCommands, ...socialCommands, ...contextCommands,
-  ...sessionCommands, ...routingCommands, ...perimeterCommands }
+  ...sessionCommands, ...routingCommands, ...perimeterCommands, ...planCommands }
 const ENGINE_ONLY = ['task.lease', 'task.unblock', 'lease.renew', 'lease.sweep', 'task.release', 'activation.start', 'activation.lost', 'activation.finish',
   'context.record', 'message.sweep', 'session.use', 'routing.record', 'changes.record', 'agent.sleep', 'agent.wake', 'population.evaluate']
 // What a closed mission still accepts: the accounting of the calls that were in flight.

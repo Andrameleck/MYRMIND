@@ -204,7 +204,10 @@ test('a batch isolates its sub-agents until the parent publishes', () => {
   }
   s.no(/batch is not integrated/, 'mission.close', 'engine', { status: 'SUCCESS' })
   s.no(/only the orchestrator/, 'batch.join', 'a', { batch: 'b1' })
-  s.ok('batch.join', 'orch', { batch: 'b1', reject: ['doubt'] })
+  s.no(/integration check/, 'batch.join', 'orch', { batch: 'b1', reject: ['doubt'] })
+  s.ok('activation.start', 'engine', { activation: 'together', agent: 'engine', action: 'integrate', kind: 'deterministic', follow: { batch: 'b1' } })
+  s.ok('activation.finish', 'engine', { activation: 'together', outcome: 'ok', verdict: 'pass' })
+  s.ok('batch.join', 'orch', { batch: 'b1', reject: ['doubt'], execution: 'together' })
   assert.deepEqual([status(s, 'doubt'), status(s, 'pa')], ['rejected', 'supported'])
   assert.ok(sees('b').includes('pa'))
   s.ok('mission.close', 'engine', { status: 'SUCCESS' })

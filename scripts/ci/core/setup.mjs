@@ -15,7 +15,10 @@ export function setup({ mode = 'hive', budget = {}, params = {}, agents = ['a', 
   if (mode === 'subagents' || mode === 'squad') ok('agent.create', 'engine', { agent: 'orch', role: 'orchestrator' })
   for (const agent of agents) ok('agent.create', 'engine', { agent, role, parent: 'orch' })
   tasks.forEach((t, i) => ok('task.propose', 'engine', { task: `t${i + 1}`, criteria: [`c${i + 1}`], writeSet: [`src/${i + 1}/`], ...t }))
-  const lease = (task, agent) => { ok('task.lease', 'engine', { task, agent }); return engine.view('m').task(task).lease.token }
+  const lease = (task, agent) => {
+    if (mode === 'subagents' && agent !== 'orch') ok('mandate.set', 'orch', { agent, task, scope: engine.view('m').task(task).writeSet })
+    ok('task.lease', 'engine', { task, agent }); return engine.view('m').task(task).lease.token
+  }
   const start = (activation, agent, task, action = 'produce', estimate = 1000) => ok('activation.start', 'engine', { activation, agent, task, action, model: 'x', estimate })
   const finish = (activation, outcome = 'ok', usage = { input: 500, output: 100 }) => ok('activation.finish', 'engine', { activation, outcome, usage })
   /** Lease, call, deliver: the task ends in review. */

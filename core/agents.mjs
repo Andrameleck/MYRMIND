@@ -3,7 +3,8 @@ import { RULES } from '../strategies/rules.mjs'
 import { need, id, int, text, list } from './validate.mjs'
 import { path } from './tasks.mjs'
 
-const organiser = (state, author) => need(state.mode === 'squad' && (author === 'user' || state.agent(author)?.role === 'orchestrator'), 'team: only the orchestrator organises')
+const organiser = (state, author) => need((state.mode === 'squad' || state.mode === 'subagents') && (author === 'user' || state.agent(author)?.role === 'orchestrator'), 'mandate: only the orchestrator organises')
+const HOLDERS = ['member', 'worker']
 
 export const agentCommands = {
   'agent.create'({ state, payload }) {
@@ -31,16 +32,26 @@ export const agentCommands = {
   'mandate.set'({ state, payload, author }) {
     organiser(state, author)
     const agent = state.agent(payload.agent)
-    need(agent?.role === 'member', 'mandate: only a member has one')
+    need(agent && HOLDERS.includes(agent.role), 'mandate: only a member or a sub-agent has one')
     const scope = list(payload.scope, 'scope').map(path)
     const version = (agent.profile?.mandate?.version ?? 0) + 1
-    return [{ type: 'agent.profiled', version, payload: { agent: agent.id, profile: { ...agent.profile, mandate: { ...agent.profile?.mandate, scope, version }, ...(payload.model ? { model: text(payload.model, 'model') } : {}) } } }]
+    // A sub-agent's mandate is for one task: what it may touch, from which revision, how many tries, who it may talk to.
+    let bounded = {}
+    if (agent.role === 'worker') {
+      const task = state.task(payload.task)
+      need(task, 'mandate: a sub-agent is mandated for a task')
+      bounded = { task: task.id, objective: task.title, capabilities: task.requirements.capabilities, baseRevision: task.revision,
+        wikiSnapshot: state.batches.find(b => b.state === 'open' && b.tasks.includes(task.id))?.id ?? null,
+        maxAttempts: int(payload.maxAttempts ?? 2, 'maxAttempts', 1), communication: 'parent_only', sessions: state.params.sessions ?? 'stateless',
+        avoid: list(payload.avoid, 'avoid') }
+    }
+    return [{ type: 'agent.profiled', version, payload: { agent: agent.id, profile: { ...agent.profile, mandate: { ...agent.profile?.mandate, ...bounded, scope, version }, ...(payload.model ? { model: text(payload.model, 'model') } : {}) } } }]
   },
 
   'agent.archive'({ state, payload, author }) {
     organiser(state, author)
     const agent = state.agent(payload.agent)
-    need(agent && agent.role === 'member' && agent.state !== 'archived', 'agent: nothing to archive')
+    need(agent && HOLDERS.includes(agent.role) && agent.state !== 'archived', 'agent: nothing to archive')
     need(!state.inFlight().some(a => a.agent === agent.id) && !state.tasks.some(t => t.lease?.agent === agent.id), 'agent: still busy')
     return [{ type: 'agent.state', version: 1, payload: { agent: agent.id, state: 'archived' } }]
   },

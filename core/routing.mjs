@@ -43,6 +43,9 @@ export function decide(db, state, { task: name, agent, estimate = 0, busy = {} }
     if (why) rejected.push({ resource: r.id, why })
     else open.push(r)
   }
+  // A mandate may ask for another resource than the one that failed, when there is another.
+  const avoid = policy === 'fixed' ? [] : state.agent(agent)?.profile?.mandate?.avoid ?? []
+  if (open.some(r => !avoid.includes(r.id))) for (const r of [...open]) if (avoid.includes(r.id)) { open.splice(open.indexOf(r), 1); rejected.push({ resource: r.id, why: 'avoided by the mandate' }) }
   const result = (resource, candidates, reason) => ({ policy, resource, descriptor, candidates, rejected, reason })
   if (policy === 'fixed') {
     // No silent fallback: an experiment that fixes the model must not get another.

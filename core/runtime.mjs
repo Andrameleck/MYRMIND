@@ -5,6 +5,7 @@ import { unmet } from './missions.mjs'
 import { buildContext } from './context.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { WORK } from './activations.mjs'
+import { incident } from './plan.mjs'
 import { decide } from './routing.mjs'
 import { choose, lastSession, checkpoint, checkpointText } from './sessions.mjs'
 
@@ -31,7 +32,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     if (!run('task.block', a.agent, { task: task.id, token, reason }, `block:${mission}:${a.id}`).ok) return
     const state = view()
     const boss = state.agents.find(x => x.role === 'orchestrator')
-    const to = boss?.id ?? (state.mode === 'hive' && state.agents.some(x => x.id !== a.agent && x.state !== 'dormant') ? { domain: task.domain } : 'user')
+    const to = boss && boss.id !== a.agent ? boss.id : (state.mode === 'hive' && state.agents.some(x => x.id !== a.agent && x.state !== 'dormant') ? { domain: task.domain } : 'user')
     run('message.send', a.agent, { to, intent: 'REQUEST', thread: `blocked-${task.id}-${a.id}`, task: task.id, replyExpected: to !== 'user', content: reason.slice(0, 500) }, `blocked:${mission}:${a.id}`)
   }
 
@@ -49,6 +50,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     if (after) run(after.type, a.agent, after.payload, `then:${mission}:${a.id}`)
     if (a.action === 'reply') answer(a, output)
     if (!task) return
+    // A quarantined call contributes nothing: no knowledge, no new task, no delivery.
+    if (view().task(task.id).state === 'waiting' && incident(engine.db, mission, view().task(task.id))) return
     if (WORK.includes(a.action) && output.blocked && held !== null) block(a, task, held, String(output.blocked))
     else if (WORK.includes(a.action)) {
       // What an agent reports having learnt, and the sub-problems it found, go in under its name.
@@ -56,7 +59,10 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
         const name = `${a.id}-${mission}-${i}`
         if (run('claim.assert', a.agent, { claim: name, ...claim }, `claim:${mission}:${name}`).ok) run('evidence.attach', a.agent, { claim: name, type: 'report', ref: a.id, revision: 1 }, `evidence:${mission}:${name}`)
       }
-      for (const found of output.discovered ?? []) run('task.propose', policy.proposer?.(view(), a) ?? a.agent, found, `discover:${mission}:${found.task}`)
+      const planner = () => policy.proposer?.(view(), a) ?? a.agent
+      for (const [i, c] of (output.plan?.amend ?? []).entries()) run('task.amend', planner(), c, `amend:${mission}:${a.id}:${i}`)
+      for (const [i, c] of (output.plan?.cancel ?? []).entries()) run('task.cancel', planner(), c, `cancel:${mission}:${a.id}:${i}`)
+      for (const found of [...output.plan?.add ?? [], ...output.discovered ?? []]) run('task.propose', policy.proposer?.(view(), a) ?? a.agent, found, `discover:${mission}:${found.task}`)
       // A stale output is refused by the engine and stays in the journal.
       run('task.deliver', a.agent, { task: a.task, revision: a.revision, token: held ?? 0, model: a.model, result: done.output ?? null }, `deliver:${mission}:${a.id}`)
     } else if (a.action === 'verify' && done.output) {
@@ -134,7 +140,9 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       request = { ...request, model: routing.resource }
       asked.model = routing.resource
     }
-    if (thread || then) asked.follow = { thread, then }
+    const { batch } = asked
+    delete asked.batch
+    if (thread || then || batch) asked.follow = { thread, then, batch }
     const started = run('activation.start', 'engine', { activation, ...asked, capabilities }, `start:${mission}:${activation}`)
     if (!started.ok) {
       if (token !== null) run('task.release', 'engine', { task: request.task, token })

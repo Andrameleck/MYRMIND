@@ -5,7 +5,7 @@ import { eligibility, KINDS } from './router.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { need, id, text, number, list } from './validate.mjs'
 
-const ACTIONS = ['explore', 'produce', 'verify', 'repair', 'consolidate', 'reply', 'discuss', 'organize']
+const ACTIONS = ['explore', 'produce', 'verify', 'repair', 'consolidate', 'reply', 'discuss', 'organize', 'integrate']
 export const WORK = ['produce', 'repair', 'explore']
 export const OUTCOMES = ['ok', 'error', 'limit', 'timeout', 'ended']
 
@@ -62,6 +62,10 @@ export const activationCommands = {
       need(task.state === 'leased', `task: can not start from ${task.state}`)
       out.push({ type: 'task.started', version: task.revision, payload: { task: task.id } })
     }
+    if (payload.action === 'integrate') {
+      const batch = state.batches.find(b => b.id === payload.follow?.batch && b.state === 'open')
+      need(batch && !usesModel, 'activation: an integration check runs without a model on an open batch')
+    }
     if (payload.action === 'verify') {
       need(task && (task.state === 'review' || task.state === 'parked'), 'activation: nothing to verify')
       need(!state.inFlight().some(a => a.action === 'verify' && a.task === task.id), 'activation: already being verified')
@@ -86,7 +90,7 @@ export const activationCommands = {
     /** @type {import('./validate.mjs').Change[]} */
     const out = [{ type: 'activation.finished', version: 1, payload: {
       activation: a.id, outcome: payload.outcome, usage, measured: measured !== null, charged: measured ?? a.estimate,
-      verdict: a.action === 'verify' && payload.outcome === 'ok' && ['pass', 'fail'].includes(payload.verdict) ? payload.verdict : null } }]
+      verdict: (a.action === 'verify' || a.action === 'integrate') && payload.outcome === 'ok' && ['pass', 'fail'].includes(payload.verdict) ? payload.verdict : null } }]
     const task = a.task ? state.task(a.task) : null
     // A call that failed gives its task back; a quota or a vanished process is not the fault of the task.
     if (task && WORK.includes(a.action) && payload.outcome !== 'ok' && task.lease?.agent === a.agent && task.revision === a.revision) {

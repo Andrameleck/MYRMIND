@@ -21,6 +21,8 @@ export const DEFAULT_WORLD = {
   errorRate: 0, hangRate: 0,
   blockRate: 0, // a call says it can not go on until someone answers
   strayRate: 0, // a call writes outside the files of its task
+  stuckRate: 0, // a repair hands in the same work again
+  integrationFailRate: 0, // deliveries that pass alone and fail together
   input: 4000, output: 800, durationMs: 60000,
   usageKnown: true,
   /** Fictitious models: what differs from the numbers above, by resource id. */
@@ -36,7 +38,7 @@ export function createScripted({ clock, seed, world = {}, problem = {} }) {
   const truth = new Map()
 
   function answer(call) {
-    const u = salt => draw(seed, call.task, call.revision, call.action, salt)
+    const u = salt => draw(seed, call.task ?? call.batch, call.revision, call.action, salt)
     const m = { skill: w.skill, inputFactor: 1, outputFactor: 1, durationFactor: 1, ...w.resources[call.model] }
     const noModel = call.kind && call.kind !== 'cognitive' && call.kind !== 'hybrid'
     const read = call.claims ?? []
@@ -53,6 +55,7 @@ export function createScripted({ clock, seed, world = {}, problem = {} }) {
     if (u('error') < w.errorRate) return { durationMs, status: 'error', usage }
     const works = ['produce', 'repair', 'explore'].includes(call.action) && !noModel
     if (works && !call.advised && u('block') < w.blockRate) return { durationMs, status: 'ok', usage, output: { blocked: `blocked on ${call.task}: a precision is needed` } }
+    if (call.action === 'integrate') return { durationMs, status: 'ok', usage, output: { verdict: u('integration') < w.integrationFailRate ? 'fail' : 'pass' } }
     if (call.action === 'verify') {
       const right = truth.get(call.result?.artifact) === true
       const pass = right ? u('reject') >= w.falseReject : u('detect') >= w.detect
@@ -67,7 +70,11 @@ export function createScripted({ clock, seed, world = {}, problem = {} }) {
     const artifact = `artifact:${call.activation}`
     const right = noModel || u('success') < 1 / (1 + Math.exp(-logit))
     truth.set(artifact, right)
-    return { durationMs, status: 'ok', usage, output: { artifact, claims: learnt ? [learnt] : [], discovered: right ? problem.discoveries?.[call.task] ?? [] : [] } }
+    // The fingerprint stands for the content: a stuck repair repeats the one of the first attempt.
+    const fingerprint = call.revision > 1 && draw(seed, call.task, 'stuck') < w.stuckRate ? `same:${call.task}` : artifact
+    if (call.revision === 1 && draw(seed, call.task, 'stuck') < w.stuckRate) return { durationMs, status: 'ok', usage, output: { artifact, fingerprint: `same:${call.task}`, claims: [], discovered: [] } }
+    const plan = right ? problem.plans?.[call.task] : undefined
+    return { durationMs, status: 'ok', usage, output: { artifact, fingerprint, plan, claims: learnt ? [learnt] : [], discovered: right ? problem.discoveries?.[call.task] ?? [] : [] } }
   }
 
   const written = new Map()

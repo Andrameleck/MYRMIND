@@ -69,6 +69,11 @@ const appliers = {
   'changes.recorded': (db, e, p) => db.prepare('UPDATE activations SET changes = ? WHERE mission = ? AND id = ?').run(json(p.changes), e.mission, p.activation),
   'task.quarantined': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, 'waiting') },
   'routing.decided': () => {},
+  'plan.noted': () => {},
+  'task.cancelled': (db, e, p) => setTask(db, e, p.task, 'cancelled'),
+  'task.amended': (db, e, p) => db.prepare('UPDATE tasks SET deps = ?, difficulty = ?, state = ? WHERE mission = ? AND id = ?').run(json(p.deps), p.difficulty, p.state, e.mission, p.task),
+  'task.stalled': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, 'waiting') },
+  'task.reopened': (db, e, p) => db.prepare("UPDATE tasks SET state = 'ready', revision = ?, result = NULL, producer = NULL, overtaken = NULL WHERE mission = ? AND id = ?").run(p.revision, e.mission, p.task),
   'claim.asserted': (db, e, p) => {
     db.prepare('INSERT INTO claims VALUES (?,1,?,?,?,?,?,?,?,?,?,NULL,0,NULL,NULL,?,?)').run(p.claim, e.mission, p.batch ?? null, p.author,
       p.scope, p.kind, p.text, json(p.conditions), json(p.files), 'candidate', p.reviewAfter ?? null, e.seq)

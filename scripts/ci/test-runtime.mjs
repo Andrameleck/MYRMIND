@@ -145,7 +145,7 @@ test('routing policies are interchangeable, journalled, and the same for the fou
     return decisions
   }
   for (const mode of MODES) {
-    assert.ok((await chosen(mode, { policy: 'first' })).every(d => d.resource === 'first'), mode)
+    assert.ok((await chosen(mode, { policy: 'first' })).every(d => d.resource === 'first' || d.rejected.some(r => r.why === 'avoided by the mandate')), mode)
     const multi = await chosen(mode, { policy: 'multi' })
     assert.ok(multi.some(d => d.resource === 'strong'), mode)
     assert.ok(multi.every(d => d.candidates.length && d.rejected.some(r => r.why === 'quota exhausted')), mode)

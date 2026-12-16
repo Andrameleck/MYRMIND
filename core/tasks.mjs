@@ -31,6 +31,11 @@ function release(task, counts) {
   return { type: 'task.released', payload: { task: task.id, attempts, state: attempts >= task.maxAttempts ? 'failed' : 'ready' }, version: task.revision }
 }
 
+/** Refused deliveries and failed calls of one agent on one task. */
+export const failures = (state, db, mission, agent, task) =>
+  state.activations.filter(a => a.agent === agent && a.task === task && ['error', 'timeout'].includes(a.state)).length +
+  Number(db.prepare('SELECT COUNT(*) AS n FROM observations WHERE mission = ? AND agent = ? AND task = ? AND ok = 0').get(mission, agent, task)?.n)
+
 export const taskCommands = {
   'task.propose'({ state, payload }) {
     const name = id(payload.task, 'task')
@@ -51,7 +56,7 @@ export const taskCommands = {
     } }]
   },
 
-  'task.lease'({ state, payload, now }) {
+  'task.lease'({ state, payload, now, db, mission }) {
     const task = knownTask(state, payload.task)
     need(state.agent(payload.agent) || (payload.agent === 'engine' && !MODEL_KINDS.includes(task.kind)), `agent: unknown: ${payload.agent}`)
     need(!['dormant', 'archived'].includes(state.agent(payload.agent)?.state), `agent: ${state.agent(payload.agent)?.state}`)
@@ -72,6 +77,9 @@ export const taskCommands = {
     if (state.mode === 'subagents' && state.agent(payload.agent)?.role === 'worker') {
       const batch = state.batches.find(b => b.state === 'open' && b.tasks.includes(task.id))
       need(batch, 'delegation: this task is in no open batch')
+      const mandate = state.agent(payload.agent).profile?.mandate
+      need(mandate?.task === task.id && inScope(task.writeSet, mandate.scope), 'mandate: this sub-agent has none for this task')
+      need(failures(state, db, mission, payload.agent, task.id) < mandate.maxAttempts, 'mandate: its attempts are used up')
       out.push({ type: 'batch.entered', version: task.revision, payload: { batch: batch.id, agent: payload.agent } })
     }
     return out
@@ -135,7 +143,7 @@ export const taskCommands = {
     return [{ type: 'task.ready', version: task.revision, payload: { task: task.id } }]
   },
 
-  'task.deliver'({ state, payload, author, now }) {
+  'task.deliver'({ state, payload, author, now, db, mission }) {
     const task = knownTask(state, payload.task)
     need(task.lease && task.lease.agent === author, 'lease: not held by the author')
     need(task.lease.token === payload.token, 'lease: stale token')
@@ -148,6 +156,13 @@ export const taskCommands = {
     }
     const holder = state.agent(author)
     need(state.mode !== 'squad' || !holder || inScope(task.writeSet, holder.profile?.mandate?.scope ?? []), 'mandate: no longer covers the files')
+    // The same work handed in again after a refusal is no progress: it stops here instead of being checked for ever.
+    const print = payload.result?.fingerprint
+    if (print && task.revision > 1 && db.prepare("SELECT payload FROM events WHERE mission = ? AND type = 'task.delivered'").all(mission)
+      .map(r => JSON.parse(String(r.payload))).some(d => d.task === task.id && d.result?.fingerprint === print)) {
+      return [{ type: 'task.stalled', version: task.revision, payload: { task: task.id, fingerprint: print } },
+        { type: 'user.notified', version: task.revision, payload: { task: task.id, reason: 'The same result was handed in again after a refusal: the approach has to change.' } }]
+    }
     // Validation impossible in this mode: keep responsibility and the proof requirement, give the files back.
     const park = task.peerReview && state.mode === 'agent'
     const model = MODEL_KINDS.includes(task.kind) ? text(payload.model, 'model') : null

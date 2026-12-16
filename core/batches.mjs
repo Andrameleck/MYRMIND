@@ -1,6 +1,7 @@
 // Delegation: a batch freezes what its sub-agents can know; only the parent publishes, at the join.
 import { need, id, list } from './validate.mjs'
 import { allClaims } from './knowledge.mjs'
+import { incident } from './plan.mjs'
 
 const parent = ctx => ctx.author === 'engine' || ctx.state.agent(ctx.author)?.role === 'orchestrator'
 
@@ -28,7 +29,18 @@ export const batchCommands = {
     need(parent(ctx), 'batch: only the orchestrator integrates')
     const batch = state.batches.find(b => b.id === payload.batch)
     need(batch?.state === 'open', 'batch: not open')
-    need(batch.tasks.every(t => ['done', 'failed', 'cancelled'].includes(state.task(t).state)), 'batch: its tasks are not over')
+    // A quarantined or stalled task waits for the user: the rest of the batch is not held back by it.
+    need(batch.tasks.every(t => ['done', 'failed', 'cancelled'].includes(state.task(t).state) || incident(db, ctx.mission, state.task(t))), 'batch: its tasks are not over')
+    // Two local successes do not make an integration: several deliveries with files are checked together.
+    const delivered = batch.tasks.map(t => state.task(t)).filter(t => t.state === 'done' && t.writeSet.length)
+    if (delivered.length > 1) {
+      const run = state.activation(payload.execution)
+      need(run && run.action === 'integrate' && run.follow?.batch === batch.id && run.state === 'ok' && run.verdict, 'batch: no finished integration check')
+      if (run.verdict === 'fail') {
+        const fix = state.task(payload.fix)
+        need(fix && fix.state !== 'done' && delivered.every(t => t.criteria.every(c => fix.criteria.includes(c))), 'batch: a failed integration needs a correction task covering its criteria')
+      }
+    }
     need(!state.inFlight().some(a => batch.tasks.includes(a.task)), 'batch: calls have not ended')
     const pending = allClaims(db).filter(c => c.batch === batch.id && c.mission === ctx.mission)
     const reject = new Set(list(payload.reject, 'reject'))

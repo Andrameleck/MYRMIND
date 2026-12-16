@@ -30,7 +30,7 @@ Chosen under the message box:
 - **Solo**: the orchestrator works alone.
 - **Delegation**: independent tasks, in parallel.
 - **Team**: members with roles, led by the orchestrator, that talk directly and share a spec and tickets.
-- **Hive**: coordination inspired by stigmergy: agents claim tasks in a shared environment and check each other.
+- **Hive**: coordination inspired by stigmergy: a swarm of small agents chooses needs in a shared environment; each delivery raises its check, each defect its repair.
 
 Hive is the current default setting; none has been shown to perform better than the others.
 

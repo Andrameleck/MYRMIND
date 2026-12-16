@@ -84,6 +84,8 @@ La réaction s'éteint quand il ne reste aucun besoin et que tout est vérifié.
 - **Étape 3, avancée en 0.3.54** : un wiki par conversation (`.myrmind/wiki/<conversation>/`, consignes dans `dsh/wiki.md`), la vue **Wiki**, et un journal d'usage propre à la conversation. Restent : le nettoyage périodique, et le suivi de l'auteur et de la confirmation de chaque page.
 - **Étape 5, avancée en 0.3.61** : Team reçoit le wiki. Les décisions, objections et rapports y sont écrits par le programme, car les petits modèles ignorent la consigne. Essai réel (Haiku, « Approve for me », 12 minutes, environ 570 000 tokens pondérés pour une fonction de quelques lignes) : le vérificateur a trouvé un vrai cas limite, corrigé avant la clôture. Le coût et la durée restent à comparer à la Délégation.
 
+- **Étape 6, faite** : le Hive est réécrit à partir de sa définition (`forum/hive.mjs`), à la place de l'ancien (récupérable dans git, comme la « colonie »). Une seule unité, le besoin ; la vérification et la réparation sont des besoins créés par le programme. Le programme n'exécute lui-même les tests qu'en « Full access » : sinon la vérificatrice les lance dans son propre bac à sable. Testé avec des agents simulés ; pas encore avec de vrais modèles, ni mesuré.
+
 ## Explorer le wiki dans l'interface
 
 Un bouton **Wiki**, dans la ligne du haut de la fenêtre, ouvre le wiki de la conversation, qui se construit au fil du travail :

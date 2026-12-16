@@ -1,6 +1,6 @@
 // Why an agent consumes what it does: how its context grows, what its tool calls are for, and what fills the context
 // (the longest tool outputs, the files read). Built from the stream the meter already reads: no model call.
-const KINDS = [['tasks', /hive_next$/], ['waiting', /(hive_listen|forum_wait)$/], ['checking', /hive_check$/], ['talking', /(hive_|forum_)\w+$/]]
+const KINDS = [['tasks', /hive_(next|take)$/], ['waiting', /forum_wait$/], ['checking', /hive_check$/], ['talking', /(hive_|forum_)\w+$/]]
 const FILE = /(?:^|[\s"'=])((?:[\w.@-]+\/)*[\w.@-]+\.(?:md|txt|js|mjs|cjs|ts|tsx|jsx|json|py|r|R|cpp|c|h|rs|go|java|css|html|ya?ml|toml|sh))(?=$|[\s"';:|)])/g
 const READS = /^(Read|Bash)$/
 const TOP = 3

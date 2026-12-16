@@ -1,6 +1,0 @@
- open ──► claimed ──► review ──► done ──► frees the tasks that waited for it
-  ▲          │           │
-  │          │           └── rejected, with the evidence ──┐
-  │          ├── silent for 15 minutes ────────────────────┤
-  │          └── asks for help: sub-tasks first ───────────┤
-  └────────────────────────────────────────────────────────┘

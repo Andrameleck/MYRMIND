@@ -142,13 +142,13 @@ export function apply(ctx) {
       if (spec.env.CLAUDE_CONFIG_DIR) {
         const tools = hive
           ? [CLAUDE_TOOLS, '--strict-mcp-config', '--mcp-config',
-              JSON.stringify({ mcpServers: { forum: { command: process.execPath, args: [hive], env: { FORUM_AGENT: 'claude', ...(spec.env.HARNESS_NO_RUN ? { FORUM_CANNOT_RUN: '1' } : {}) } } } })]
+              JSON.stringify({ mcpServers: { forum: { command: process.execPath, args: [hive], env: { FORUM_AGENT: 'claude', ...(spec.env.HARNESS_NO_RUN ? { FORUM_CANNOT_RUN: '1' } : {}), ...(spec.env.HARNESS_FULL ? { HARNESS_FULL: '1' } : {}) } } } })]
           : [CLAUDE_TOOLS]
         spec = { ...spec, argv: [...spec.argv, '--tools', ...tools, ...dirs.flatMap(d => ['--add-dir', d]), ...(lean ? ['--append-system-prompt', lean] : [])] }
       }
       else {
         if (lean) spec = { ...spec, argv: [...spec.argv, '-c', `developer_instructions=${JSON.stringify(lean)}`] }
-        if (hive) spec = { ...spec, argv: [...spec.argv, '-c', `mcp_servers.forum.command=${JSON.stringify(process.execPath)}`, '-c', `mcp_servers.forum.args=${JSON.stringify([hive])}`, '-c', 'mcp_servers.forum.env.FORUM_AGENT="codex"', '-c', 'mcp_servers.forum.tool_timeout_sec=600'] }
+        if (hive) spec = { ...spec, argv: [...spec.argv, '-c', `mcp_servers.forum.command=${JSON.stringify(process.execPath)}`, '-c', `mcp_servers.forum.args=${JSON.stringify([hive])}`, '-c', 'mcp_servers.forum.env.FORUM_AGENT="codex"', ...(spec.env.HARNESS_FULL ? ['-c', 'mcp_servers.forum.env.HARNESS_FULL="1"'] : []), '-c', 'mcp_servers.forum.tool_timeout_sec=600'] }
         if (spec.env.HARNESS_CODEX_SANDBOX) spec = { ...spec, argv: [...spec.argv, '-c', `sandbox_mode=${JSON.stringify(spec.env.HARNESS_CODEX_SANDBOX)}`] }
         if (dirs.length) spec = { ...spec, argv: [...spec.argv, '-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(dirs)}`] }
       }

@@ -425,7 +425,8 @@ function hiveActivity(cwd, ids) {
     try { hive = JSON.parse(fs.readFileSync(path.join(cwd, '.scratch', id, 'hive.json'), 'utf8')) } catch { return [] }
     const traces = {}
     for (const t of hive.traces) traces[t.type] = (traces[t.type] ?? 0) + 1
-    const tasks = hive.tasks.map(t => ({ id: t.id, title: t.title, level: t.level, status: t.status, author: t.author ?? t.owner,
+    // Checks are not work of their own: they show as the checker of what they checked.
+    const tasks = hive.tasks.filter(t => t.kind !== 'verify').map(t => ({ id: t.id, title: t.title, level: t.level, status: t.status, author: t.author ?? t.owner,
       checker: hive.traces.findLast(x => x.type === 'verified' && x.task === t.id)?.by, rejected: t.failures.length }))
     return [[id, { tasks, traces }]]
   }))

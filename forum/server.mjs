@@ -625,9 +625,8 @@ const TOOLS = {
 }
 
 // Hive mode has its own tools; the team tools are for the other forum mode.
-const HIVE = hiveTools({ dir: DIR, agent: AGENT, locked, roles: ROLES })
+const HIVE = hiveTools({ dir: DIR, agent: AGENT, locked })
 const hiveMode = () => {
-  if (process.env.HARNESS_COLONY) return true // started by forum/colony.mjs, whatever the settings say
   if (process.env.HARNESS_MODE) return process.env.HARNESS_MODE === 'hive' // given with the agent: the file below may be another installation's
   try { return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'providers.json'), 'utf8')).orchestrator?.mode === 'hive' } catch { return false }
 }

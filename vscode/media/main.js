@@ -202,7 +202,7 @@ $('input').onkeydown = e => {
 }
 // [mode, name, what it means, drawing]: a honeycomb, agents talking, a hand-out to several, a lone agent.
 const MODE_LIST = [
-  ['hive', 'Hive', 'Agents take tasks by themselves, see what the others do, and check each other.', 'M8 1.5l2.8 1.6v3.2L8 7.9L5.2 6.3V3.1zM5.2 7.9L8 9.5v3.2l-2.8 1.6l-2.8-1.6V9.5zM10.8 7.9l2.8 1.6v3.2l-2.8 1.6L8 12.7V9.5z'],
+  ['hive', 'Hive', 'A swarm of small agents: each picks a need, and what it leaves triggers the next ones.', 'M8 1.5l2.8 1.6v3.2L8 7.9L5.2 6.3V3.1zM5.2 7.9L8 9.5v3.2l-2.8 1.6l-2.8-1.6V9.5zM10.8 7.9l2.8 1.6v3.2l-2.8 1.6L8 12.7V9.5z'],
   ['squad', 'Team', 'Agents discuss with each other on the forum.', 'M1.8 2.8h8.4v6H6.4L3.6 11V8.8H1.8zM12 6h2.2v6h-1.6v2.2L9.8 12H7.4v-1'],
   ['subagents', 'Delegation', 'Independent tasks go, in parallel, to agents that do not talk to each other.', 'M8 2v4M3 10V8.5L8 6l5 2.5V10M8 6v4M3 11.2v2M8 11.2v2M13 11.2v2'],
   ['agent', 'Solo', 'The orchestrator does everything itself.', 'M8 2.3a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4M3 14c0-2.8 2.2-4.6 5-4.6s5 1.8 5 4.6'],
@@ -627,10 +627,10 @@ const count = (n, name) => el('div', { className: 'figure' }, el('b', { textCont
 const counts = list => el('div', { className: 'counts' }, ...list.map(([name, n]) => count(n, name)))
 function activity(requests) {
   const hives = Object.values(state.hives ?? {}).map(({ tasks, traces }) => panel('Hive activity',
-    counts([['claimed and delivered', traces.delivered ?? 0], ['checks passed', traces.verified ?? 0], ['rejected', traces.rejected ?? 0],
-      ['questions', traces.ask ?? 0], ['objections', traces.objection ?? 0], ['discoveries', traces.discovery ?? 0], ['dead ends', traces.deadend ?? 0],
-      ['file edits', traces.edit ?? 0], ['calls to orchestrator', traces.need ?? 0], ['its decisions', traces.decision ?? 0]]),
-    el('table', { className: 'tasks' }, el('tr', {}, ...['Task', 'Level', 'Author', 'Checked by', 'Rejected', 'State'].map(c => el('th', { textContent: c }))),
+    counts([['delivered', traces.delivered ?? 0], ['checks passed', traces.verified ?? 0], ['rejected', traces.rejected ?? 0],
+      ['evaporated needs', traces.evaporated ?? 0], ['discoveries', traces.discovery ?? 0], ['dead ends', traces.deadend ?? 0],
+      ['questions to the queen', traces.ask ?? 0], ['her decisions', traces.decision ?? 0]]),
+    el('table', { className: 'tasks' }, el('tr', {}, ...['Need', 'Level', 'Author', 'Checked by', 'Rejected', 'State'].map(c => el('th', { textContent: c }))),
       ...tasks.map(t => el('tr', { title: t.title }, ...[t.id, t.level ?? 'medium', t.author ?? '—', t.checker ?? '—', `${t.rejected}`, t.status].map(c => el('td', { textContent: c })))))))
   const threads = new Set(requests.map(r => r.squadThread).filter(Boolean))
   const teams = [...threads].map(id => {

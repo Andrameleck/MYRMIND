@@ -106,7 +106,7 @@ The agents follow [Matt Pocock's skills](https://github.com/mattpocock/skills) (
 | `config/providers.json` | single source: providers, models, orchestrator (local, not in git) |
 | `lib/` | configuration generation, presets, quotas, health, keys, skills |
 | `dsh/` | orchestrator policies and dsh patches (some files generated) |
-| `forum/` | forum MCP server (`server.mjs`), Hive (`hive.mjs`), roles, tones |
+| `forum/` | forum MCP server (`server.mjs`), Hive (`hive.mjs`), roles |
 | `plugins/` | orchestrator adapter, token metering, mid-turn comments, test model |
 | `vscode/` | the extension (interface, session, first-launch setup) |
 | `scripts/` | installation, launch, packaging, tests |

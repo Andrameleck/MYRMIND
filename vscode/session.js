@@ -109,6 +109,11 @@ class Session {
     const before = this.state.messages.length
     this.state.messages.push({ who: 'user', text, ...(files.length && { files: names }) })
     const input = this.resumeNote() + text + attachmentNote(files)
+    // Claude agents of a team cannot run a command at this level: nobody can run the tests.
+    if (request.mode === 'squad' && config.permissionsOf(loaded) === 'project' && !this.state.warnedRun) {
+      this.state.warnedRun = true
+      this.state.messages.push({ who: 'notice', text: '⚠️ Team in “Project only”: the Claude agents edit files but cannot run commands, so nobody can run the tests. Choose “Approve for me” for a team that builds and checks.' })
+    }
     this.state.resumed = false
     const chosen = loaded.agents?.find(a => a.id === loaded.orchestrator?.agent)
     if (request.mode !== 'agent' || !['claude', 'codex'].includes(chosen?.type)) return this.runDsh(request, input, before, writable)

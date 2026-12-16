@@ -133,6 +133,7 @@ function write({ thread, type, message, to, as, done, lesson }, charter = false)
     const who = signature(text, as).replace(/ \(.*\)$/, '')
     if (done === true) mark(thread, who, 'done')
     if (!charter) record(thread, type, body, who, done === true)
+    if (!charter && charters(text).length && (['decision', 'objection', 'resolved'].includes(type) || done === true)) keep(who, body, done === true && type !== 'decision' && type !== 'resolved' ? 'report' : type)
     if (lesson) addLesson(lesson)
     return `posted entry [${n}] in thread ${thread}`
   })
@@ -529,17 +530,20 @@ function reportForSilent(thread, text) {
   }
 }
 
-function keep(name, said) {
+// What the team decides, objects to and reports goes to the wiki of the conversation, whatever the models do.
+function keep(name, said, type = 'report') {
   try {
     const dir = readFileSync(resolve('.myrmind', 'current'), 'utf8').trim()
     if (!/^\.myrmind\/wiki\/[a-z0-9-]+$/i.test(dir)) return
-    const page = `report-${slugOf(name)}.md`
+    const shared = type !== 'report'
+    const page = shared ? 'team-decisions.md' : `report-${slugOf(name)}.md`
+    const title = shared ? 'Decisions and objections of the team' : `Reports of ${name}`
     const at = stamp()
-    appendFileSync(resolve(dir, page), `${existsSync(resolve(dir, page)) ? '' : `# Reports of ${name}\n`}\n## ${at}\n\n${cut(said.trim(), 4000)}\n`)
+    appendFileSync(resolve(dir, page), `${existsSync(resolve(dir, page)) ? '' : `# ${title}\n`}\n## ${at}${shared ? ` ${type} (${name})` : ''}\n\n${cut(said.trim(), 4000)}\n`)
     const index = resolve(dir, 'index.md')
     const listed = existsSync(index) ? readFileSync(index, 'utf8') : '# Index\n'
-    if (!listed.includes(`(${page})`)) writeFileSync(index, `${listed.trimEnd()}\n- [Reports of ${name}](${page})\n`)
-    appendFileSync(resolve(dir, 'log.md'), `- ${at} report of ${name} added\n`)
+    if (!listed.includes(`(${page})`)) writeFileSync(index, `${listed.trimEnd()}\n- [${title}](${page})\n`)
+    appendFileSync(resolve(dir, 'log.md'), `- ${at} ${shared ? `${type} of ${name}` : `report of ${name}`} added\n`)
   } catch {}
 }
 
@@ -624,6 +628,7 @@ const TOOLS = {
 const HIVE = hiveTools({ dir: DIR, agent: AGENT, locked, roles: ROLES })
 const hiveMode = () => {
   if (process.env.HARNESS_COLONY) return true // started by forum/colony.mjs, whatever the settings say
+  if (process.env.HARNESS_MODE) return process.env.HARNESS_MODE === 'hive' // given with the agent: the file below may be another installation's
   try { return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'providers.json'), 'utf8')).orchestrator?.mode === 'hive' } catch { return false }
 }
 // The human posts with forum_post in every mode (from the extension).

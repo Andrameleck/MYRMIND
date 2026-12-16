@@ -82,6 +82,7 @@ La réaction s'éteint quand il ne reste aucun besoin et que tout est vérifié.
 - **Étape 1** : faite en 0.3.53 (`vscode/solo.js`). En Solo avec un modèle Claude, le chat est Claude Code lui-même, avec sa session reprise. 
 - **Étape 2** : faite en 0.3.56. Codex est lui-même en Solo, avec sa session reprise. Les modèles par API gardent le moteur de MYRMIND, avec des consignes réduites à celles d'un chat.
 - **Étape 3, avancée en 0.3.54** : un wiki par conversation (`.myrmind/wiki/<conversation>/`, consignes dans `dsh/wiki.md`), la vue **Wiki**, et un journal d'usage propre à la conversation. Restent : le nettoyage périodique, et le suivi de l'auteur et de la confirmation de chaque page.
+- **Étape 5, avancée en 0.3.61** : Team reçoit le wiki. Les décisions, objections et rapports y sont écrits par le programme, car les petits modèles ignorent la consigne. Essai réel (Haiku, « Approve for me », 12 minutes, environ 570 000 tokens pondérés pour une fonction de quelques lignes) : le vérificateur a trouvé un vrai cas limite, corrigé avant la clôture. Le coût et la durée restent à comparer à la Délégation.
 
 ## Explorer le wiki dans l'interface
 

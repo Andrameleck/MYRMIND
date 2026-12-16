@@ -162,7 +162,10 @@ export function apply(ctx) {
       identify(child.stdin, agent, found => { instance ??= found })
       let rest = ''
       let last = '' // its final words
-      child.on?.('close', () => reportEnd(instance, last))
+      // The handle of the shared subprocess service has a "done" promise; a plain process, a "close" event.
+      const over = () => reportEnd(instance, last)
+      if (child.done?.then) child.done.then(over, over)
+      else child.on?.('close', over)
       child.stdout.on('data', data => {
         const lines = (rest + data).split('\n')
         rest = lines.pop()

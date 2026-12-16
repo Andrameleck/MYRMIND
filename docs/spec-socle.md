@@ -1,6 +1,6 @@
-# MYRMIND : spécification du socle commun (v0.4, validée)
+# MYRMIND : spécification du socle commun (v0.5 : v0.4 validée, plus le §16 à valider)
 
-Références : [Solo](models/MYRMIND_SOLO_modele_individuel.pdf) (« S p.N »), [Délégation](models/MYRMIND_DELEGATION_modele_delegation.pdf) (« D p.N »), [Hive](models/MYRMIND_HIVE_modele_stigmergique.pdf) (« H p.N »), [Team](models/MYRMIND_TEAM_modele_organisationnel.pdf) (« T p.N »), et les précisions de l'auteur du 16 décembre 2026. Les identifiants techniques des modes sont conservés : `agent` (Solo), `subagents` (Délégation), `squad` (Team), `hive` (Hive).
+Références : [Solo](models/MYRMIND_SOLO_modele_individuel.pdf) (« S p.N »), [Délégation](models/MYRMIND_DELEGATION_modele_delegation.pdf) (« D p.N »), [Hive](models/MYRMIND_HIVE_modele_stigmergique.pdf) (« H p.N »), [Team](models/MYRMIND_TEAM_modele_organisationnel.pdf) (« T p.N »), [CORE](models/MYRMIND_CORE_vision_et_efficience_cognitive.pdf) (« C p.N », document fondateur transversal, voir §16), et les précisions de l'auteur du 16 décembre 2026. Les identifiants techniques des modes sont conservés : `agent` (Solo), `subagents` (Délégation), `squad` (Team), `hive` (Hive).
 
 Point de départ : version 0.3.63 (commit `95383a9`). Les phases 2 et 3 (§12) sont les premières à être implémentées, à côté du code actuel, qui ne change pas. Toutes les valeurs numériques sont des réglages de départ, non calibrés.
 
@@ -566,3 +566,33 @@ Jusqu'à la phase 6, les modes actuels restent ceux que l'on utilise, avec en pl
 | 9 | Aucun budget en Solo ni en Délégation | limite souple commune | 7 |
 | 10 | Hive : besoins et castes, sans signaux, seuils ni population élastique | §9.1 | 5 |
 | 11 | Team : grades, forum et tickets, sans compétences mesurées ni mandats versionnés | §9.2 | 6 |
+
+## 16. Vision CORE : efficience cognitive (ajout v0.5, à valider)
+
+CORE fixe la finalité : la valeur vérifiée produite au regard de tout ce qu'elle a coûté, tentatives échouées comprises (C p.5). L'organisation, la mémoire et l'allocation des ressources en sont les trois leviers. Il complète les quatre documents et ne les remplace pas. Les mécanismes qu'il décrit sont une cible, rien n'en est implémenté hormis le coût par succès dans le simulateur.
+
+### 16.1 Ce qu'il ajoute
+
+| Élément | Contenu | Module |
+|---|---|---|
+| Registre des ressources (C p.7) | modèle, accès, fournisseur et adaptateur distincts ; capacités déclarées, puis qualité **observée** par domaine et difficulté, avec effectif et date ; identifiants secrets hors wiki et traces | `core/registry` |
+| Descripteur d'action (C p.6) | volume, complexité, expertise, nouveauté, criticité, vérifiabilité, réversibilité, dépendances ; versionné, avec son incertitude | `core/router` |
+| Cognitive Router (C p.8-10) | 1. une procédure déterministe suffit-elle ? 2. éliminer les accès interdits ou incapables ; 3. classer `U = q̂ − λC·ĉ − λD·d̂ − λR·r̂ − λO·ô` ; 4. réserver ; 5. exécuter et mesurer ; 6. réévaluer sans boucler. Il ne décide ni de la population ni du succès, et explique son choix et ses rejets | `core/router` |
+| Contraintes et préférences | local seulement, pas de transfert, exigence de qualité : contraintes strictes qu'aucun repli n'assouplit ; qualité, économie, rapidité : pondérations | `core/router`, `permissions` |
+| Repli (C p.9) | quota : autre accès au même modèle ; raisonnement : autre modèle ou découpage ; donnée manquante : l'acquérir ; permission refusée : jamais de contournement | `core/router` |
+| Époque d'organisation (C p.16) | un changement de mode ouvre une nouvelle époque ; les écritures tardives de l'ancienne sont refusées | complète le §3.5 |
+| Protocole (C p.17-19) | hypothèses H1 à H6, jeux de calibrage et de test séparés, coût par succès sur toutes les tentatives, effectif maximal et effectif mobilisé journalisés | `sim/` |
+
+### 16.2 Plan proposé
+
+Le §12 suit déjà les étapes 1 à 4 de CORE (C p.20). S'ajoutent : le registre dès la phase 7 (avec les adaptateurs), une phase 7 bis « routage à règles configurables, testé à budget égal », l'apprentissage en phase 9, la sélection automatique de mode en dernier. Aucun routage appris avant des observations réelles.
+
+### 16.3 Écarts entre CORE et le socle actuel
+
+| N° | CORE | Socle des phases 2 et 3 | Quand |
+|---|---|---|---|
+| C1 | une action déterministe s'exécute sans modèle | toute activation exige un modèle et une réservation d'au moins 1 | phase 4 |
+| C2 | époque d'organisation | les jetons de bail écartent les écritures tardives sur les tâches, rien d'autre | avec le changement de mode |
+| C3 | registre : version et accès du modèle | les observations ne gardent qu'un nom de modèle | phase 7 |
+| C4 | descripteur d'action | difficulté, domaine et criticité seulement | phase 7 bis |
+| C5 | coût financier, énergie, délai dans l'objectif | tokens pondérés et durée seulement | phase 7 |

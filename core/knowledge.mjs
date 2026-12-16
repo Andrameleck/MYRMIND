@@ -219,9 +219,11 @@ export const knowledgeCommands = {
   },
 }
 
-/** The strength of what supports the current revision: 0 none, 1 its author's report, 2 another, 3 a test or the user. */
+/** The strength of what supports the current revision: 0 none, 1 a file or source its author cites, 2 cited by another,
+ *  3 a test, a verdict or the user. What anyone merely reports is kept and supports nothing. A citation is identifiable;
+ *  the engine does not judge whether it is relevant. */
 export function strength(db, claim) {
-  const row = db.prepare('SELECT COALESCE(MAX(strength), 0) AS s FROM evidence WHERE claim = ? AND revision = ?').get(claim.id, claim.revision)
+  const row = db.prepare("SELECT COALESCE(MAX(strength), 0) AS s FROM evidence WHERE claim = ? AND revision = ? AND type <> 'report'").get(claim.id, claim.revision)
   return Math.max(Number(row?.s), claim.review?.strength ?? 0)
 }
 
@@ -267,8 +269,22 @@ export function failureClaim(db, { state, task, mission, author, method, evidenc
   return [
     { type: 'claim.asserted', version: 1, payload: { claim: name, author: task.producer, scope: 'mission', kind: 'failure', text: text_, conditions: conds,
       files: [], batch: batch?.id ?? null, reviewAfter: null } },
-    { type: 'evidence.attached', version: 1, payload: { evidence: `evidence-${name}`, claim: name, revision: 1, type: 'report',
+    { type: 'evidence.attached', version: 1, payload: { evidence: `evidence-${name}`, claim: name, revision: 1, type: 'verdict',
       ref: list(evidence, 'evidence')[0] ?? `${method} by ${author}`, author, strength: method === 'test' || method === 'user' ? 3 : author === task.producer ? 1 : 2 } },
+  ]
+}
+
+/** What a passed test establishes, and nothing more: that this revision of the task passed it. */
+export function resultClaim(db, { state, task, mission, execution }) {
+  const name = `result-${mission}-${task.id}-${task.revision}`
+  if (getClaim(db, name)) return []
+  const batch = state.batches.find(b => b.state === 'open' && b.tasks.includes(task.id))
+  return [
+    { type: 'claim.asserted', version: 1, payload: { claim: name, author: task.producer, scope: 'mission', kind: 'result',
+      text: `Passed: task "${task.title}" (revision ${task.revision}) passed its test check.`, conditions: { mission, task: task.id, revision: task.revision },
+      files: [], batch: batch?.id ?? null, reviewAfter: null } },
+    { type: 'evidence.attached', version: 1, payload: { evidence: `evidence-${name}`, claim: name, revision: 1, type: 'verdict', ref: execution, author: 'engine', strength: 3 } },
+    { type: 'claim.reviewed', version: 1, payload: { claim: name, review: { method: 'executable_test', reviewer: 'engine', strength: 3 } } },
   ]
 }
 

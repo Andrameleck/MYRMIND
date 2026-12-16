@@ -13,6 +13,7 @@ const budget = b => ({
   tokens: number(b?.tokens, 'budget.tokens', 1),
   maxActivations: int(b?.maxActivations, 'budget.maxActivations', 1),
   maxConcurrent: int(b?.maxConcurrent, 'budget.maxConcurrent', 1),
+  ...(b.maxModelCalls === undefined ? {} : { maxModelCalls: int(b.maxModelCalls, 'budget.maxModelCalls', 1) }),
   // Tools and scripts: how many at once, and how long in all.
   ...(b.maxTools === undefined ? {} : { maxTools: int(b.maxTools, 'budget.maxTools', 1) }),
   ...(b.toolMs === undefined ? {} : { toolMs: int(b.toolMs, 'budget.toolMs', 1) }),
@@ -40,6 +41,7 @@ export const missionCommands = {
     need(!(payload.params?.registry && payload.params?.resources), 'mission: a registry or a list of resources, not both')
     const params = payload.params?.registry ? { ...payload.params, resources: expand(payload.params.registry) } : payload.params ?? {}
     params.resources?.forEach(resource)
+    for (const [kind, w] of Object.entries(params.weights ?? {})) number(w, `weights.${kind}`, 0)
     need(ROUTING.includes(payload.params?.routing?.policy ?? 'first'), `routing: one of ${ROUTING.join(', ')}`)
     need(SESSIONS.includes(payload.params?.sessions ?? 'stateless'), `sessions: one of ${SESSIONS.join(', ')}`)
     return [{ type: 'mission.created', version: 1, mode: payload.mode, payload: {

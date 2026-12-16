@@ -18,7 +18,7 @@ import { MODES } from '../../strategies/rules.mjs'
 
 const status = (s, id) => getClaim(s.engine.db, id).status
 const assertClaim = (s, author, claim, text, extra = {}) => s.ok('claim.assert', author, { claim, kind: 'fact', text, ...extra })
-const prove = (s, author, claim, type = 'report', ref = 'log:1') => s.ok('evidence.attach', author, { claim, type, ref, revision: getClaim(s.engine.db, claim).revision })
+const prove = (s, author, claim, type = 'file', ref = 'log:1') => s.ok('evidence.attach', author, { claim, type, ref, revision: getClaim(s.engine.db, claim).revision })
 const sameAfterReplay = s => assert.deepEqual(dump(replay(s.engine.events())), dump(s.engine.db))
 
 test('a model can not raise its own standing: statuses follow the evidence', () => {
@@ -40,6 +40,10 @@ test('a model can not raise its own standing: statuses follow the evidence', () 
   assertClaim(s, 'a', 'h', 'Maybe the cache is the cause', { kind: 'hypothesis' })
   prove(s, 'a', 'h')
   assert.equal(status(s, 'h'), 'candidate')
+  assertClaim(s, 'a', 'said', 'Trust me on this one')
+  prove(s, 'a', 'said', 'report')
+  prove(s, 'b', 'said', 'report')
+  assert.equal(status(s, 'said'), 'candidate', 'reports, even agreeing, support nothing')
   s.no(/already known/, 'claim.assert', 'b', { kind: 'fact', text: '  the SOLVER conserves mass ', conditions: { version: 2 } })
   s.no(/only the user writes/, 'claim.assert', 'a', { kind: 'fact', text: 'x', scope: 'project' })
   s.no(/at most/, 'claim.assert', 'a', { kind: 'fact', text: 'x'.repeat(2001) })
@@ -290,7 +294,7 @@ test('knowledge survives from one mode to every other', () => {
     const context = buildContext(first.engine.db, first.engine.view(mission), { agent: `lead-${i}`, task: 't' })
     found.push(context.claims.length)
     run('claim.assert', `lead-${i}`, { claim: `k-${mode}`, kind: 'method', text: `water balance solver method found in ${mode}` })
-    run('evidence.attach', `lead-${i}`, { claim: `k-${mode}`, type: 'report', ref: 'r', revision: 1 })
+    run('evidence.attach', `lead-${i}`, { claim: `k-${mode}`, type: 'file', ref: 'r', revision: 1 })
     run('claim.assert', `lead-${i}`, { claim: `raw-${mode}`, kind: 'hypothesis', text: `water balance solver guess ${mode}` })
     run('mission.close', 'engine', { status: 'FAILED' })
   }

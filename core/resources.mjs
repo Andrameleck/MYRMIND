@@ -37,6 +37,8 @@ export function refusal(state, { agent, action, kind, estimate, estimateMs, mode
   const { spent, reserved, toolMs, limit, started } = ledger(state)
   const { maxActivations, maxConcurrent, maxTools = 8, toolMs: toolLimit } = state.budget
   if (started >= maxActivations) return 'activations: limit reached'
+  // Calls to a model can be capped apart: a test or a script is an activation too, and is not one of them.
+  if (MODEL_KINDS.includes(kind) && state.budget.maxModelCalls !== undefined && state.activations.filter(a => MODEL_KINDS.includes(a.kind)).length >= state.budget.maxModelCalls) return 'activations: model calls limit reached'
   if (!MODEL_KINDS.includes(kind)) {
     if (kind !== 'human' && state.inFlight().filter(a => !MODEL_KINDS.includes(a.kind) && a.kind !== 'human').length >= maxTools) return 'tools: all slots busy'
     if (toolLimit !== undefined && toolMs + estimateMs > toolLimit) return 'budget: tool time exceeded'

@@ -119,3 +119,28 @@ test('solo and delegation: a question to the user is answered by the user and th
   s.ok('task.answer', 'user', { task: 't1', content: 'millimetres' })
   assert.equal(s.view().task('t1').state, 'ready')
 })
+
+test('calls to a model are capped apart from tests, and the budget counts with the weights of the mission', () => {
+  const s = setup({ mode: 'agent', agents: ['solo'], budget: { maxModelCalls: 1 }, params: { weights: { input: 1, cacheRead: 1, output: 1 } } })
+  const token = s.lease('t1', 'solo')
+  s.start('x', 'solo', 't1')
+  s.finish('x', 'ok', { input: 100, cacheRead: 40, output: 10, reasoning: 4 })
+  assert.equal(s.view().activation('x').charged, 150)
+  s.ok('task.deliver', 'solo', { task: 't1', token, revision: 1, model: 'x', result: {} })
+  s.no(/model calls limit/, 'activation.start', 'engine', { activation: 'y', agent: 'solo', task: 't1', action: 'verify', model: 'x', estimate: 1 })
+  s.ok('activation.start', 'engine', { activation: 'z', agent: 'engine', task: 't1', action: 'verify', kind: 'deterministic' })
+})
+
+test('knowledge: a report supports nothing, a passed test records a validated result by itself', () => {
+  const s = setup({ mode: 'agent', agents: ['solo'] })
+  s.ok('claim.assert', 'solo', { claim: 'said', kind: 'method', text: 'the model says so' })
+  s.ok('evidence.attach', 'solo', { claim: 'said', type: 'report', ref: 'my word', revision: 1 })
+  const status = () => Object.fromEntries(s.engine.db.prepare('SELECT id, status FROM claims').all().map(c => [c.id, c.status]))
+  assert.equal(status().said, 'candidate')
+  const token = s.lease('t1', 'solo')
+  s.start('x', 'solo', 't1')
+  s.finish('x')
+  s.ok('task.deliver', 'solo', { task: 't1', token, revision: 1, model: 'x', result: {} })
+  s.ok(...s.verdict('t1', 'engine', 'test'))
+  assert.deepEqual(status(), { said: 'candidate', 'result-m-t1-1': 'validated' })
+})

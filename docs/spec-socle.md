@@ -190,7 +190,7 @@ Les assertions `rejected`, `stale` et `superseded` sont conservées comme histor
 | hypothèse | reste `candidate` avec son protocole de vérification |
 | échec | conditions exactes, symptôme, limites |
 
-**Qui peut valider :** `supported` = une preuve pertinente rapportée par son auteur. `validated` = un test exécuté par le moteur, un contrôle d'un autre agent, une source externe vérifiée, ou l'utilisateur. Une auto-confirmation ne valide rien, même en Solo ; l'accord de plusieurs agents non plus. Une contradiction ne dégrade une connaissance que si elle est étayée : une contradiction sans preuve reste une assertion `candidate` liée par `contradicts`, et la connaissance visée garde son statut. Elle passe en `disputed` seulement si la preuve adverse est au moins aussi crédible que la sienne (test exécuté ou utilisateur > autre agent ou source vérifiée > preuve rapportée par l'auteur > aucune) **et** si les conditions de validité des deux sont compatibles ; deux résultats obtenus sous des conditions différentes coexistent. Un fichier cité qui change les rend `stale` ; une correction crée une révision liée ; les rejets restent consultables. Les mises à jour concurrentes exigent la révision attendue.
+**Qui peut valider :** `supported` = un élément probant identifiable (fichier ou source cités, exécution, verdict, décision de l'utilisateur) ; un simple rapport, même concordant, laisse l'assertion `candidate` (§23). `validated` = un test exécuté par le moteur, un contrôle d'un autre agent, une source externe vérifiée, ou l'utilisateur. Une auto-confirmation ne valide rien, même en Solo ; l'accord de plusieurs agents non plus. Une contradiction ne dégrade une connaissance que si elle est étayée : une contradiction sans preuve reste une assertion `candidate` liée par `contradicts`, et la connaissance visée garde son statut. Elle passe en `disputed` seulement si la preuve adverse est au moins aussi crédible que la sienne (test exécuté ou utilisateur > autre agent ou source vérifiée > preuve rapportée par l'auteur > aucune) **et** si les conditions de validité des deux sont compatibles ; deux résultats obtenus sous des conditions différentes coexistent. Un fichier cité qui change les rend `stale` ; une correction crée une révision liée ; les rejets restent consultables. Les mises à jour concurrentes exigent la révision attendue.
 
 ### 5.3 Paquet de contexte
 
@@ -743,3 +743,10 @@ Vérifié avec des agents fictifs seulement. Là où cette section diffère du �
 - Indicateurs distincts par tâche acceptée : tokens, argent, latence, temps écoulé, énergie. Aucun score unique.
 - Coûts ventilés en cognitif, organisationnel et documentaire selon l'action.
 - Le budget en tokens pondérés (§8) reste un **plafond de sécurité**, pas une mesure d'efficience : ses poids comparent des unités qui ne le sont pas.
+
+## 23. Ce que prouve quoi (avant la première expérience réelle)
+
+- Un rapport (`report`) est conservé et ne soutient rien. Un fichier ou une source cités soutiennent ; le moteur ne juge pas leur pertinence.
+- Un test réussi inscrit de lui-même un résultat `validated` : « telle révision de telle tâche a passé son test », avec l'exécution pour preuve. Il n'en déduit rien d'autre.
+- Un refus reste un échec `supported`, établi par son verdict.
+- `budget.maxModelCalls` plafonne les appels à un modèle à part des actions déterministes ; `params.weights` fixe la pondération du budget.

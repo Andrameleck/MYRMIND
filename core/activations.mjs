@@ -92,7 +92,7 @@ export const activationCommands = {
     for (const key of HARDWARE) if (usage?.hardware?.[key] !== undefined) number(usage.hardware[key], `usage.hardware.${key}`, 0)
     const usesModel = MODEL_KINDS.includes(a.kind)
     need(usesModel || !(usage?.input || usage?.output), 'usage: a call without model has no tokens')
-    const measured = usesModel ? weigh(usage) : 0
+    const measured = usesModel ? weigh(usage, state.params.weights) : 0
     /** @type {import('./validate.mjs').Change[]} */
     const out = [{ type: 'activation.finished', version: 1, payload: {
       activation: a.id, outcome: payload.outcome, usage, measured: measured !== null, charged: measured ?? a.estimate,

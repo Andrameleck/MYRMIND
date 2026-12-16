@@ -1,7 +1,7 @@
 // Task state machine: dependencies, write sets, leases with fencing tokens, proofs.
 import { HELD, MODEL_KINDS } from './state.mjs'
 import { requirements } from './router.mjs'
-import { failureClaim } from './knowledge.mjs'
+import { failureClaim, resultClaim } from './knowledge.mjs'
 import { ineligibility, inScope } from './competency.mjs'
 import { allowed, proven, METHODS } from './validation.mjs'
 import { canonical } from './util.mjs'
@@ -207,7 +207,7 @@ export const taskCommands = {
       quality: payload.quality === undefined ? null : number(payload.quality, 'quality', 0), method, task: task.id, revision: task.revision } }] : []
     if (passed) {
       /** @type {import('./validate.mjs').Change[]} */
-      const out = [{ type: 'task.accepted', version: task.revision, payload: { task: task.id, proof: { method, reviewer: author, evidence, execution, revision: task.revision } } }, ...observed]
+      const out = [{ type: 'task.accepted', version: task.revision, payload: { task: task.id, proof: { method, reviewer: author, evidence, execution, revision: task.revision } } }, ...observed, ...method === 'test' ? resultClaim(db, { state, task, mission, execution }) : []]
       for (const t of state.tasks) {
         if (t.state === 'blocked' && t.deps.every(d => d === task.id || state.task(d).state === 'done')) out.push({ type: 'task.ready', version: t.revision, payload: { task: t.id } })
       }

@@ -4,7 +4,7 @@
 export const SOURCES = ['measured', 'declared', 'estimated', 'simulated']
 export const TOKENS = ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite', 'providerContext']
 export const HARDWARE = ['gpuMs', 'peakMemoryMb', 'energyJ']
-export const CATEGORIES = { produce: 'cognitive', explore: 'cognitive', repair: 'cognitive', verify: 'cognitive', integrate: 'cognitive',
+export const CATEGORIES = { produce: 'cognitive', explore: 'cognitive', repair: 'cognitive', verify: 'validation', integrate: 'validation',
   organize: 'organisational', discuss: 'organisational', reply: 'organisational', consolidate: 'documentary' }
 
 /** A sum that does not pretend: `value` is null as soon as one term is missing, `known` is what was seen. */

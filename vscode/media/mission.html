@@ -162,12 +162,12 @@ function knowledge(m) {
   const box = $('tab-knowledge'); box.replaceChildren()
   if (!m) return void box.append(el('p', 'No mission selected.', { className: 'muted' }))
   box.append(el('p', 'A claim stays a candidate until a proof supports it; only proofs and the rules of validation raise it.', { className: 'muted' }))
-  box.append(el('p', 'A reference to a file or a source supports a claim only once someone other than its author has judged it relevant.', { className: 'muted' }))
+  box.append(el('p', 'Three different things: whether a reference bears on a claim (relevance), whether the claim holds (its status), and what was really shown (extent). A file the engine read itself, with the fingerprint the claim declares, is relevant without a judge; any other reference to a file or a source needs someone other than its author.', { className: 'muted' }))
   for (const c of m.claims) {
     const card = el('div', null, { className: 'card' })
     card.append(chip(c.status), chip(c.kind), chip(c.scope), el('span', ` ${c.text}`))
     for (const e of c.evidence ?? []) {
-      const line = el('div', `${e.type}: ${e.ref} — ${e.author}${e.judged ? ` — ${e.judged}` : ''}`, { className: 'muted' })
+      const line = el('div', `${e.type}: ${e.ref} — ${e.author}${e.judged ? ` — ${e.judged}` : ''} — shows: ${e.extent}`, { className: 'muted' })
       if (['file', 'source'].includes(e.type) && !e.judged) line.append(button('Relevant', () => send({ type: 'judge', mission: m.mission, evidence: e.id, verdict: 'relevant' })), button('Not relevant', () => send({ type: 'judge', mission: m.mission, evidence: e.id, verdict: 'irrelevant' }), true))
       card.append(line)
     }
@@ -233,7 +233,14 @@ function memory(box) {
   box.append(button('Keep in the project (.myrmind/)', () => st.location && st.location.mode === 'external' && st.health ? act('move', { to: 'project' }) : act('authorise', { choice: 'project' }), st.location?.mode === 'project'),
     button('Keep outside the project', () => st.location && st.location.mode === 'project' && st.health ? act('move', { to: 'external' }) : act('authorise', { choice: 'external' }), st.location?.mode === 'external'),
     button('Ask me again', () => act('forget'), true))
-  if (st.legacy && !st.choice) box.append(el('p', `An earlier data folder exists: ${st.legacy}`, { className: 'muted' }))
+  if (st.identity?.duplicateOf) box.append(el('p', 'This folder is a copy of a project that has its own memory: it will get a memory of its own, never the original\'s.', { className: 'error' }))
+  if (st.legacy && !st.choice) box.append(el('p', `An earlier data folder exists in the project (.myrmind/): you will be asked whether to go on using it.`, { className: 'muted' }))
+  if (st.legacy && st.location?.mode === 'external') box.append(el('p', 'An earlier .myrmind/ is still in the project, untouched.', { className: 'muted' }), button('Copy it to the outside memory', () => act('adoptLegacy'), true))
+  if (st.location) box.append(el('p', `Identity: memory ${st.identity?.memory ?? '—'}; this working copy ${st.identity?.copy?.path ?? ''}. Two clones of a repository never share a memory unless you link them.`, { className: 'muted' }))
+  if (st.candidates?.length) {
+    const pick = el('select'); for (const c of st.candidates) pick.append(el('option', `${c.name || c.id}${c.sameRemote ? ' · same remote' : c.sameFirstCommit ? ' · same first commit' : ''}${c.path ? ` · was ${c.path}` : ''}`, { value: c.id }))
+    box.append(el('p', 'A memory no project claims any more (the project moved or was restored): '), pick, button('Link it to this project', () => act('relink', { from: pick.value, replace: !!st.health }), true))
+  }
   if (st.location) {
     box.append(el('p', 'Git: '))
     const git = el('select'); for (const [v, t] of [['private', 'share nothing'], ['share', 'share knowledge and configuration'], ['none', 'no rule (not recommended)']]) git.append(el('option', t, { value: v, selected: st.git === v })); git.onchange = () => act('git', { git: git.value })

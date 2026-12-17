@@ -47,7 +47,7 @@ function call(node, engine, request, onEvent = () => {}) {
   return { done, stop: () => child.kill('SIGTERM'), pause: () => child.kill('SIGUSR2') }
 }
 
-function register(context, { engine }) {
+function register(context, { engine, memory }) {
   let panel
   let running = null
   const settings = () => vscode.workspace.getConfiguration('curia.experimental')
@@ -63,21 +63,10 @@ function register(context, { engine }) {
   const post = message => panel?.webview.postMessage(message)
   const node = () => findNode(settings().get('node'))
   const ask = request => call(node(), engine(), { workspace: folder(), ...request }).done
-  const storage = (action, args) => ask({ op: 'storage', action, args })
+  const storage = (action, args) => memory.action(folder(), action, args)
 
-  /** The first use that needs a persistent memory asks once, in a line. A refusal is remembered and not asked again;
-   *  “later” is asked again once per session. Nothing is created in the project before the answer. */
-  let askedLater = new Set()
-  async function consent() {
-    const status = await storage('status')
-    if (status.choice === 'project' || status.choice === 'external') return status
-    if (status.choice === 'later' && askedLater.has(folder())) return status
-    askedLater.add(folder())
-    const text = status.legacy ? 'Utiliser le .myrmind/ existant de ce projet ? Connaissances, historique et reprise.' : 'Créer .myrmind/ dans votre projet ? Connaissances, historique et reprise.'
-    const answer = await vscode.window.showInformationMessage(text, 'Autoriser', 'Refuser', 'Plus tard')
-    const choice = answer === 'Autoriser' ? 'project' : answer === 'Refuser' ? 'external' : 'later'
-    return storage('authorise', { choice })
-  }
+  // The question about the memory is the extension's, the same for every mode: see memory.js.
+  const consent = () => memory.ensure(folder())
 
   /** What the person configures, in the form the panel edits and the service reads. */
   const configuration = () => ({ accesses: settings().get('accesses') ?? [], budget: settings().get('budget') ?? {}, routing: settings().get('routing') ?? {}, sessions: settings().get('sessions') ?? 'hybrid',
@@ -135,6 +124,7 @@ function register(context, { engine }) {
       if (m.action === 'forget' && await sure('Ask again where to keep the data of this project? Nothing is deleted.', 'Ask again') !== 'Ask again') return
       if (m.action === 'restore' && await sure(`Restore ${m.args.name}? The current database is kept as a backup first.`, 'Restore') !== 'Restore') return
       if (m.action === 'move' && await sure(`Copy the data ${m.args.to === 'project' ? 'into the project (.myrmind/)' : 'outside the project'}? The original stays until you remove it.`, 'Copy') !== 'Copy') return
+      if (m.action === 'relink' && await sure(`Link this project to that memory${m.args.replace ? '? What this project holds now is copied aside first, never deleted' : '?'}`, 'Link') !== 'Link') return
       if (m.action === 'authorise') { await storage('authorise', m.args); return refresh() }
       const result = await storage(m.action, m.args)
       if (m.action === 'export') vscode.window.showInformationMessage(`${result.written} knowledge file(s) written to ${result.dir}${result.skipped.length ? `; ${result.skipped.length} left out (secret-like content)` : ''}.`)

@@ -86,7 +86,7 @@ const appliers = {
       .run(p.revision, p.text, json(p.conditions), json(p.files), e.seq, p.claim)
     db.prepare('INSERT INTO claim_history VALUES (?,?,?,?,?)').run(p.claim, p.revision, e.seq, p.text, json(p.conditions))
   },
-  'evidence.attached': (db, e, p) => db.prepare('INSERT INTO evidence (id, claim, revision, type, ref, author, strength, judged) VALUES (?,?,?,?,?,?,?,NULL)').run(p.evidence, p.claim, p.revision, p.type, p.ref, p.author, p.strength),
+  'evidence.attached': (db, e, p) => db.prepare('INSERT INTO evidence (id, claim, revision, type, ref, author, strength, judged) VALUES (?,?,?,?,?,?,?,?)').run(p.evidence, p.claim, p.revision, p.type, p.ref, p.author, p.strength, p.judged ?? null),
   'evidence.judged': (db, e, p) => db.prepare('UPDATE evidence SET judged = ? WHERE id = ?').run(p.verdict, p.evidence),
   'claim.linked': (db, e, p) => db.prepare('INSERT OR IGNORE INTO links VALUES (?,?,?)').run(p.from, p.type, p.to),
   'claim.reviewed': (db, e, p) => db.prepare('UPDATE claims SET review = ?, seq = ? WHERE id = ?').run(json(p.review), e.seq, p.claim),

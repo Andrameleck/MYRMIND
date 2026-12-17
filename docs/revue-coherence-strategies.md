@@ -192,4 +192,7 @@ Chaque effet reste nul par défaut et coupable. Ces scénarios montrent ce que c
 | `.myrmind/` hors de portée des agents (managed, native, hybrid) | **I** | **I** | **I** | **I** | test avec client factice |
 | Référence à un fichier ou une source : jugement de pertinence requis pour `supported` | **I** | **I** | **I** | **I** | test |
 | Notification de consentement, panneau « Memory of this project » | **I** | **I** | **I** | **I** | non constaté dans VS Code |
-| Anciens modes : écrivent encore leur wiki dans `.myrmind/wiki/` sans demander | — | — | — | — | inchangé volontairement |
+| Anciens modes : même consentement, même emplacement que le nouveau socle ; refus sans suppression ni recréation ; copie vérifiée proposée | **I** | **I** | **I** | **I** | test (`test-memory-modes`) ; `.scratch/` encore hors consentement |
+| Identité : UUID persistant, copie de travail, indices (commit, remote), emplacement ; aucun partage silencieux entre clones | **I** | **I** | **I** | **I** | test |
+| Rattachement (`relink`) confirmé et précédé d'une copie ; panneau | **I** | **I** | **I** | **I** | test ; panneau non constaté dans VS Code |
+| Preuve déterministe (`file.observe`) : pertinence sans juge, jamais `validated` ; pertinence / validité / étendue distinctes | **I** | **I** | **I** | **I** | test |

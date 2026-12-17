@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -192,31 +192,106 @@ test('backup and restore: a copy is consistent, a restore keeps what it replaces
   assert.throws(() => restoreStore(store, '../../etc/passwd'), /no such backup/)
 })
 
-test('a project that moves keeps its memory: in the project, with a Git identity, or by relinking', () => {
-  // inside the project: the folder carries its own identity
+test('a project that moves keeps its memory: in the project by itself, outside by a confirmed link', () => {
+  // inside the project: the folder carries its own identity and the memory travels with it
   const a = folder('m')
   authorise(a, 'project'); seed(a)
+  const idBefore = decision(a).id
   const to = `${a}-moved`
   renameSync(a, to)
   assert.equal(decision(to).choice, 'project')
+  assert.equal(decision(to).id, idBefore, 'the same memory, found again in its folder')
   assert.equal(claimsOf(to).length, 2)
-  // a Git project: its identity is its first commit
+  // outside, Git or not: the memory stays where it is; it is offered, never adopted silently
+  for (const make of [repo, () => folder('n')]) {
+    const p = make()
+    authorise(p, 'external'); seed(p)
+    const old = projectId(p)
+    const moved = `${p}-moved`
+    renameSync(p, moved)
+    assert.equal(decision(moved).choice, null, 'no silent adoption')
+    assert.equal(locate(moved), null)
+    const offered = storageAction(moved, 'candidates')
+    assert.deepEqual(offered.map(c => c.id), [old])
+    // nothing of the moved project's own yet: no confirmation needed beyond the user's choice
+    storageAction(moved, 'relink', { from: old })
+    assert.equal(decision(moved).choice, 'external')
+    assert.equal(projectId(moved), old)
+    assert.equal(claimsOf(moved).length, 2)
+    assert.deepEqual(storageAction(moved, 'candidates'), [], 'a memory a working copy uses is not offered again')
+  }
+})
+
+test('two clones of a repository never share a memory, and a copied folder never takes the original\'s', () => {
+  const origin = repo()
+  const cloneA = `${origin}-a`
+  const cloneB = `${origin}-b`
+  git(origin, 'clone', '-q', origin, cloneA); git(origin, 'clone', '-q', origin, cloneB)
+  for (const c of [origin, cloneA, cloneB]) authorise(c, 'external')
+  const ids = [origin, cloneA, cloneB].map(projectId)
+  assert.equal(new Set(ids).size, 3, 'same first commit, three memories')
+  assert.ok(ids.every(id => /^u-[0-9a-f-]{36}$/.test(String(id))), 'a persistent UUID, not derived from the repository')
+  seed(origin)
+  assert.equal(claimsOf(cloneA).length, 0, 'what the original learnt is not in the clone')
+  assert.equal(decision(cloneA).copy.firstCommit, decision(origin).copy.firstCommit, 'a hint, nothing more')
+  // a duplicated folder with its memory inside: the original is still there, so the copy is a different project
+  const p = folder('d')
+  authorise(p, 'project'); seed(p)
+  const dup = `${p}-copy`
+  cpSync(p, dup, { recursive: true })
+  const before = decision(dup)
+  assert.equal(before.choice, null)
+  assert.equal(before.duplicate, projectId(p))
+  assert.equal(storageAction(dup, 'status').identity.duplicateOf, projectId(p))
+  authorise(dup, 'project')
+  assert.notEqual(projectId(dup), projectId(p))
+  assert.equal(JSON.parse(readFileSync(join(dup, '.myrmind', 'store.json'), 'utf8')).copiedFrom, projectId(p))
+  seed(dup, 'm2')
+  assert.equal(claimsOf(p).length, 2, 'the original is untouched')
+  assert.equal(claimsOf(dup).length, 4, 'the copy keeps what it was copied with and goes on by itself')
+})
+
+test('what an earlier version recorded is adopted without collision, and a newer registry is refused', () => {
   const g = repo()
-  authorise(g, 'external'); seed(g)
-  const gMoved = `${g}-moved`
-  renameSync(g, gMoved)
-  assert.equal(decision(gMoved).choice, 'external')
-  assert.equal(claimsOf(gMoved).length, 2)
-  // not Git, outside: the identity was the place, the memory is relinked
-  const p = folder('n')
-  authorise(p, 'external'); seed(p)
-  const old = projectId(p)
-  const pMoved = `${p}-moved`
-  renameSync(p, pMoved)
-  assert.equal(decision(pMoved).choice, null)
-  relink(pMoved, old)
-  choose(pMoved, 'external')
-  assert.equal(claimsOf(pMoved).length, 2)
+  const old = `g-${git(g, 'rev-list', '--max-parents=0', 'HEAD').trim().slice(0, 16)}`
+  // a registry and a data folder as the previous version wrote them
+  mkdirSync(join(home(), 'projects', old), { recursive: true })
+  writeFileSync(join(home(), 'projects.json'), JSON.stringify({ version: 1, projects: { [old]: { choice: 'external', git: 'private', since: 'x', name: 'g' } } }))
+  writeFileSync(join(home(), 'projects', old, 'store.json'), JSON.stringify({ format: 1, id: old }))
+  assert.equal(projectId(g), old, 'the first claimant takes the earlier identity')
+  assert.equal(decision(g).choice, 'external')
+  const clone = `${g}-clone`
+  git(g, 'clone', '-q', g, clone)
+  assert.equal(projectId(clone), null, 'the second one does not')
+  authorise(clone, 'external')
+  assert.notEqual(projectId(clone), old)
+  // a registry from the future is read by nobody who does not understand it
+  const file = join(home(), 'projects.json')
+  const registry = JSON.parse(readFileSync(file, 'utf8'))
+  writeFileSync(file, JSON.stringify({ ...registry, version: 99 }))
+  assert.throws(() => decision(g), /newer MYRMIND/)
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, 99, 'not rewritten')
+  writeFileSync(file, JSON.stringify(registry))
+})
+
+test('linking a memory replaces nothing without a confirmation and a copy', () => {
+  const lost = folder('l'); authorise(lost, 'external'); seed(lost)
+  const id = projectId(lost)
+  renameSync(lost, `${lost}-x`)
+  const other = folder('o'); authorise(other, 'external'); seed(other, 'mine')
+  const own = projectId(other)
+  // the candidates are the memories nobody claims
+  assert.deepEqual(storageAction(other, 'candidates').map(c => c.id), [id])
+  assert.throws(() => storageAction(other, 'relink', { from: id }), /confirm/)
+  assert.equal(projectId(other), own, 'refused: nothing changed')
+  assert.throws(() => storageAction(other, 'relink', { from: 'u-unknown', replace: true }), /not available/)
+  storageAction(other, 'relink', { from: id, replace: true })
+  assert.equal(projectId(other), id)
+  const kept = readdirSync(join(home(), 'replaced'))
+  assert.ok(kept.some(n => n.startsWith(String(own))), 'what it had is kept')
+  assert.ok(existsSync(join(home(), 'replaced', kept.find(n => n.startsWith(String(own))), 'core.sqlite')))
+  // a memory still used by a working copy that exists is not offered
+  assert.deepEqual(storageAction(folder('z'), 'candidates').map(c => c.id), [])
 })
 
 test('moving the data between the project and the outside: copied, verified, and the original removed only on request', () => {
@@ -378,4 +453,30 @@ test('the configuration of the project applies to its missions, under what the c
   const budget = JSON.parse(String(db.prepare('SELECT params, budget FROM goals').get()?.budget))
   db.close()
   assert.deepEqual([params.cognition.team, params.cognition.hive, budget.maxModelCalls], ['rules', 'rules', 7])
+})
+
+test('a solo claim about a file the engine read is supported by the engine alone, and goes stale when the file changes', async () => {
+  const dir = folder('o')
+  authorise(dir, 'project')
+  writeFileSync(join(dir, 'parser.js'), 'export const parse = s => s.split(",")\n')
+  const { observeFiles } = await import('../../app/mission.mjs')
+  const { snapshot } = await import('../../core/perimeter.mjs')
+  const engine = open(dir)
+  try {
+    const run = (type, author, payload) => { const r = engine.execute({ key: `s:${type}:${engine.lastSeq()}`, type, mission: 's', author, payload }); assert.equal(r.ok, true, r.why); return r }
+    run('mission.create', 'user', { mode: 'agent', objective: 'o', criteria: [{ id: 'goal' }], budget: { tokens: 1000, maxActivations: 5, maxConcurrent: 1 }, params: {} })
+    run('agent.create', 'engine', { agent: 'a', role: 'chat' })
+    const hash = snapshot(dir).get('parser.js')
+    run('claim.assert', 'a', { claim: 'k', kind: 'fact', text: 'parse splits on commas', files: [{ path: 'parser.js', hash }, { path: 'missing.js', hash: 'x' }] })
+    observeFiles(engine, dir, 's')
+    const status = () => String(engine.db.prepare("SELECT status FROM claims WHERE id = 'k'").get()?.status)
+    assert.equal(status(), 'supported', 'no second agent, no human')
+    const rows = engine.db.prepare("SELECT author, judged, ref FROM evidence WHERE claim = 'k'").all()
+    assert.deepEqual(rows.map(r => [r.author, r.judged]), [['engine', 'relevant']], 'only the file that exists and matches')
+    observeFiles(engine, dir, 's')
+    assert.equal(engine.db.prepare("SELECT COUNT(*) AS n FROM evidence WHERE claim = 'k'").get()?.n, 1, 'idempotent')
+    writeFileSync(join(dir, 'parser.js'), 'export const parse = s => s\n')
+    observeFiles(engine, dir, 's')
+    assert.equal(status(), 'stale', 'the file no longer is what the claim described')
+  } finally { engine.close() }
 })

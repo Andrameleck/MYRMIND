@@ -36,26 +36,32 @@ function saveAttachments(cwd, files) {
   })
 }
 
-// Each conversation has its wiki, written by the agents (dsh/wiki.md). Never committed with the project.
-const wikiDir = id => `.myrmind/wiki/${String(id).replace(/[^a-z0-9-]/gi, '')}`
+// Each conversation has its wiki, written by the agents (dsh/wiki.md), inside the memory the user authorised for the project:
+// <project>/.myrmind (mode 'project') or a folder outside it (mode 'external'). Never committed with the project by default.
+// `store` is that memory: { dir, mode }. The name given to the agents is relative to the project in the first case.
+const wikiName = id => `wiki/${String(id).replace(/[^a-z0-9-]/gi, '')}`
+const wikiDir = (id, store) => store?.mode === 'project' ? `.myrmind/${wikiName(id)}` : store ? path.join(store.dir, wikiName(id)) : ''
+const storeDir = (cwd, store) => store?.mode === 'project' ? path.join(cwd, '.myrmind') : store ? store.dir : ''
 const PAGE = /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.md$/u
 
-function wikiPages(cwd, id) {
-  const dir = path.join(cwd, wikiDir(id))
+function wikiPages(cwd, id, store) {
+  if (!store) return []
+  const dir = path.join(storeDir(cwd, store), wikiName(id))
   let names
   try { names = fs.readdirSync(dir).filter(n => PAGE.test(n)) } catch { return [] }
   return names.flatMap(name => {
-    const text = wikiPage(cwd, id, name)
+    const text = wikiPage(cwd, id, name, store)
     if (text === null) return []
     return [{ name, title: /^#\s+(.+)$/m.exec(text)?.[1].trim() ?? name.slice(0, -3), mtime: fs.statSync(path.join(dir, name)).mtimeMs }]
   }).sort((a, b) => (b.name === 'index.md') - (a.name === 'index.md') || (a.name === 'log.md') - (b.name === 'log.md') || a.title.localeCompare(b.title))
 }
 
 // A page of the folder only: a link written by an agent must not open anything else.
-function wikiPage(cwd, id, name) {
+function wikiPage(cwd, id, name, store) {
+  if (!store) return null
   if (typeof name !== 'string' || !PAGE.test(name)) return null
   try {
-    const dir = fs.realpathSync(path.join(cwd, wikiDir(id)))
+    const dir = fs.realpathSync(path.join(storeDir(cwd, store), wikiName(id)))
     const file = fs.realpathSync(path.join(dir, name))
     if (path.dirname(file) !== dir || fs.statSync(file).size > 200000) return null
     return fs.readFileSync(file, 'utf8')
@@ -91,14 +97,15 @@ class Session {
 
   get busy() { return this.child !== null }
 
-  send(text, writable = [], files = []) {
+  /** @param {{dir: string, mode: string}} store the memory the user authorised: nothing is written without it */
+  send(text, writable = [], files = [], store = null) {
     if (this.busy || (!text.trim() && !files.length)) return
+    if (!store) throw new Error('no location for the memory of this project has been authorised')
+    this.store = store
     const config = require(path.join(this.root, 'lib', 'config.js'))
-    const folderOfWiki = wikiDir(this.state.id)
-    fs.mkdirSync(path.join(this.cwd, folderOfWiki), { recursive: true })
-    const ignore = path.join(this.cwd, '.myrmind', '.gitignore')
-    if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n')
-    fs.writeFileSync(path.join(this.cwd, '.myrmind', 'current'), folderOfWiki)
+    const folderOfWiki = wikiDir(this.state.id, store)
+    fs.mkdirSync(path.join(storeDir(this.cwd, store), wikiName(this.state.id)), { recursive: true })
+    fs.writeFileSync(path.join(storeDir(this.cwd, store), 'current'), folderOfWiki)
     let wiki = ''
     try { wiki = fs.readFileSync(path.join(this.root, 'dsh', 'wiki.md'), 'utf8').replaceAll('{dir}', folderOfWiki) } catch {}
     const loaded = config.generate(wiki)
@@ -154,7 +161,7 @@ class Session {
     // dsh is started through node: node_modules/.bin holds .cmd files on Windows.
     const child = spawn('node', [require(path.join(this.root, 'lib', 'dsh.js')).bin(), ...args], {
       cwd: this.cwd, detached: process.platform !== 'win32', windowsHide: true,
-      env: { ...process.env, HARNESS_ROOT: this.root, DSH_PROFILE_DIR: profile, HARNESS_EVENTS: events, HARNESS_STEER: steer, HARNESS_LOCAL_KEY: 'local', HARNESS_WRITABLE: writable.join(path.delimiter), DSH_PERMISSION_MODE: sandbox },
+      env: { ...process.env, HARNESS_ROOT: this.root, MYRMIND_STORE: storeDir(this.cwd, this.store), DSH_PROFILE_DIR: profile, HARNESS_EVENTS: events, HARNESS_STEER: steer, HARNESS_LOCAL_KEY: 'local', HARNESS_WRITABLE: writable.join(path.delimiter), DSH_PERMISSION_MODE: sandbox },
     })
     this.child = child
     let buffer = ''

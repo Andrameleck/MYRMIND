@@ -7,6 +7,8 @@ import { createRuntime } from '../core/runtime.mjs'
 import { report } from '../core/measures.mjs'
 import { expand } from '../core/registry.mjs'
 import { ledger } from '../core/resources.mjs'
+import { extentOf, allClaims } from '../core/knowledge.mjs'
+import { snapshot } from '../core/perimeter.mjs'
 import { migrate } from '../core/migrate.mjs'
 import { ensureStore, clientsDir, projectId, locate } from './storage.mjs'
 import { readConfig } from './store.mjs'
@@ -74,7 +76,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
     ...monitor(engine, view, events),
     claims: engine.db.prepare('SELECT id, revision, kind, scope, status, text FROM claims WHERE mission = ? OR scope = ? ORDER BY seq').all(mission, 'project').map(c => ({
       id: c.id, kind: c.kind, scope: c.scope, status: c.status, text: c.text,
-      evidence: engine.db.prepare('SELECT id, type, ref, author, judged FROM evidence WHERE claim = ? AND revision = ? ORDER BY id').all(c.id, c.revision).map(e => ({ ...e })) })),
+      evidence: engine.db.prepare('SELECT id, type, ref, author, judged FROM evidence WHERE claim = ? AND revision = ? ORDER BY id').all(c.id, c.revision).map(e => ({ ...e, extent: extentOf(e) })) })),
     measures: report(events),
   }
 }
@@ -181,7 +183,7 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
       if (r.ok) for (const e of r.events ?? []) onEvent({ type: 'journal', event: e.type, payload: e.payload })
       return r
     } }
-    const runtime = createRuntime({ engine: watched, adapter, mission, policy, capabilities: adapter.capabilities(), interactive: true, deadlineMs: 900000 })
+    const runtime = createRuntime({ engine: watched, adapter, mission, policy, capabilities: adapter.capabilities(), interactive: true, deadlineMs: 900000, fingerprint: path => { try { return snapshot(workspace).get(path) ?? null } catch { return null } } })
     signal?.addEventListener('abort', () => {
       adapter.state.halted = signal.reason === 'pause' ? 'paused' : 'stopped by the user'
       adapter.cancelAll()
@@ -205,11 +207,28 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
       }
     }
     const result = view().tasks.length ? await runtime.drive() : { status: 'FAILED' }
+    observeFiles(engine, workspace, mission)
     // A pause leaves the mission open, to be taken up again; a stop closes it.
     const paused = signal?.aborted && signal.reason === 'pause'
     if (signal?.aborted && !paused && !view().status) user(engine, mission)('mission.close', { status: 'CANCELLED' })
     return { ...describe(workspace, mission, engine), status: view().status ?? (paused ? 'PAUSED' : result.status), halted: paused ? null : adapter.state.halted }
   } finally { engine.close() }
+}
+
+/** What the engine can establish alone: a file an assertion declares, read as it is now. The same fingerprint is evidence the
+ *  engine attaches itself (no judge needed); another one means the assertion no longer describes the file. */
+export function observeFiles(engine, workspace, mission) {
+  const now = snapshot(workspace)
+  const claims = allClaims(engine.db).filter(c => c.mission === mission && !c.rejected && !c.stale && c.files.length)
+  for (const c of claims) {
+    for (const f of c.files) {
+      const hash = now.get(f.path)
+      if (hash === undefined) continue
+      if (hash === f.hash) engine.execute({ key: `observe:${c.id}:${c.revision}:${f.path}:${hash}`, type: 'file.observe', mission, author: 'engine', payload: { claim: c.id, path: f.path, hash } })
+    }
+  }
+  const changed = [...now].filter(([path, hash]) => claims.some(c => c.files.some(f => f.path === path && f.hash !== hash))).map(([path, hash]) => ({ path, hash }))
+  if (changed.length) engine.execute({ key: `observe:changed:${engine.lastSeq()}`, type: 'files.changed', mission, author: 'engine', payload: { files: changed } })
 }
 
 /** The user's decisions. After one of them, runMission takes the mission up again. */

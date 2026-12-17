@@ -23,6 +23,12 @@ function activate(context) {
   const dshProblem = () => { try { return setup.ready(engineDir) ? require(path.join(engineDir, 'lib', 'dsh.js')).problem() : '' } catch { return '' } }
   const needsSetup = () => managed() && (!setup.ready(engineDir) || !!dshProblem())
   const root = () => ownRoot() || (managed() && setup.ready(engineDir) ? engineDir : '')
+  const engine = () => {
+    if (!root()) throw new Error('MYRMIND engine not found: open MYRMIND once to set it up')
+    return root()
+  }
+  const memory = require('./memory').create({ engine })
+  const memoryAsked = new Set()
   const defaultRoot = () => { try { return fs.readFileSync(path.join(__dirname, 'root.txt'), 'utf8').trim() } catch { return '' } }
   const lib = name => {
     if (!root()) throw new Error('MYRMIND repository not found: set “curia.root” (the folder that contains scripts/dsh.sh), or run scripts/install-extension.sh again')
@@ -177,11 +183,13 @@ function activate(context) {
 
   function push() {
     if (needsSetup()) return pushSetup()
+    // The wiki is read from the memory the person authorised: learnt once, then followed (nothing is asked here).
+    if (folder() && !memoryAsked.has(folder())) { memoryAsked.add(folder()); memory.refresh(folder()).then(changed => changed && push()).catch(() => {}) }
     let config = null
     let policy = ''
     try { config = lib('config.js').load(); policy = lib('config.js').policy() } catch (error) { fail(error) }
     const s = getSession()
-    post({ type: 'state', clients: lib('clients.js').status(), health: lib('health.js').read(), presets: lib('config.js').PRESETS, history: history().map(({ state, ...meta }) => meta), folder: folder() ?? null, busy: s?.busy ?? false, session: s?.state ?? null, wiki: folder() && s ? require('./session.js').wikiPages(folder(), s.state.id) : [], hives: folder() ? require('./session.js').hiveActivity(folder(), [...new Set((s?.state.requests ?? []).flatMap(r => r.opened ?? []))]) : {}, projectUsage: folder() ? require('./session.js').projectUsage(folder()) : undefined, threads: threads(), config, savedKeys: config ? config.providers.map(p => p.apiKeyEnv).filter(n => n && process.env[n]) : [], permissions: config ? lib('config.js').permissionsOf(config) : 'project', efforts: lib('efforts.js').read(), policy, skills: config ? lib('skills.js').list() : [], skillCount: config ? lib('skills.js').count() : null, quotas, loadingQuotas })
+    post({ type: 'state', clients: lib('clients.js').status(), health: lib('health.js').read(), presets: lib('config.js').PRESETS, history: history().map(({ state, ...meta }) => meta), folder: folder() ?? null, busy: s?.busy ?? false, session: s?.state ?? null, wiki: folder() && s ? require('./session.js').wikiPages(folder(), s.state.id, memory.cached(folder())) : [], hives: folder() ? require('./session.js').hiveActivity(folder(), [...new Set((s?.state.requests ?? []).flatMap(r => r.opened ?? []))]) : {}, projectUsage: folder() ? require('./session.js').projectUsage(folder()) : undefined, threads: threads(), config, savedKeys: config ? config.providers.map(p => p.apiKeyEnv).filter(n => n && process.env[n]) : [], permissions: config ? lib('config.js').permissionsOf(config) : 'project', efforts: lib('efforts.js').read(), policy, skills: config ? lib('skills.js').list() : [], skillCount: config ? lib('skills.js').count() : null, quotas, loadingQuotas })
   }
 
   // Local agents are offered to the orchestrator only if they answer.
@@ -356,7 +364,10 @@ function activate(context) {
       const { permissionsOf, load } = lib('config.js')
       if (!await ensureRuntimes(load().providers)) return post({ type: 'restore', text: m.text, files: m.files })
       if (permissionsOf(load()) !== 'full' && !await allowFolders(m.text)) { post({ type: 'restore', text: m.text, files: m.files }); return vscode.window.showInformationMessage('MYRMIND: message not sent (folder not allowed).') }
-      getSession().send(m.text, [...new Set([...once, ...always()].map(real).filter(Boolean))], attached(m.files))
+      // Every mode writes its wiki in the memory the person authorised for this project: asked once, here, for all.
+      let store
+      try { store = await memory.ensure(folder()) } catch (error) { post({ type: 'restore', text: m.text, files: m.files }); return fail(error) }
+      getSession().send(m.text, [...new Set([...once, ...always()].map(real).filter(Boolean))], attached(m.files), store)
     },
     lean: m => {
       const config = lib('config.js').load()
@@ -502,7 +513,8 @@ function activate(context) {
       const s = folder() ? getSession() : null
       if (!s) return
       const { wikiPages, wikiPage } = require('./session.js')
-      const pages = wikiPages(folder(), s.state.id).map(p => ({ ...p, text: wikiPage(folder(), s.state.id, p.name) ?? '' }))
+      const store = await memory.where(folder())
+      const pages = wikiPages(folder(), s.state.id, store).map(p => ({ ...p, text: wikiPage(folder(), s.state.id, p.name, store) ?? '' }))
       if (!pages.length) return
       const exporter = require('./wikiexport.js')
       const title = (s.state.messages.find(m => m.who === 'user')?.text ?? 'MYRMIND wiki').split('\n')[0].slice(0, 80)
@@ -517,9 +529,10 @@ function activate(context) {
       await vscode.env.openExternal(vscode.Uri.file(page))
       vscode.window.showInformationMessage('MYRMIND: in the print window of your browser, choose “Save as PDF”.')
     },
-    wikiPage: m => {
+    wikiPage: async m => {
       const s = folder() ? getSession() : null
-      if (s) post({ type: 'wikiPage', name: m.name, path: `${require('./session.js').wikiDir(s.state.id)}/${m.name}`, text: require('./session.js').wikiPage(folder(), s.state.id, m.name) })
+      const store = s ? await memory.where(folder()) : null
+      if (s) post({ type: 'wikiPage', name: m.name, path: `${require('./session.js').wikiDir(s.state.id, store)}/${m.name}`, text: require('./session.js').wikiPage(folder(), s.state.id, m.name, store) })
     },
     copyUsageLog: async () => {
       const { count, text } = folder() ? require('./session.js').usageTable(folder(), getSession().state.id) : { count: 0 }
@@ -550,10 +563,7 @@ function activate(context) {
     views.add(webview)
   }
 
-  experimental.register(context, { engine: () => {
-    if (!root()) throw new Error('MYRMIND engine not found: open MYRMIND once to set it up')
-    return root()
-  } })
+  experimental.register(context, { memory, engine })
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('curia.view', {

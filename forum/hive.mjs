@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { spent } from './usage.mjs'
+import { wikiDir } from './wikidir.mjs'
 
 const num = (name, fallback) => Number(process.env[name]) || fallback
 const LEASE_MS = num('HIVE_LEASE_S', 900) * 1000 // a claim left silent this long is free again
@@ -81,10 +82,7 @@ export function hiveTools({ dir, agent, locked }) {
 
   // ---- The wiki of the conversation (.myrmind/current names its folder), written by the program.
   const wiki = () => {
-    const at = oneLine(read(join(project, '.myrmind', 'current')))
-    if (!at) return ''
-    const folder = resolve(project, at)
-    return folder.startsWith(project + sep) ? folder : ''
+    return wikiDir(project)?.folder ?? ''
   }
   function page(name, title, body) {
     const folder = wiki()

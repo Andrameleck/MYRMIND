@@ -2,7 +2,7 @@
 // be done with it. Every one of them acts only on an authorised location.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { applyGitPolicy, choose, decision, ensureStore, externalDir, forget, gitExposure, legacy, locate, relink } from './storage.mjs'
+import { adoptLegacy, applyGitPolicy, candidates, choose, decision, ensureStore, externalDir, forget, gitExposure, legacy, locate, relink } from './storage.mjs'
 import { backupStore, listBackups, moveStore, readConfig, removeStore, restoreStore, verifyStore, writeConfig } from './store.mjs'
 import { exportKnowledge, importKnowledge } from './wiki.mjs'
 import { open } from './mission.mjs'
@@ -12,7 +12,7 @@ export function storageStatus(workspace) {
   const d = decision(workspace)
   const loc = locate(workspace)
   return {
-    id: d.id, choice: d.choice, git: d.git, location: loc ? { mode: loc.mode, dir: loc.dir } : null, legacy: legacy(workspace),
+    id: d.id, identity: { memory: d.id, copy: d.copy, duplicateOf: d.duplicate }, candidates: candidates(workspace), choice: d.choice, git: d.git, location: loc ? { mode: loc.mode, dir: loc.dir } : null, legacy: legacy(workspace),
     exposure: loc ? gitExposure(workspace) : null,
     backups: loc && existsSync(join(loc.dir, 'core.sqlite')) ? listBackups(loc.dir) : [],
     health: loc && existsSync(join(loc.dir, 'core.sqlite')) ? (() => { try { return verifyStore(loc.dir) } catch (e) { return { ok: false, error: String(/** @type {any} */ (e).message) } } })() : null,
@@ -29,6 +29,8 @@ export function storageAction(workspace, op, args = {}) {
       if (args.choice !== 'later' || true) ensureStore(workspace)
       return storageStatus(workspace)
     }
+    // The folder of an already authorised location exists and is well formed; refused when nothing is authorised.
+    case 'ensure': ensureStore(workspace); return storageStatus(workspace)
     case 'forget': forget(workspace); return storageStatus(workspace)
     case 'git': {
       choose(workspace, decision(workspace).choice ?? 'external', { git: args.git })
@@ -64,7 +66,18 @@ export function storageAction(workspace, op, args = {}) {
       if (args.config !== undefined) writeConfig(loc.dir, args.config)
       return readConfig(loc.dir)
     }
-    case 'relink': return { id: relink(workspace, String(args.from)), status: storageStatus(workspace) }
+    case 'candidates': return candidates(workspace)
+    case 'relink': return { id: relink(workspace, String(args.from), { replace: args.replace === true }), status: storageStatus(workspace) }
+    // The data an earlier version left in the project, copied to the memory of this project (outside), verified, nothing removed.
+    case 'adoptLegacy': {
+      const found = need(legacy(workspace), 'storage: there is no earlier data in this project')
+      const loc = need(locate(workspace))
+      if (loc.mode === 'project') throw new Error('storage: the data already is in the project')
+      const copied = adoptLegacy(workspace)
+      const database = found.core && !existsSync(join(loc.dir, 'core.sqlite')) ? moveStore(found.dir, loc.dir) : null
+      ensureStore(workspace)
+      return { ...copied, database, status: storageStatus(workspace) }
+    }
     default: throw new Error(`unknown storage operation: ${op}`)
   }
 }

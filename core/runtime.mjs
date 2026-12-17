@@ -17,12 +17,14 @@ const MAX_IDLE = 40
 
 /**
  * @param {{engine: any, adapter: any, policy: any, mission: string, capabilities?: any,
- *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean}} options
+ *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean, fingerprint?: ((path: string) => string | null) | null}} options
  * interactive: a person is there. A mission waiting for them is left open instead of being closed.
  */
-export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000, interactive = false }) {
+export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000, interactive = false, fingerprint = null }) {
   const run = (type, author, payload, key) => engine.execute({ key: key ?? `${mission}:${type}:${engine.lastSeq()}`, type, mission, author, payload })
   const view = () => engine.view(mission)
+  /** The fingerprint of a cited file is what the engine reads, not what a model writes: a file it cannot read is not cited. */
+  const fingerprints = list => (Array.isArray(list) ? list : []).flatMap(f => { const path = typeof f === 'string' ? f : f?.path; const hash = typeof path === 'string' && fingerprint ? fingerprint(path) : null; return hash ? [{ path, hash }] : [] })
 
   /** What the call changed goes in first: a change out of bounds quarantines the task, whatever the outcome. */
   function observe(a) {
@@ -69,7 +71,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       // What an agent reports having learnt, and the sub-problems it found, go in under its name.
       for (const [i, claim] of (output.claims ?? []).entries()) {
         const name = `${a.id}-${mission}-${i}`
-        if (run('claim.assert', a.agent, { claim: name, ...claim }, `claim:${mission}:${name}`).ok) run('evidence.attach', a.agent, { claim: name, type: 'report', ref: a.id, revision: 1 }, `evidence:${mission}:${name}`)
+        if (run('claim.assert', a.agent, { claim: name, ...claim, ...(claim?.files ? { files: fingerprints(claim.files) } : {}) }, `claim:${mission}:${name}`).ok) run('evidence.attach', a.agent, { claim: name, type: 'report', ref: a.id, revision: 1 }, `evidence:${mission}:${name}`)
       }
       const planner = () => policy.proposer?.(view(), a) ?? a.agent
       for (const [i, c] of (output.plan?.amend ?? []).entries()) run('task.amend', planner(), c, `amend:${mission}:${a.id}:${i}`)

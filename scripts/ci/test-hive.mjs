@@ -12,6 +12,7 @@ const { locked } = await import('../../forum/lock.mjs')
 
 const cwd = mkdtempSync(join(tmpdir(), 'hive-'))
 const dir = join(cwd, '.forum')
+process.env.MYRMIND_STORE = join(cwd, '.myrmind')
 mkdirSync(join(cwd, '.myrmind', 'wiki', 'c1'), { recursive: true })
 writeFileSync(join(cwd, '.myrmind', 'current'), '.myrmind/wiki/c1\n')
 const tools = who => hiveTools({ dir, agent: who, locked })

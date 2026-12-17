@@ -166,6 +166,20 @@ export const knowledgeCommands = {
     return [{ type: 'evidence.judged', version: claim.revision, payload: { evidence: String(row.id), verdict: ctx.payload.verdict, judge: ctx.author } }]
   },
 
+  /** The engine itself read a file of the perimeter: the assertion declares it with this very fingerprint. Nothing a model
+   *  says is involved, so the relation is established without a judge. It demonstrates the content of the file at this
+   *  fingerprint (extent 'fingerprint'), not that the assertion about it is true. */
+  'file.observe'(ctx) {
+    need(ctx.author === 'engine', 'file: observed by the engine')
+    const claim = seen(ctx, ctx.payload.claim)
+    const path = text(ctx.payload.path, 'path')
+    const hash = text(ctx.payload.hash, 'hash')
+    need(claim.files.some(f => f.path === path && f.hash === hash), 'file: the assertion does not declare this file with this fingerprint')
+    need(!ctx.db.prepare("SELECT 1 FROM evidence WHERE claim = ? AND revision = ? AND type = 'file' AND author = 'engine' AND ref = ?").get(claim.id, claim.revision, `${path}@${hash}`), 'file: already observed')
+    return [{ type: 'evidence.attached', version: claim.revision, payload: {
+      evidence: `evidence-${ctx.seq + 1}`, claim: claim.id, revision: claim.revision, type: 'file', ref: `${path}@${hash}`, author: 'engine', strength: 2, judged: 'relevant' } }]
+  },
+
   'claim.link'(ctx) {
     const from = seen(ctx, ctx.payload.from)
     const to = seen(ctx, ctx.payload.to)
@@ -244,6 +258,12 @@ export function strength(db, claim) {
   const row = db.prepare("SELECT COALESCE(MAX(strength), 0) AS s FROM evidence WHERE claim = ? AND revision = ? AND type <> 'report' AND (type NOT IN ('file', 'source') OR judged = 'relevant')").get(claim.id, claim.revision)
   return Math.max(Number(row?.s), claim.review?.strength ?? 0)
 }
+
+/** What an evidence demonstrates, apart from whether it bears on the assertion (judged) and whether the assertion holds
+ *  (its status): 'executed' a run happened, 'fingerprint' the engine read the file, 'judged' someone found the reference
+ *  relevant, 'cited' a reference nobody has judged, 'reported' what an agent said. */
+export const extentOf = row => row.type === 'execution' || row.type === 'verdict' ? 'executed' : row.type === 'user' ? 'stated by the user'
+  : row.type === 'file' && row.author === 'engine' && row.judged === 'relevant' ? 'fingerprint' : row.judged === 'relevant' ? 'judged' : row.type === 'report' ? 'reported' : 'cited'
 
 /** Two sets of conditions can both hold unless they give a different value to a same key. */
 export const compatible = (a, b) => Object.keys(a).every(k => !(k in b) || canonical(a[k]) === canonical(b[k]))

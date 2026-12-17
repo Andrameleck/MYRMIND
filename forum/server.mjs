@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { hiveTools } from './hive.mjs'
 import { locked } from './lock.mjs'
+import { wikiDir } from './wikidir.mjs'
 import { allowance, isOverspent, overspent, spent } from './usage.mjs'
 
 const DIR = resolve(process.env.FORUM_DIR || '.forum')
@@ -352,9 +353,9 @@ function record(thread, type, body, who, done) {
 
 // The wiki of the conversation, named by the extension: the knowledge the team shares and builds.
 function knowledge() {
-  let dir = ''
-  try { dir = readFileSync(resolve('.myrmind', 'current'), 'utf8').trim() } catch {}
-  if (!/^\.myrmind\/wiki\/[a-z0-9-]+$/i.test(dir)) return ''
+  const found = wikiDir(process.cwd())
+  if (!found) return ''
+  const dir = found.label
   return `### Shared knowledge
 
 The team keeps a wiki in \`${dir}/\` (one Markdown page per subject, \`index.md\` lists them, \`log.md\` dates each addition, links as [title](page.md)).
@@ -533,8 +534,9 @@ function reportForSilent(thread, text) {
 // What the team decides, objects to and reports goes to the wiki of the conversation, whatever the models do.
 function keep(name, said, type = 'report') {
   try {
-    const dir = readFileSync(resolve('.myrmind', 'current'), 'utf8').trim()
-    if (!/^\.myrmind\/wiki\/[a-z0-9-]+$/i.test(dir)) return
+    const found = wikiDir(process.cwd())
+    if (!found) return
+    const dir = found.folder
     const shared = type !== 'report'
     const page = shared ? 'team-decisions.md' : `report-${slugOf(name)}.md`
     const title = shared ? 'Decisions and objections of the team' : `Reports of ${name}`

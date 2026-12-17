@@ -17,7 +17,7 @@ jointes → profils d'agents → porte de service du panneau (`5f0c626`) → vue
 |---|---|---|
 | Ancien moteur : `forum/` (serveur MCP, ruche, limites, verrous), `lib/` (config, dsh, quotas, compétences, efforts, clés), `plugins/` (adaptateurs dsh), `dsh/` (politiques), `config/` (exemple) | 43 | 3 708 |
 | Ancienne extension : `session.js`, `solo.js`, `setup.js` (installation de dsh), `media/mission.html`, ancienne `main.js` (1 080 l.) | 5 | 2 121 |
-| Scripts de l'ancien moteur : `dsh.sh`, `setup-profile`, `install-agent-tools`, `smoke-test`, `import-zoo` | 7 | ≈ 450 |
+| Scripts de l'ancien moteur : `dsh.sh`, `setup-profile`, `install-agent-tools`, `smoke-test`, `import-zoo` | 7 | 206 |
 | Tests de l'ancien moteur : `test-hive`, `test-limits`, `test-solo`, `test-extension.js` | 4 | 372 |
 | Dépendances : `@deepseek-ai/dsh` (759 paquets dans le verrou), `pnpm` | 2 | — |
 | Réglage `curia.experimental.newCore` et commande « Experimental mission » | — | — |

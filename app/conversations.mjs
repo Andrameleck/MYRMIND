@@ -1,0 +1,120 @@
+// Conversations: a thread of missions a person follows in the panel (follow-up, steering, history). The index lives with the
+// other data of the project, in the memory; the missions, their knowledge and their traces are the engine's and are never
+// removed by the index: deleting a conversation only forgets the entry.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { open, stateDir } from './mission.mjs'
+
+export const VERSION = 1
+const MAX_TITLE = 100
+const MAX_STEER = 600
+const MAX_ITEMS = 200
+const file = workspace => join(stateDir(workspace), 'conversations.json')
+
+function read(workspace) {
+  try {
+    const data = JSON.parse(readFileSync(file(workspace), 'utf8'))
+    if (data?.version === VERSION && Array.isArray(data.items)) return data
+    if (data?.version > VERSION) throw new Error('conversations: written by a newer version')
+  } catch (e) { if (/newer version/.test(String(/** @type {any} */ (e)?.message))) throw e }
+  return { version: VERSION, items: [] }
+}
+function write(workspace, data) {
+  const target = file(workspace)
+  mkdirSync(stateDir(workspace), { recursive: true })
+  writeFileSync(`${target}.tmp`, JSON.stringify(data, null, 2), { mode: 0o600 })
+  renameSync(`${target}.tmp`, target)
+}
+const clean = text => String(text ?? '').replace(/\s+/g, ' ').trim()
+
+/** The conversations, the latest first. @returns {{id: string, title: string, at: number, missions: string[], archived: boolean, legacy?: any}[]} */
+export const list = (workspace, { archived = false } = {}) => read(workspace).items.filter(c => !!c.archived === archived).sort((a, b) => b.at - a.at)
+export const get = (workspace, id) => read(workspace).items.find(c => c.id === id) ?? null
+
+/** Records a mission in a conversation (a new one when none is named) and returns its id. */
+export function record(workspace, { conversation = null, mission, title = '' }) {
+  const data = read(workspace)
+  let c = conversation ? data.items.find(i => i.id === conversation) : null
+  if (conversation && !c) throw new Error(`conversations: unknown: ${conversation}`)
+  if (!c) { c = { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, title: clean(title).slice(0, MAX_TITLE) || 'Untitled', at: Date.now(), missions: [], archived: false }; data.items.unshift(c) }
+  if (!c.missions.includes(mission)) c.missions.push(mission)
+  c.at = Date.now()
+  data.items = data.items.slice(0, MAX_ITEMS)
+  write(workspace, data)
+  return c.id
+}
+
+export function rename(workspace, id, title) {
+  const data = read(workspace); const c = data.items.find(i => i.id === id)
+  if (!c) throw new Error(`conversations: unknown: ${id}`)
+  c.title = clean(title).slice(0, MAX_TITLE) || c.title
+  write(workspace, data)
+}
+export function archive(workspace, id, value = true) {
+  const data = read(workspace); const c = data.items.find(i => i.id === id)
+  if (!c) throw new Error(`conversations: unknown: ${id}`)
+  c.archived = !!value
+  write(workspace, data)
+}
+/** Forgets the entry only: the missions and everything they taught the project stay. */
+export function forget(workspace, id) {
+  const data = read(workspace)
+  if (!data.items.some(i => i.id === id)) throw new Error(`conversations: unknown: ${id}`)
+  data.items = data.items.filter(i => i.id !== id)
+  write(workspace, data)
+}
+
+/** The objective of a follow-up: what the person asks now, after what the conversation already did. The knowledge is the
+ *  project's, so only a short reminder of the earlier exchange is added, never its raw traces. */
+export function followUp(workspace, id, request) {
+  const c = get(workspace, id)
+  if (!c) throw new Error(`conversations: unknown: ${id}`)
+  const ask = clean(request)
+  if (!ask) throw new Error('conversations: an empty request')
+  if (!c.missions.length) return ask
+  const engine = open(workspace)
+  try {
+    const before = c.missions.slice(-3).map(m => { const v = engine.view(m); return v ? `- "${clean(v.objective).slice(0, 160)}" → ${v.status ?? 'in progress'}` : '' }).filter(Boolean)
+    return before.length ? `${ask}\n\nEarlier in this conversation:\n${before.join('\n')}` : ask
+  } finally { engine.close() }
+}
+
+/** Steers a running mission: a message from the person to the agent in charge, which reads it with its next context. It
+ *  changes nothing else (no permission, no budget, no task) and is refused on a mission that is over. */
+export function steer(workspace, mission, text) {
+  const note = clean(text)
+  if (!note) throw new Error('steer: an empty message')
+  if (note.length > MAX_STEER) throw new Error(`steer: at most ${MAX_STEER} characters`)
+  const engine = open(workspace)
+  try {
+    const view = engine.view(mission)
+    if (!view) throw new Error(`steer: unknown mission: ${mission}`)
+    if (view.status) throw new Error(`steer: the mission is over (${view.status})`)
+    const live = view.agents.filter(a => a.state !== 'archived')
+    const to = (live.find(a => a.role === 'orchestrator') ?? live[0])?.id
+    if (!to) throw new Error('steer: no agent to tell yet')
+    const r = engine.execute({ key: `${mission}:steer:${engine.lastSeq()}`, type: 'message.send', mission, author: 'user', payload: { to, intent: 'INFORM', content: note, thread: `steer-${engine.lastSeq() + 1}` } })
+    if (!r.ok) throw new Error(`steer: ${r.why}`)
+    return { to }
+  } finally { engine.close() }
+}
+
+/** Takes the old history (the panel kept it in the editor's workspace state) as read-only entries: it is shown and can be
+ *  forgotten, and the original stays where it was. Nothing is run again. */
+export function importLegacy(workspace, history) {
+  const data = read(workspace)
+  const known = new Set(data.items.filter(i => i.legacy).map(i => i.legacy.at))
+  let added = 0
+  for (const h of Array.isArray(history) ? history : []) {
+    const at = Number(h?.at)
+    if (!Number.isFinite(at) || known.has(at)) continue
+    const messages = (Array.isArray(h?.state?.messages) ? h.state.messages : []).slice(0, 200).map(m => ({ who: String(m?.who ?? '').slice(0, 20), text: String(m?.text ?? '').slice(0, 4000) }))
+    data.items.push({ id: `old${at.toString(36)}`, title: clean(h.title).slice(0, MAX_TITLE) || 'Untitled', at, missions: [], archived: false,
+      legacy: { at, messages, missions: Number(h.missions) || 0, tokens: Number(h.tokens) || 0 } })
+    known.add(at)
+    added++
+  }
+  if (added) write(workspace, data)
+  return added
+}
+export const exists = workspace => existsSync(file(workspace))

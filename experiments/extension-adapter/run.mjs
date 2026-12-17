@@ -84,7 +84,7 @@ if (mission) {
   db2.close()
   criteria['6 resume replays nothing'] = n === activations
 }
-const report = { when: new Date().toISOString(), project: dir, memory: process.env.MYRMIND_HOME, model: MODEL, limits: LIMITS, seconds, activations, modelCalls: count('activation.finished'),
+const report = { when: new Date().toISOString(), project: dir, memory: process.env.MYRMIND_HOME, model: MODEL, limits: LIMITS, seconds, activations, modelCalls: last?.result?.budget?.calls ?? null,
   usage: journal.filter(e => e.type === 'activation.finished').map(e => e.payload), changed, integrity, schema, leaks: leaky, result: last, criteria, journalTypes: Object.fromEntries([...new Set(journal.map(e => e.type))].map(t => [t, count(t)])) }
 writeFileSync(join(dir, 'trial-report.json'), JSON.stringify(report, null, 2))
 console.log(JSON.stringify({ criteria, seconds, activations, report: join(dir, 'trial-report.json') }, null, 2))

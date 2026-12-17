@@ -35,7 +35,7 @@ const WORK = ['produce', 'repair', 'explore']
 
 /** Why this path may not be written, or null. */
 export function refused(workspace, path, writeSet) {
-  if (path !== posix.normalize(path) || path.startsWith('/') || path === '..' || path.startsWith('../') || path.endsWith('/') || path.split('/').includes('.git') || path.startsWith('.myrmind')) return 'not a plain path of the project'
+  if (path !== posix.normalize(path) || path.startsWith('/') || path === '..' || path.startsWith('../') || path.endsWith('/') || path.split('/').some(part => part === '.git' || part === '.myrmind')) return 'not a plain path of the project'
   if (PRIVATE.test(path)) return 'a file that may hold secrets'
   if (!writeSet.some(w => w === './' || (w.endsWith('/') ? path.startsWith(w) : path === w))) return 'outside what this task may change'
   let at = workspace

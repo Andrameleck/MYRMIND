@@ -49,10 +49,19 @@ export function refused(workspace, path, writeSet) {
 /** The files of the project a model may be shown, by name. */
 export const listing = workspace => [...snapshot(workspace, IGNORED).entries()].filter(([p, h]) => !PRIVATE.test(p) && !h.startsWith('link:')).map(([p]) => p).sort()
 
-function show(workspace, names, room) {
+/** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] */
+function show(workspace, names, room, skills = null) {
   const known = new Set(listing(workspace))
   const parts = []
   for (const name of names) {
+    // A skill is asked for like a file; only a name of the catalogue opens one.
+    if (typeof name === 'string' && name.startsWith('skill:')) {
+      const body = skills?.text(name.slice(6))
+      if (body === null || body === undefined) parts.push(`--- ${name}\n(no such skill)`)
+      else if (body.length > room) parts.push(`--- ${name}\n(too large to be shown now)`)
+      else { room -= body.length; parts.push(`--- ${name}\n${body}`) }
+      continue
+    }
     if (!known.has(name)) { parts.push(`--- ${name}\n(not a readable file of the project)`); continue }
     const size = statSync(join(workspace, name)).size
     if (size > MAX_FILE || size > room) { parts.push(`--- ${name}\n(too large to be shown: ${size} bytes)`); continue }
@@ -79,10 +88,10 @@ const ASK = {
 
 /**
  * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string,
- *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void}} options
+ *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(): string, text(name: string): string | null} | null}} options
  *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
  */
-export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, sessions = new Map(), saveSessions = () => {} }) {
+export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, sessions = new Map(), saveSessions = () => {}, skills = null }) {
   const running = new Map()
   const ended = new Set()
   const finished = []
@@ -152,6 +161,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "tasks": sub-problems that need their own task, usually none.` : '',
       refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : '',
       delivered.length ? `Files delivered: ${delivered.join(', ')}` : '',
+      skills?.catalogue() ?? '',
       `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, shown.text].filter(Boolean).join('\n\n')
 
     const modality = call.configuration?.modality ?? 'managed'
@@ -184,7 +194,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       record(`${call.activation}-${round}-answer.txt`, got.text)
       answer = parse(got.text)
       if (!answer || !answer.read?.length || answer.files?.length || answer.tasks?.length || round === ROUNDS - 1) break
-      const more = show(workspace, answer.read.slice(0, 40), room)
+      const more = show(workspace, answer.read.slice(0, 40), room, skills)
       room = more.room
       prompt = `${prompt}\n\nThe files you asked for:\n${more.text}`
     }

@@ -9,6 +9,7 @@ import { expand } from '../core/registry.mjs'
 import { ledger } from '../core/resources.mjs'
 import { extentOf, allClaims } from '../core/knowledge.mjs'
 import { snapshot } from '../core/perimeter.mjs'
+import * as skills from './skills.mjs'
 import { migrate } from '../core/migrate.mjs'
 import { ensureStore, clientsDir, projectId, locate } from './storage.mjs'
 import { readConfig } from './store.mjs'
@@ -163,7 +164,7 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
     const sessionFile = join(stateDir(workspace), 'sessions.json')
     const sessions_ = new Map(existsSync(sessionFile) ? Object.entries(JSON.parse(readFileSync(sessionFile, 'utf8'))) : [])
     const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), record, onEvent,
-      sessions: sessions_, saveSessions: () => writeFileSync(sessionFile, JSON.stringify(Object.fromEntries(sessions_))) })
+      skills, sessions: sessions_, saveSessions: () => writeFileSync(sessionFile, JSON.stringify(Object.fromEntries(sessions_))) })
     // Calls left in flight by a previous run have no process any more.
     for (const a of view().inFlight()) must('engine', 'activation.finish', { activation: a.id, outcome: 'ended', usage: null })
 

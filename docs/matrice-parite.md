@@ -9,7 +9,7 @@
 | 1 | Quatre modes (Solo, Delegation, Team, Hive) | `forum/`, `dsh/`, `lib/config.js` | `strategies/` | ✔ moteur (essai réel : Solo managed seulement) |
 | 2 | Connaissances, wiki de conversation | `.myrmind/wiki` + outils du forum | Knowledge Engine, `wiki_read/write` | ✔ |
 | 3 | Pièces jointes, images, glisser-déposer | `session.js` `saveAttachments` | `app/attachments.mjs` → mémoire `scratch/attachments`, jointes au contexte de la mission (images par les clients qui les lisent) | ◻ |
-| 4 | Compétences (Skills) | `lib/skills.js` (`~/.config/curia/skills`, `vendor/mattpocock-skills`) | `app/skills.mjs` : mêmes dossiers, injectées dans le contexte des agents des **quatre modes** | ◻ |
+| 4 | Compétences (Skills) | `lib/skills.js` (`~/.config/curia/skills`, `vendor/mattpocock-skills`) | `app/skills.mjs` : mêmes dossiers ; catalogue dans chaque appel de l'adaptateur commun (donc des **quatre modes**), texte demandé comme un fichier (`skill:<nom>`), liens vers les clients à outils | ◐ service, adaptateur et tests ; gestion dans le panneau à raccorder |
 | 5 | Conversation de suite | `session.js` (fil de messages) | conversation = suite de missions liées partageant la mémoire du projet ; « suite » = nouvelle mission avec le contexte de la précédente | ◻ |
 | 6 | Steer en cours de mission | `plugins/dsh-steer`, `steerFile` | message de l'utilisateur à une mission en cours (commande `message.send` du socle), pris en compte au prochain appel | ◻ |
 | 7 | Historique des conversations (liste, reprise, suppression) | `workspaceState.history` | registre des conversations dans la mémoire du projet (liste, reprise, archivage, suppression de l'index, pas de la connaissance) ; import de l'ancien historique | ◻ |

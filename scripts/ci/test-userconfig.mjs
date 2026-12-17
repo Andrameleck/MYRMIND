@@ -167,3 +167,53 @@ console.log(JSON.stringify({ type: 'result', result: 'Current session: 40% used 
     assert.ok(!JSON.stringify(out).includes(login), 'no path of a login in the answer')
   } finally { process.env.PATH = saved }
 })
+
+test('skills: the catalogue reaches every mode, an agent asks for a skill like a file, only catalogue names open anything', async () => {
+  process.env.MYRMIND_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'myrmind-skills-'))
+  const skills = await import('../../app/skills.mjs')
+  const { createAgentAdapter } = await import('../../adapters/agent.mjs')
+  const src = mkdtempSync(join(tmpdir(), 'myrmind-skill-src-'))
+  mkdirSync(join(src, 'tidy-notes'))
+  writeFileSync(join(src, 'tidy-notes', 'SKILL.md'), '---\nname: tidy-notes\ndescription: "Keeps notes short"\n---\nWrite one line per fact.\n')
+  assert.equal(skills.add(join(src, 'tidy-notes')), 'tidy-notes')
+  assert.throws(() => skills.add(join(src, 'missing')), /no SKILL.md/)
+  mkdirSync(join(src, 'Bad Name')); writeFileSync(join(src, 'Bad Name', 'SKILL.md'), 'x')
+  assert.throws(() => skills.add(join(src, 'Bad Name')), /invalid skill folder name/)
+  assert.deepEqual(skills.list(), [{ name: 'tidy-notes', description: 'Keeps notes short' }])
+  assert.match(skills.catalogue(), /- tidy-notes: Keeps notes short/)
+  assert.match(skills.text('tidy-notes') ?? '', /one line per fact/)
+  for (const hostile of ['../x', '/etc/passwd', 'tidy-notes/../../x', '', 'Tidy', null]) assert.equal(skills.text(hostile), null, String(hostile))
+  // the adapter: every call carries the catalogue, whatever the mode, and 'read' accepts skill:<name>
+  const { fakeBackend } = await import('../../adapters/backends/fake.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'myrmind-proj-')); writeFileSync(join(dir, 'a.txt'), 'x')
+  const prompts = []
+  const empty = { read: [], files: [], summary: 'done', lesson: '', blocked: '', tasks: [] }
+  const answers = [{ ...empty, read: ['skill:tidy-notes', 'skill:nope', 'skill:../x'] }, empty]
+  const adapter = createAgentAdapter({ workspace: dir, backends: { x: fakeBackend({ answer: o => { prompts.push(o.prompt); return answers.shift() } }) }, skills })
+  for (const action of ['produce', 'explore']) {
+    adapter.start({ activation: `act-${action}`, agent: 'a', task: 't', action, kind: 'cognitive', model: 'x', prompt: 'p', writeSet: ['./'], revision: 1, configuration: { group: 'x', modality: 'managed' } })
+    let done = null
+    while (!done) done = await adapter.next(Date.now() + 1000)
+    if (action === 'produce') answers.push(empty)
+  }
+  assert.match(prompts[0], /Skills you can use[\s\S]*- tidy-notes: Keeps notes short/, 'the catalogue is in the first prompt')
+  assert.match(prompts[1], /--- skill:tidy-notes\n[\s\S]*one line per fact/, 'asked like a file')
+  assert.match(prompts[1], /--- skill:nope\n\(no such skill\)/)
+  assert.match(prompts[1], /--- skill:\.\.\/x\n\(no such skill\)/)
+  assert.ok(prompts.every(p => p.includes('tidy-notes')), 'every mode and action sees it')
+  skills.remove('tidy-notes')
+  assert.deepEqual(skills.list(), [])
+  // links: only links to our folders are ever replaced or removed
+  const login = mkdtempSync(join(tmpdir(), 'myrmind-login-'))
+  const { writeFileSync: w, symlinkSync: ln, lstatSync } = await import('node:fs')
+  w(join(login, 'mine.txt'), 'user file')
+  skills.add(join(src, 'tidy-notes'))
+  const out = skills.linkInto(join(login, 'skills'))
+  assert.equal(out.added >= 1, true)
+  assert.ok(lstatSync(join(login, 'skills', 'tidy-notes')).isSymbolicLink())
+  ln(src, join(login, 'skills', 'users-own-link'))
+  skills.remove('tidy-notes'); skills.linkInto(join(login, 'skills'))
+  assert.ok(!existsSync(join(login, 'skills', 'tidy-notes')), 'our link went with the skill')
+  assert.ok(lstatSync(join(login, 'skills', 'users-own-link')).isSymbolicLink(), "the user's own link stays")
+  assert.equal(readFileSync(join(login, 'mine.txt'), 'utf8'), 'user file')
+})

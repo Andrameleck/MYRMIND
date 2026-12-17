@@ -64,7 +64,7 @@ test('a dormant agent makes no call, and wakes with the same identity', () => {
   s.ok('agent.wake', 'engine', { agent: 'a' })
   s.lease('t1', 'a')
   s.no(/still busy/, 'agent.sleep', 'engine', { agent: 'a' })
-  s.no(/reserved to the engine/, 'agent.sleep', 'b', { agent: 'b' })
+  s.no(/the agent itself/, 'agent.sleep', 'b', { agent: 'a' })
   s.start('x', 'a', 't1')
 })
 

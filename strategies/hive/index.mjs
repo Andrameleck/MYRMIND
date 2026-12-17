@@ -8,7 +8,9 @@ import { MODEL_KINDS } from '../../core/state.mjs'
 import { allClaims } from '../../core/knowledge.mjs'
 import { toMessage } from '../../core/social.mjs'
 import { draw } from '../../core/util.mjs'
-import { choose } from './agent.mjs'
+import { choose, utility } from './agent.mjs'
+import { hiveDirectives, vocabulary } from '../directives.mjs'
+import { inbox } from '../../core/social.mjs'
 import { perceive } from './signals.mjs'
 import { evaluate, target } from './homeostasis.mjs'
 import { profile, mostReceptive } from './profiles.mjs'
@@ -20,7 +22,14 @@ const create = (agent, name, seed) => ({ type: 'agent.create', author: 'engine',
 export const openRequests = (db, mission) => db.prepare("SELECT * FROM messages WHERE mission = ? AND intent = 'REQUEST' ORDER BY seq").all(mission).map(toMessage)
   .filter(m => !db.prepare('SELECT 1 FROM messages WHERE mission = ? AND thread = ? AND sender = ? AND seq > ?').get(mission, m.thread, m.to, m.seq))
 
+/** Ambiguous: the two best candidates are this close in utility. Below it the agent's own rule is enough. */
+export const AMBIGUOUS = 0.12
+const MAX_DECISIONS = 6
+const cognition = view => view.params.cognition?.hive ?? 'rules'
+
 export const hive = params => ({
+  directives: (view, a, list, db) => hiveDirectives(view, a, list, db),
+  vocabulary: (view, action) => cognition(view) !== 'rules' && action === 'decide' ? vocabulary('hive', action) : null,
   propose(view, engine) {
     const { db, clock } = engine
     const now = clock.now()
@@ -76,6 +85,15 @@ export const hive = params => ({
     }
 
     // Each free agent chooses for itself, in a drawn order; what it takes leaves the view of the next.
+    /** The last decision of this agent, if it is still the current one. */
+    const intentOf = agent => {
+      const row = db.prepare("SELECT payload FROM events WHERE mission = ? AND type = 'intent.chosen' AND author = ? ORDER BY seq DESC LIMIT 1").get(view.mission, agent.id)
+      if (!row) return null
+      const i = JSON.parse(String(row.payload))
+      if (i.after !== view.activations.filter(a => a.agent === agent.id).length) return null
+      return i.key === 'rest' && i.finished !== finished ? null : i
+    }
+    let decisions = Number(db.prepare("SELECT COUNT(*) AS n FROM activations WHERE mission = ? AND action = 'decide'").get(view.mission)?.n)
     const free = awake.filter(a => !view.modelCalls().some(x => x.agent === a.id))
       .sort((a, b) => draw(view.seed, 'order', epoch, a.id) - draw(view.seed, 'order', epoch, b.id))
     const taken = new Set()
@@ -116,7 +134,29 @@ export const hive = params => ({
       }
       if (disputes.length && !taken.has('wiki')) add('wiki', 'consolidate', null, { maintenance: 0.6, opportunity: 0, urgency: 0, exploration: 0, uncertainty: 0, error: 0, activity: 0 })
 
-      const chosen = choose(agent, candidates, view.seed, epoch)
+      // What the agent decided for itself, with a model, holds until its next call (a rest, until something else has ended).
+      const intent = intentOf(agent)
+      if (intent?.key === 'rest') continue
+      let chosen = intent && candidates.find(c => c.key === intent.key)
+      if (!chosen && !intent && candidates.length && cognition(view) !== 'rules' && decisions < (view.params.cognition?.maxDecisions ?? MAX_DECISIONS)) {
+        // The deterministic rule decides when it is clear; a model is asked when it is not, or when it was asked to always be.
+        const ranked = candidates.map(c => ({ c, u: utility(agent.profile, c) })).sort((x, y) => y.u - x.u)
+        const unclear = cognition(view) === 'always' || (ranked.length > 1 && ranked[0].u - ranked[1].u < AMBIGUOUS) || ranked.some(r => r.c.signals.uncertainty >= 0.7)
+        const key = `decide-${agent.id}-${finished}`
+        if (unclear && !db.prepare("SELECT 1 FROM activations WHERE mission = ? AND action = 'decide' AND follow LIKE ?").get(view.mission, `%"thread":"${key}"%`)) {
+          const brief = [`You are ${agent.id}, profile ${agent.profile.baseline}; response thresholds ${JSON.stringify(agent.profile.thresholds)}.`,
+            `Objective: ${view.objective}`, `Awake peers: ${awake.length - 1}. Budget left: ${Math.floor(limit - spent - reserved)}.`,
+            'Candidate actions (key, class, local signals, fit, utility by your own profile):',
+            ...ranked.map(r => `- ${r.c.key} | ${r.c.class} | ${Object.entries(r.c.signals).filter(([, v]) => v > 0.05).map(([k, v]) => `${k} ${Number(v).toFixed(2)}`).join(', ')} | fit ${r.c.fit.toFixed(2)} | u ${r.u.toFixed(2)}`),
+            ...inbox(db, view.mission, agent.id).map(m => `Message from ${m.from} (${m.intent}): ${m.content}`),
+            'Tasks:', ...view.tasks.map(t => `- ${t.id} [${t.state}] ${t.title}`)].join('\n')
+          slots--
+          decisions++
+          activations.push({ agent: agent.id, action: 'decide', model: ranked[0].c.model, estimate: params.estimate, thread: key, brief })
+          continue
+        }
+      }
+      chosen ??= choose(agent, candidates, view.seed, epoch)
       if (!chosen) continue
       slots--
       taken.add(chosen.action === 'reply' ? chosen.thread : chosen.task ?? 'wiki')

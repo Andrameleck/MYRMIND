@@ -20,7 +20,12 @@ const object = properties => ({ type: 'object', additionalProperties: false, req
 const str = { type: 'string' }
 const strings = { type: 'array', items: str }
 const TASK = object({ task: str, title: str, writeSet: strings, deps: strings, tools: { type: 'boolean' } })
+// One order about the organisation: an op and the fields that op needs; the others stay empty.
+const DIRECTIVE = object({ op: str, task: str, agent: str, to: str, domain: str, model: str, selected: str, text: str, files: strings })
+const clean = list => (Array.isArray(list) ? list : []).slice(0, 12).map(d => Object.fromEntries(Object.entries(d ?? {}).filter(([, v]) => !(v === '' || (Array.isArray(v) && !v.length))))).filter(d => d.op)
 export const SCHEMAS = {
+  direct: object({ read: strings, summary: str, directives: { type: 'array', items: DIRECTIVE } }),
+  planDirected: object({ read: strings, tasks: { type: 'array', items: TASK }, directives: { type: 'array', items: DIRECTIVE } }),
   work: object({ read: strings, files: { type: 'array', items: object({ path: str, content: str }) }, summary: str, lesson: str, blocked: str, tasks: { type: 'array', items: TASK } }),
   verify: object({ read: strings, verdict: { type: 'string', enum: ['pass', 'fail'] }, reasons: str }),
   plan: object({ read: strings, tasks: { type: 'array', items: TASK } }),
@@ -65,6 +70,9 @@ const ASK = {
   produce: 'Do the task.', repair: 'The previous delivery was refused. Do the task again, correcting what was refused.', explore: 'Find out what the task asks and report it; change files only if the task says so.',
   verify: 'You did not necessarily write this. Check that the delivery really does what the task asks; try to find where it fails. Answer pass only if you found nothing.',
   plan: 'Break the objective into the smallest number of tasks that can each be delivered and checked. One task is often enough. Give each a short identifier (letters, digits, dashes), whether it needs tools to look around or run commands (tools), a title that says everything its author needs, the files or directories (ending in /) it may write, and the tasks it depends on (listed before it). Tasks without a dependency between them must not write the same files.',
+  split: 'A task was refused several times as it stands. Split it into smaller tasks, each deliverable and checkable alone, that together do what it asked; they replace it.',
+  steer: 'You are the orchestrator. Something needs a decision of yours about the organisation: read the situation and give your orders.',
+  decide: 'Decide what you do next, from what you perceive.',
   organize: 'Say in a few lines how the work should be organised and what to watch.', discuss: 'Give your position in a few lines, with what it rests on.',
   reply: 'Answer the request in your messages, briefly and concretely.', consolidate: 'Summarise what has been established, briefly, without adding anything.',
 }
@@ -134,12 +142,12 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
   async function model(call, abort) {
     const backend = backends[call.configuration?.group ?? call.model]
     if (!backend) throw new Error(`no backend for ${call.model}`)
-    const kind = WORK.includes(call.action) ? 'work' : call.action === 'verify' ? 'verify' : call.action === 'organize' && !call.task ? 'plan' : 'say'
+    const kind = WORK.includes(call.action) ? 'work' : call.action === 'verify' ? 'verify' : call.action === 'steer' || call.action === 'decide' ? 'direct' : (call.action === 'organize' || call.action === 'split') && !call.task ? (call.vocabulary ? 'planDirected' : 'plan') : 'say'
     const names = listing(workspace)
     /** @type {string[]} */
     const delivered = call.action === 'verify' ? touched.get(call.task) ?? [] : []
     const shown = show(workspace, [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])], MAX_SHOWN)
-    const head = [call.prompt, ASK[kind === 'plan' ? 'plan' : call.action] ?? ASK.organize,
+    const head = [call.prompt, call.brief, call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize, call.vocabulary,
       'You have no tool and can not run anything. To see files, put their paths in "read" and leave the rest empty: they will be given to you.',
       kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "tasks": sub-problems that need their own task, usually none.` : '',
       refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : '',
@@ -190,6 +198,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       return { status: 'ok', usage, output: { verdict: answer.verdict === 'pass' ? 'pass' : 'fail', evidence: [String(answer.reasons || 'reviewed').slice(0, 500)] } }
     }
     if (kind === 'plan') return { status: 'ok', usage, output: { plan: { add: planned } } }
+    if (kind === 'planDirected') return { status: 'ok', usage, output: { plan: { add: planned }, directives: clean(answer.directives) } }
+    if (kind === 'direct') return { status: 'ok', usage, output: { directives: clean(answer.directives) } }
     if (kind === 'say') return { status: 'ok', usage, output: { text: String(answer.text ?? '').slice(0, 600) || 'No remark.' } }
 
     if (abort.signal.aborted) { if (copy) rmSync(copy, { recursive: true, force: true }); return { status: 'error', usage, why: 'cancelled' } }

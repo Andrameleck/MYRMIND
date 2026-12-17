@@ -54,7 +54,12 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     if (a.action === 'reply') answer(a, output)
     // A planning call has no task of its own: what it lays out goes in as the engine's proposals.
     if (!task) {
-      for (const found of output.plan?.add ?? []) run('task.propose', 'engine', found, `plan:${mission}:${found.task}`)
+      // A split replaces the task it comes from: the parts take over its criteria and, failing their own, its files.
+      const split = String(a.follow?.thread ?? '').startsWith('split-') ? view().task(String(a.follow.thread).slice(6)) : null
+      const added = (output.plan?.add ?? []).map(found => split ? { ...found, criteria: split.criteria, writeSet: found.writeSet?.length ? found.writeSet : split.writeSet, domain: split.domain, difficulty: Math.max(1, split.difficulty / 2) } : found)
+      const proposed = added.filter(found => run('task.propose', 'engine', found, `plan:${mission}:${found.task}`).ok)
+      if (split && proposed.length >= 2) run('task.cancel', policy.proposer?.(view(), a) ?? a.agent, { task: split.id, reason: `split into ${proposed.map(t => t.task).join(', ')}` }, `split:${mission}:${a.id}`)
+      directives(a, output)
       return
     }
     // A quarantined call contributes nothing: no knowledge, no new task, no delivery.
@@ -79,6 +84,15 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       run('task.verdict', author, { task: a.task, revision: a.revision, method, execution: a.id, verdict: done.output.verdict,
         evidence: done.output.evidence, artifacts: task.result?.artifacts }, `verdict:${mission}:${a.id}`)
     }
+  }
+
+  /** What a model ordered about the organisation: each directive is checked against the state and becomes commands of its
+   *  author, which the engine judges as any other; what is refused is recorded with its reason. */
+  function directives(a, output) {
+    if (!Array.isArray(output.directives) || !output.directives.length || !policy.directives) return
+    const { commands, refused } = policy.directives(view(), a, output.directives, engine.db)
+    for (const [i, c] of commands.entries()) run(c.type, c.author, c.payload, `dir:${mission}:${a.id}:${i}`)
+    for (const [i, r] of refused.entries()) run('directive.refuse', 'engine', { activation: a.id, directive: r.directive, why: r.why }, `refuse:${mission}:${a.id}:${i}`)
   }
 
   /** The reply to a request for help goes back in its thread. */
@@ -177,6 +191,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     // Whether anyone has already answered about this task.
     call.advised = !!(task && engine.db.prepare("SELECT 1 FROM messages WHERE mission = ? AND task = ? AND intent = 'INFORM'").get(mission, task.id))
     call.writeSet = task?.writeSet ?? []
+    // What the model may order, when the organisation lets it decide.
+    call.vocabulary = policy.vocabulary?.(view(), request.action) ?? null
     call.debated = !!(task && engine.db.prepare("SELECT 1 FROM decisions WHERE mission = ? AND task = ? AND data LIKE '%\"debated\":true%'").get(mission, task.id))
     // A sub-agent or peer answered a request about this task.
     call.helped = !!(task && engine.db.prepare("SELECT 1 FROM messages WHERE mission = ? AND task = ? AND intent = 'INFORM' AND recipient = ?").get(mission, task.id, request.agent))

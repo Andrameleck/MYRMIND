@@ -6,6 +6,7 @@ import { createEngine } from '../core/engine.mjs'
 import { createRuntime } from '../core/runtime.mjs'
 import { report } from '../core/measures.mjs'
 import { expand } from '../core/registry.mjs'
+import { ledger } from '../core/resources.mjs'
 import { MODEL_KINDS } from '../core/state.mjs'
 import { MODES } from '../strategies/rules.mjs'
 import { POLICIES } from '../strategies/index.mjs'
@@ -66,9 +67,41 @@ export function describe(workspace, mission, engine = open(workspace)) {
     tasks: view.tasks.map(t => ({ id: t.id, title: t.title, state: t.state, revision: t.revision, producer: t.producer, writeSet: t.writeSet,
       report: t.result?.report ?? null, artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
-    agents: view.agents.map(a => ({ id: a.id, role: a.role, state: a.state })),
+    ...monitor(engine, view, events),
     claims: engine.db.prepare('SELECT id, kind, scope, status, text FROM claims WHERE mission = ? OR scope = ? ORDER BY seq').all(mission, 'project'),
     measures: report(events),
+  }
+}
+
+/** What a person follows while it runs, from the engine alone: agents and what they hold, what they said to each other, what
+ *  each call cost, how the work was routed and organised. The same shape for every mode; `organisation` is what is specific. */
+function monitor(engine, view, events) {
+  const db = engine.db
+  const mission = view.mission
+  const now = view.activations.filter(a => ['running', 'unknown'].includes(a.state))
+  const parse = text => { try { return JSON.parse(String(text)) } catch { return null } }
+  const { spent, reserved, limit } = ledger(view)
+  const routed = new Map(events.filter(e => e.type === 'routing.decided').map(e => [e.payload.activation, e.payload]))
+  const decisions = events.filter(e => e.type === 'decision.recorded').map(e => ({ task: e.payload.task, question: e.payload.question, selected: e.payload.selected, options: e.payload.options, dissent: e.payload.dissent, debated: e.payload.debated }))
+  const notes = events.filter(e => e.type === 'plan.noted' || e.type === 'directive.refused').map(e => e.type === 'plan.noted'
+    ? { kind: e.payload.kind, task: e.payload.task, text: e.payload.reason } : { kind: 'refused', task: null, text: `${e.payload.why} (${e.payload.directive?.op ?? '?'})` })
+  const awake = view.agents.filter(a => !['dormant', 'archived'].includes(a.state))
+  return {
+    agents: view.agents.map(a => ({ id: a.id, role: a.role, state: a.state, parent: a.parent, position: a.profile?.position ?? a.profile?.baseline ?? null,
+      model: a.profile?.model ?? null, competencies: a.profile?.competencies ?? null, scope: a.profile?.mandate?.scope ?? null,
+      doing: now.filter(x => x.agent === a.id).map(x => `${x.action}${x.task ? ` ${x.task}` : ''}`).join(', ') || null,
+      holds: view.tasks.filter(t => t.lease?.agent === a.id || (view.mode === 'squad' && t.assignee === a.id && !['done', 'cancelled', 'failed'].includes(t.state))).map(t => t.id),
+      calls: view.activations.filter(x => x.agent === a.id && x.kind !== 'deterministic').length })),
+    messages: db.prepare('SELECT id, thread, sender, recipient, intent, content, task, expired FROM messages WHERE mission = ? ORDER BY seq DESC LIMIT 80').all(mission).reverse()
+      .map(m => ({ id: m.id, thread: m.thread, from: m.sender, to: m.recipient, intent: m.intent, content: m.content, task: m.task, expired: !!m.expired })),
+    activations: view.activations.slice(-60).map(a => ({ id: a.id, agent: a.agent, task: a.task, action: a.action, resource: a.model, state: a.state, charged: a.charged, measured: !!a.measured,
+      ms: a.ended ? Number(a.ended) - Number(a.started) : null, routed: routed.get(a.id) ? { policy: routed.get(a.id).policy, reason: String(routed.get(a.id).reason ?? '').slice(0, 160) } : null })),
+    budget: { limit, spent, reserved, calls: view.activations.filter(a => a.kind !== 'deterministic').length, maxModelCalls: view.budget.maxModelCalls ?? null, maxConcurrent: view.budget.maxConcurrent, running: now.length },
+    organisation: view.mode === 'squad' ? { kind: 'team', decisions, notes, members: view.agents.filter(a => a.role === 'member').length }
+      : view.mode === 'hive' ? { kind: 'hive', awake: awake.length, dormant: view.agents.filter(a => a.state === 'dormant').length, target: parse(JSON.stringify(db.prepare('SELECT target FROM population WHERE mission = ?').get(mission) ?? null))?.target ?? null,
+        signals: db.prepare('SELECT node, channel, value FROM signals WHERE mission = ? ORDER BY value DESC LIMIT 12').all(mission), notes, intents: events.filter(e => e.type === 'intent.chosen').length }
+        : view.mode === 'subagents' ? { kind: 'delegation', batches: view.batches.map(b => ({ id: b.id, state: b.state, tasks: b.tasks })), notes, workers: view.agents.filter(a => a.role === 'worker').length }
+          : { kind: 'solo', notes },
   }
 }
 
@@ -77,10 +110,15 @@ export const missions = (workspace, engine = open(workspace)) => engine.db.prepa
 /**
  * Starts a mission, or takes an existing one up again. Returns when it ends or needs the user.
  * @param {{workspace: string, mission?: string, mode?: string, objective?: string, accesses: Access[], test?: string|null,
- *          routing?: {policy?: string, fixed?: string}, sessions?: string, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
+ *          routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
  */
-export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions = 'hybrid', budget = {}, onEvent = () => {}, signal }) {
+export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions = 'hybrid', cognition, delegation, modality = 'auto', budget = {}, onEvent = () => {}, signal }) {
   if (!accesses?.length) throw new Error('no access to a model is declared')
+  // A modality chosen by hand keeps only the accesses that offer it; 'auto' leaves the router to choose among them.
+  if (modality !== 'auto') {
+    accesses = accesses.filter(a => (a.modalities ?? ['managed']).includes(modality)).map(a => ({ ...a, modalities: [modality] }))
+    if (!accesses.length) throw new Error(`no declared access offers the ${modality} modality`)
+  }
   const backends = Object.fromEntries(accesses.map(a => {
     const make = BACKENDS[a.backend]
     if (!make) throw new Error(`unknown backend: ${a.backend}`)
@@ -99,7 +137,7 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
       if (!MODES.includes(String(mode))) throw new Error(`unknown mode: ${mode}`)
       // Without a test, the user judges a solo delivery: an agent reading its own work proves nothing.
       must('user', 'mission.create', { mode, objective, criteria: [{ id: 'goal' }], budget: { ...DEFAULT_BUDGET, ...budget },
-        params: { resources, workspace: true, sessions, wiki: true, ...(routing ? { routing } : {}), weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
+        params: { resources, workspace: true, sessions, wiki: true, ...(routing ? { routing } : {}), cognition: { team: 'adaptive', hive: 'adaptive', delegation: 'adaptive', ...cognition }, ...(delegation ? { delegation } : {}), weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
     }
     const view = () => /** @type {NonNullable<ReturnType<typeof engine.view>>} */ (engine.view(mission))
     if (view().status) return { ...describe(workspace, mission, engine), halted: null }
@@ -131,7 +169,7 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
     } }
     const runtime = createRuntime({ engine: watched, adapter, mission, policy, capabilities: adapter.capabilities(), interactive: true, deadlineMs: 900000 })
     signal?.addEventListener('abort', () => {
-      adapter.state.halted = 'stopped by the user'
+      adapter.state.halted = signal.reason === 'pause' ? 'paused' : 'stopped by the user'
       adapter.cancelAll()
     })
 
@@ -153,8 +191,10 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
       }
     }
     const result = view().tasks.length ? await runtime.drive() : { status: 'FAILED' }
-    if (signal?.aborted && !view().status) user(engine, mission)('mission.close', { status: 'CANCELLED' })
-    return { ...describe(workspace, mission, engine), status: view().status ?? result.status, halted: adapter.state.halted }
+    // A pause leaves the mission open, to be taken up again; a stop closes it.
+    const paused = signal?.aborted && signal.reason === 'pause'
+    if (signal?.aborted && !paused && !view().status) user(engine, mission)('mission.close', { status: 'CANCELLED' })
+    return { ...describe(workspace, mission, engine), status: view().status ?? (paused ? 'PAUSED' : result.status), halted: paused ? null : adapter.state.halted }
   } finally { engine.close() }
 }
 

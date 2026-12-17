@@ -5,13 +5,22 @@ import { MODEL_KINDS } from '../../core/state.mjs'
 import { toMessage } from '../../core/social.mjs'
 import { ineligibility, level, meets, required, score } from '../../core/competency.mjs'
 import { post, preferred, appraise, PROJECT_WEIGHTS, CRITERIA } from './posts.mjs'
+import { eligibility } from '../../core/router.mjs'
+import { MAX_EXECUTORS, teamDirectives, vocabulary, decisionCommand } from '../directives.mjs'
 
-export const MAX_EXECUTORS = 4
+export { MAX_EXECUTORS }
+
+/** Whether the orchestrator is asked to decide, rather than only the rules: 'rules' (never), 'adaptive' (when it matters), 'always'. */
+const cognition = view => view.params.cognition?.team ?? 'rules'
+const MAX_STEERS = 4
 const orch = (type, payload) => ({ type, author: 'orch', payload })
 const over = t => ['done', 'failed', 'cancelled'].includes(t.state)
 
 export const team = params => ({
   proposer: () => 'orch',
+  /** What a model may order, checked by meaning and turned into commands the engine judges as any other. */
+  directives: (view, a, list, db) => teamDirectives(view, a, list, db),
+  vocabulary: (view, action) => cognition(view) !== 'rules' && ['organize', 'steer'].includes(action) ? vocabulary('squad', action) : null,
   propose(view, engine) {
     const { db } = engine
     if (!view.agents.length) return { commands: [{ type: 'agent.create', author: 'engine', payload: { agent: 'orch', role: 'orchestrator' } }] }
@@ -22,7 +31,10 @@ export const team = params => ({
     const thread = name => db.prepare('SELECT * FROM messages WHERE mission = ? AND thread = ? ORDER BY seq').all(view.mission, name).map(toMessage)
     const modelFor = (task, agent) => {
       if (!view.params.resources) return params.model
-      return agent?.profile?.model ?? route(task?.requirements ?? {}, view.params.resources, view.params.constraints).resource
+      // A reinforcement the orchestrator chose holds while it fits the task; else the router chooses.
+      const chosen = agent?.profile?.model && view.params.resources.find(r => r.id === agent.profile.model)
+      if (chosen && !eligibility(task?.requirements ?? {}, chosen, view.params.constraints)) return chosen.id
+      return route(task?.requirements ?? {}, view.params.resources, view.params.constraints).resource
     }
     const call = (agent, action, task, extra = {}) => {
       const model = modelFor(task, view.agent(agent))
@@ -38,6 +50,25 @@ export const team = params => ({
     }
 
     const leaving = new Set() // posts given up in this plan
+
+    // The orchestrator is asked to decide where the rules would only apply a template: when the need is not covered, when a
+    // task keeps being refused, when a trade-off must be arbitrated. Once per situation, a bounded number of times, and
+    // while it answers the rules leave that situation alone.
+    const steered = key => db.prepare("SELECT state FROM activations WHERE mission = ? AND action = 'steer' AND follow LIKE ?").all(view.mission, `%"thread":"${key}"%`)
+    const steers = () => Number(db.prepare("SELECT COUNT(*) AS n FROM activations WHERE mission = ? AND action = 'steer'").get(view.mission)?.n)
+    const steer = (key, why, task) => {
+      if (cognition(view) === 'rules') return false
+      const before = steered(key)
+      if (before.length) return before.some(x => ['running', 'unknown'].includes(String(x.state)))
+      if (steers() >= (view.params.cognition?.maxSteers ?? MAX_STEERS)) return false
+      const tradeoff = task?.requirements?.tradeoff
+      const brief = [`Situation: ${why}`, `Objective: ${view.objective}`,
+        'Tasks:', ...view.tasks.map(t => `- ${t.id} [${t.state}] revision ${t.revision}, domain ${t.domain}, held by ${t.assignee ?? 'nobody'}: ${t.title}`),
+        'Members:', ...members.map(a => `- ${a.id} (${a.state}) post ${a.profile?.position ?? '-'}, competencies ${JSON.stringify(a.profile?.competencies ?? {})}, model ${a.profile?.model ?? 'chosen by routing'}`),
+        ...(tradeoff ? [`Trade-off on ${task.id}: ${tradeoff.question}`, `Options: ${JSON.stringify(tradeoff.options)}`, ...thread(`debate-${task.id}`).map(m => `${m.from} ${m.intent}: ${m.content}`)] : []),
+        'Resources you may name:', ...(view.params.resources ?? []).map(r => `- ${r.id}${r.effort ? ` (effort ${r.effort})` : ''}`)].join('\n')
+      return call('orch', 'steer', undefined, { thread: key, brief })
+    }
 
     // The orchestrator plans once when the goal arrives (its cost is a parameter of the experiment).
     if (!view.activations.some(a => a.agent === 'orch') && !busy.has('orch')) call('orch', 'organize', undefined)
@@ -62,6 +93,7 @@ export const team = params => ({
           const best = eligible.filter(a => meets(db, a, task) && !busy.has(a.id) && !view.tasks.some(t => t.id !== task.id && t.assignee === a.id && !over(t)))
             .sort((a, b) => score(db, view, b, task) - score(db, view, a, task) || (a.id < b.id ? -1 : 1))[0]
           if (best) commands.push(orch('task.assign', { task: task.id, agent: best.id }))
+          else if (members.length >= 2 && steer(`uncovered-${task.id}-${task.revision}`, `No free member meets what ${task.id} needs (${Object.keys(required(task)).join(', ')}).`, task)) continue
           // The need is not covered by a free member and there is room: a post is created. Else the best one allowed
           // takes it, its weakness counted in the score.
           else if (members.length < MAX_EXECUTORS && !commands.some(c => c.type === 'agent.create')) recruit(required(task))
@@ -70,6 +102,7 @@ export const team = params => ({
           continue
         }
         // Asking for help after a refusal; after two, the task goes to someone else.
+        if (task.revision >= 3 && !view.inFlight().some(x => x.task === task.id) && steer(`stuck-${task.id}-${task.revision}`, `${task.id} was refused ${task.revision - 1} times by ${owner.id}.`, task)) continue
         if (task.revision >= 3 && !thread(`transfer-${task.id}`).length && !view.inFlight().some(x => x.task === task.id)) {
           const next = eligible.filter(a => a.id !== owner.id).sort((a, b) => score(db, view, b, task) - score(db, view, a, task))[0]
           if (next) {
@@ -153,13 +186,10 @@ export const team = params => ({
 
     /** Project weights, not the loudest voice; the losing view is kept as dissent. */
     function decide(task, tradeoff, said, pair) {
+      if (steer(`arbitrate-${task.id}`, `The members gave their views on ${task.id}; the choice is yours.`, task)) return
       const selected = preferred(tradeoff.options, PROJECT_WEIGHTS)
       const dissent = pair?.filter(a => preferred(tradeoff.options, a.profile.priorities) !== selected).map(a => `${a.id} preferred ${preferred(tradeoff.options, a.profile.priorities)}`) ?? []
-      commands.push(orch('decision.record', {
-        decision: `decision-${task.id}`, task: task.id, question: tradeoff.question, options: Object.keys(tradeoff.options), criteria: CRITERIA,
-        constraints: [], selected, dissent, evidence: said.length ? said.map(m => m.id) : [`appraisal:${appraise(tradeoff.options[selected], PROJECT_WEIGHTS).toFixed(3)}`],
-        debated: said.length > 0, reviewTrigger: 'a refused delivery or a new measurement',
-      }))
+      commands.push(decisionCommand('orch', task, tradeoff, selected, { dissent, evidence: said.length ? said.map(m => m.id) : [`appraisal:${appraise(tradeoff.options[selected], PROJECT_WEIGHTS).toFixed(3)}`], debated: said.length > 0 }))
     }
   },
 })

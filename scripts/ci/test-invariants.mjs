@@ -51,7 +51,7 @@ test('hive: nothing lets one agent decide for another', () => {
   s.no(/no role/, 'agent.create', 'engine', { agent: 'o', role: 'orchestrator' })
   s.no(/engine sizes/, 'agent.create', 'a', { agent: 'c', role: 'peer' })
   s.no(/orchestrator records/, 'decision.record', 'a', { decision: 'd' })
-  s.no(/reserved to the engine/, 'agent.sleep', 'a', { agent: 'b' })
+  s.no(/the agent itself/, 'agent.sleep', 'a', { agent: 'b' })
   s.no(/engine closes/, 'mission.close', 'a', { status: 'PARTIAL' })
 })
 

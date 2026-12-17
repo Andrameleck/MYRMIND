@@ -70,6 +70,8 @@ const appliers = {
   'task.quarantined': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, 'waiting') },
   'routing.decided': () => {},
   'plan.noted': () => {},
+  'intent.chosen': () => {},
+  'directive.refused': () => {},
   'task.cancelled': (db, e, p) => setTask(db, e, p.task, 'cancelled'),
   'task.amended': (db, e, p) => db.prepare('UPDATE tasks SET deps = ?, difficulty = ?, state = ? WHERE mission = ? AND id = ?').run(json(p.deps), p.difficulty, p.state, e.mission, p.task),
   'task.stalled': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, 'waiting') },

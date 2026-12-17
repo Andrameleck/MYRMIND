@@ -44,7 +44,7 @@ function call(node, engine, request, onEvent = () => {}) {
   })
   child.stdin.on('error', () => {})
   child.stdin.write(`${JSON.stringify(request)}\n`)
-  return { done, stop: () => child.kill('SIGTERM') }
+  return { done, stop: () => child.kill('SIGTERM'), pause: () => child.kill('SIGUSR2') }
 }
 
 function register(context, { engine }) {
@@ -56,8 +56,12 @@ function register(context, { engine }) {
   const node = () => findNode(settings().get('node'))
   const ask = request => call(node(), engine(), { workspace: folder(), ...request }).done
 
+  /** What the person configures, in the form the panel edits and the service reads. */
+  const configuration = () => ({ accesses: settings().get('accesses') ?? [], budget: settings().get('budget') ?? {}, routing: settings().get('routing') ?? {}, sessions: settings().get('sessions') ?? 'hybrid',
+    cognition: settings().get('cognition') ?? {}, delegation: settings().get('delegation') ?? {}, modality: settings().get('modality') ?? 'auto' })
+
   async function refresh(mission) {
-    post({ type: 'state', folder: folder() ?? null, running: !!running, accesses: (settings().get('accesses') ?? []).map(a => `${a.id} (${a.backend}: ${a.model})`),
+    post({ type: 'state', folder: folder() ?? null, running: !!running, configuration: configuration(),
       test: settings().get('testCommand') ?? '', missions: folder() ? await ask({ op: 'list' }) : [], current: mission && folder() ? await ask({ op: 'show', mission }) : null })
   }
 
@@ -65,14 +69,16 @@ function register(context, { engine }) {
     if (running) throw new Error('A mission is already running.')
     if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace first: a mission writes its files and runs its test command.')
     const accesses = accessesOf(settings().get('accesses'))
-    if (!accesses.length) throw new Error('Declare a model access in the setting “curia.experimental.accesses”.')
-    running = call(node(), engine(), { op: 'run', workspace: folder(), accesses, budget: settings().get('budget') ?? {}, ...request }, event => post({ type: 'event', event }))
+    if (!accesses.length) throw new Error('Declare a model access in the Configuration tab (setting “curia.experimental.accesses”).')
+    const c = configuration()
+    running = call(node(), engine(), { op: 'run', workspace: folder(), accesses, budget: c.budget, routing: c.routing, sessions: c.sessions, cognition: c.cognition, delegation: c.delegation, modality: c.modality, ...request }, event => post({ type: 'event', event }))
     post({ type: 'running' })
     let mission = request.mission
     try {
       const result = await running.done
       mission = result.mission
       if (result.halted) post({ type: 'error', message: result.halted })
+      if (result.status === 'PAUSED') post({ type: 'paused' })
     } finally {
       running = null
       await refresh(mission)
@@ -82,7 +88,15 @@ function register(context, { engine }) {
   const handlers = {
     ready: () => refresh(),
     show: m => refresh(m.mission),
-    start: m => run({ mode: m.mode, objective: m.objective, ...(m.test ? { test: m.test } : {}) }),
+    start: m => run({ mode: m.mode, objective: m.objective, ...(m.test ? { test: m.test } : {}), ...(m.modality ? { modality: m.modality } : {}), ...(m.routing?.policy ? { routing: m.routing } : {}) }),
+    // What the person set in the panel is kept in their settings: one place for the panel and the settings page.
+    save: async m => {
+      const keys = ['accesses', 'budget', 'routing', 'sessions', 'cognition', 'delegation', 'modality']
+      for (const key of keys) if (m.values[key] !== undefined) await settings().update(key, m.values[key], vscode.ConfigurationTarget.Global)
+      post({ type: 'saved' })
+      return refresh()
+    },
+    pause: () => running?.pause(),
     resume: m => run({ mission: m.mission }),
     stop: () => running?.stop(),
     decide: async m => {

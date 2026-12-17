@@ -16,7 +16,8 @@ export const agentCommands = {
   },
 
   /** Dormant: no call and no slot, the identity and its experience stay. */
-  'agent.sleep'({ state, payload }) {
+  'agent.sleep'({ state, payload, author }) {
+    need(author === 'engine' || author === payload.agent, 'agent: only the engine, or the agent itself, puts it to rest')
     const agent = state.agent(payload.agent)
     need(agent && agent.state !== 'dormant', 'agent: not awake')
     need(!state.inFlight().some(a => a.agent === agent.id) && !state.tasks.some(t => t.lease?.agent === agent.id), 'agent: still busy')
@@ -54,6 +55,20 @@ export const agentCommands = {
     need(agent && HOLDERS.includes(agent.role) && agent.state !== 'archived', 'agent: nothing to archive')
     need(!state.inFlight().some(a => a.agent === agent.id) && !state.tasks.some(t => t.lease?.agent === agent.id), 'agent: still busy')
     return [{ type: 'agent.state', version: 1, payload: { agent: agent.id, state: 'archived' } }]
+  },
+
+  /** What a peer decided to do next, kept in the journal: valid for one evaluation and until its next call. */
+  'intent.choose'({ state, payload, author }) {
+    need(state.mode === 'hive' && state.agent(author)?.role === 'peer', 'intent: a peer of the hive decides for itself')
+    const key = text(payload.key, 'key')
+    // A choice holds until the agent's next call; a rest holds until something else has ended.
+    return [{ type: 'intent.chosen', version: 1, payload: { agent: author, key, after: state.activations.filter(a => a.agent === author).length,
+      finished: state.activations.filter(a => !['running', 'unknown'].includes(a.state)).length } }]
+  },
+
+  /** A directive of a model that was not carried out, and why: the journal says what was asked and what was refused. */
+  'directive.refuse'({ payload }) {
+    return [{ type: 'directive.refused', version: 1, payload: { activation: text(payload.activation, 'activation'), directive: payload.directive ?? null, why: text(payload.why, 'why') } }]
   },
 
   'population.evaluate'({ payload }) {

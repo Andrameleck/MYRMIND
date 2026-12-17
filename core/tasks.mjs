@@ -157,6 +157,11 @@ export const taskCommands = {
     if (state.params.workspace && MODEL_KINDS.includes(task.kind)) {
       need(state.activations.some(a => a.task === task.id && a.agent === author && a.revision === task.revision && a.changes), 'perimeter: the changes of this call were not observed')
     }
+    // A result has a shape: an object of modest size, its artifacts a list of short names. Anything else is refused whole.
+    const result = payload.result
+    need(result === undefined || result === null || (typeof result === 'object' && !Array.isArray(result)), 'result: an object, or nothing')
+    need(JSON.stringify(result ?? null).length <= 65536, 'result: at most 64 KiB; refer to files')
+    need(result?.artifacts === undefined || (Array.isArray(result.artifacts) && result.artifacts.length <= 200 && result.artifacts.every(a => typeof a === 'string' && a.length <= 400)), 'result: artifacts are a list of names')
     const holder = state.agent(author)
     need(state.mode !== 'squad' || !holder || inScope(task.writeSet, holder.profile?.mandate?.scope ?? []), 'mandate: no longer covers the files')
     // The same work handed in again after a refusal is no progress: it stops here instead of being checked for ever.

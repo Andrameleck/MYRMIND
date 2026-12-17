@@ -5,8 +5,10 @@ import { failures } from '../../core/tasks.mjs'
 import { incident } from '../../core/plan.mjs'
 import { MODEL_KINDS } from '../../core/state.mjs'
 import { assign, compatible, create, free, ready, toVerify, modelFor } from '../assign.mjs'
+import { joinCheck } from '../../core/batches.mjs'
+import { benefit, MAX_WORKERS } from './benefit.mjs'
 
-export const MAX_WORKERS = 4
+export { MAX_WORKERS }
 
 /** Requests of sub-agents about a blocked task that the parent has not answered. */
 const asked = (view, db) => db.prepare("SELECT * FROM messages m WHERE mission = ? AND recipient = 'orch' AND intent = 'REQUEST' AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.mission = m.mission AND r.thread = m.thread AND r.intent = 'INFORM') ORDER BY seq").all(view.mission)
@@ -35,10 +37,12 @@ export const delegation = params => ({
     if (open && open.tasks.every(t => over(view.task(t))) && !view.inFlight().some(a => open.tasks.includes(a.task) || a.action === 'integrate')) {
       const delivered = open.tasks.map(t => view.task(t)).filter(t => t.state === 'done' && t.writeSet.length)
       const run = view.activations.find(a => a.action === 'integrate' && a.follow?.batch === open.id && a.state === 'ok')
+      // The join: results of the right shape, from the base they were made on, without two hands on the same files, and checked together.
+      const { problems } = joinCheck(view, open)
       if (delivered.length > 1 && !run) return { commands, activations: [{ agent: 'engine', action: 'integrate', kind: 'deterministic', batch: open.id }] }
-      if (run?.verdict === 'fail' && delivered.length > 1) {
+      if ((run?.verdict === 'fail' && delivered.length > 1) || problems.length) {
         const fix = `fix-${open.id}`
-        if (!view.task(fix)) organise('task.propose', { task: fix, title: `correct the integration of ${open.id}`, deps: [], criteria: [...new Set(delivered.flatMap(t => t.criteria))],
+        if (!view.task(fix)) organise('task.propose', { task: fix, title: `correct the integration of ${open.id}: ${problems.length ? problems.join('; ') : 'the checks of the whole failed'}`.slice(0, 300), deps: [], criteria: [...new Set(delivered.flatMap(t => t.criteria))],
           writeSet: [...new Set(delivered.flatMap(t => t.writeSet))], domain: delivered[0].domain, critical: delivered.some(t => t.critical) })
         organise('batch.join', { batch: open.id, execution: run.id, fix })
       } else organise('batch.join', { batch: open.id, execution: run?.id })
@@ -46,13 +50,22 @@ export const delegation = params => ({
 
     // Nothing to run side by side and nothing that needs another pair of eyes: the parent does it (D p.6).
     const waiting = ready(view).filter(t => MODEL_KINDS.includes(t.kind))
-    const alone = !open && waiting.length === 1 && !waiting[0].critical && !waiting[0].peerReview && view.params.delegation?.direct !== false
-      && !view.tasks.some(t => ['leased', 'running'].includes(t.state))
+    // A task refused again and again is split by the orchestrator, when it may decide (once per task).
+    if (!open && idle && (view.params.cognition?.delegation ?? 'rules') !== 'rules') {
+      const stuck = waiting.find(t => t.revision >= 3 && !view.activations.some(a => a.action === 'split' && a.follow?.thread === `split-${t.id}`))
+      const model = stuck && modelFor(view, stuck, params)
+      if (stuck && model) return { commands, activations: [{ agent: 'orch', action: 'split', model, estimate: params.estimate, thread: `split-${stuck.id}`,
+        brief: `Task ${stuck.id} was refused ${stuck.revision - 1} times as it stands.\nTitle: ${stuck.title}\nFiles it may write: ${stuck.writeSet.join(', ') || '(none)'}\nDomain: ${stuck.domain}, difficulty ${stuck.difficulty}.` }] }
+    }
+    // Worth delegating? An estimate of what is saved against what it costs, kept with its numbers.
+    const estimated = !open && waiting.length ? benefit(view, waiting, params) : null
+    const alone = !!estimated && !estimated.delegate && !view.tasks.some(t => ['leased', 'running'].includes(t.state))
     if (alone && idle) {
-      organise('plan.note', { kind: 'direct', task: waiting[0].id, reason: 'one task, nothing to run beside it' })
+      organise('plan.note', { kind: 'direct', task: waiting[0].id, reason: `the parent does it itself: ${estimated.why} (parallel ${estimated.parallel} against ${estimated.direct}, ${estimated.workers} sub-agents)` })
       return { commands, activations: assign(view, { workers: [], worker: t => t.id === waiting[0].id ? view.agent('orch') : undefined, reviewer: () => view.agent('orch'), params }) }
     }
 
+    if (!open && !alone && ready(view).length && estimated) organise('plan.note', { kind: 'delegate', task: waiting[0]?.id, reason: `delegated: ${estimated.why} (parallel ${estimated.parallel} against ${estimated.direct}, ${estimated.workers} sub-agents)` })
     if (!open && !alone && ready(view).length) organise('batch.open', { batch: `batch-${view.batches.length + 1}`, tasks: ready(view).map(t => t.id) })
 
     // Sub-agents: as many as there is independent work, within the ceiling, the slots and the money (D p.8).

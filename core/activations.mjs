@@ -6,7 +6,7 @@ import { MODEL_KINDS } from './state.mjs'
 import { need, id, text, number, list } from './validate.mjs'
 import { SOURCES, HARDWARE } from './measures.mjs'
 
-const ACTIONS = ['explore', 'produce', 'verify', 'repair', 'consolidate', 'reply', 'discuss', 'organize', 'integrate']
+const ACTIONS = ['explore', 'produce', 'verify', 'repair', 'consolidate', 'reply', 'discuss', 'organize', 'integrate', 'steer', 'decide', 'split']
 export const WORK = ['produce', 'repair', 'explore']
 export const OUTCOMES = ['ok', 'error', 'limit', 'timeout', 'ended']
 

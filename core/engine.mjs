@@ -23,7 +23,7 @@ const COMMANDS = { ...missionCommands, ...agentCommands, ...taskCommands, ...act
   ...knowledgeCommands, ...batchCommands, ...socialCommands, ...contextCommands,
   ...sessionCommands, ...routingCommands, ...perimeterCommands, ...planCommands }
 const ENGINE_ONLY = ['task.lease', 'task.unblock', 'lease.renew', 'lease.sweep', 'task.release', 'activation.start', 'activation.lost', 'activation.finish',
-  'context.record', 'message.sweep', 'session.use', 'routing.record', 'changes.record', 'agent.sleep', 'agent.wake', 'population.evaluate']
+  'context.record', 'message.sweep', 'session.use', 'routing.record', 'changes.record', 'agent.wake', 'population.evaluate']
 // What a closed mission still accepts: the accounting of the calls that were in flight.
 const AFTER_CLOSE = ['activation.lost', 'activation.finish']
 

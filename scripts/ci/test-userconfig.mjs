@@ -217,3 +217,35 @@ test('skills: the catalogue reaches every mode, an agent asks for a skill like a
   assert.ok(lstatSync(join(login, 'skills', 'users-own-link')).isSymbolicLink(), "the user's own link stays")
   assert.equal(readFileSync(join(login, 'mine.txt'), 'utf8'), 'user file')
 })
+
+test('profiles: usual roles, the user\'s own replace by id, invalid or secret-looking ones are never used, the sheet reaches planners only', async () => {
+  process.env.MYRMIND_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'myrmind-prof-'))
+  const profiles = await import('../../app/profiles.mjs')
+  const base = profiles.roles()
+  assert.deepEqual(base.map(r => r.id), ['explorer', 'architect', 'builder', 'critic', 'verifier', 'integrator'])
+  profiles.save({ id: 'builder', name: 'Builder', when: 'code must be written', delivers: 'small commits' })
+  profiles.save({ id: 'translator', name: 'Translator', when: 'text must change language', delivers: 'the text in French', never: 'touch the code' })
+  const now = profiles.roles()
+  assert.equal(now.length, 7)
+  assert.equal(now.find(r => r.id === 'builder')?.delivers, 'small commits')
+  for (const bad of [{ id: 'X', name: 'a', when: 'b', delivers: 'c' }, { id: 'ok-id', name: 'a', when: 'b' }, { id: 'ok-id', name: 'a', when: 'b', delivers: 'sk-abcdefghijklmnopqrstuvwx' }, { id: 'ok-id', name: 'a', when: 'b', delivers: 'c', model: 'gpt', rights: 'all' }, { id: 'ok-id', name: 'a', when: 'b', delivers: 'x'.repeat(400) }, null, []])
+    assert.throws(() => profiles.save(bad), /profiles:|a profile/, JSON.stringify(bad)?.slice(0, 60))
+  writeFileSync(profiles.file(), JSON.stringify({ version: 1, roles: [{ id: 'bad id' }, { id: 'fine', name: 'F', when: 'w', delivers: 'd' }] }))
+  assert.deepEqual(profiles.roles().map(r => r.id).slice(-1), ['fine'])
+  assert.equal(profiles.userProfiles().skipped.length, 1)
+  profiles.remove('fine'); assert.throws(() => profiles.remove('fine'), /none of yours/)
+  assert.match(profiles.sheet(), /^Usual roles[\s\S]*- explorer: when/)
+  // planners get the sheet, workers do not
+  const { fakeBackend } = await import('../../adapters/backends/fake.mjs')
+  const { createAgentAdapter } = await import('../../adapters/agent.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'myrmind-prof-p-')); writeFileSync(join(dir, 'a.txt'), 'x')
+  const seen = {}
+  const empty = { read: [], files: [], summary: 'ok', lesson: '', blocked: '', tasks: [] }
+  const adapter = createAgentAdapter({ workspace: dir, backends: { x: fakeBackend({ answer: o => { seen[o.prompt.includes('Usual roles') ? 'with' : 'without'] = true; return empty } }) }, profiles })
+  for (const action of ['organize', 'produce']) {
+    adapter.start({ activation: `a-${action}`, agent: 'a', task: action === 'organize' ? undefined : 't', action, kind: 'cognitive', model: 'x', prompt: 'p', writeSet: ['./'], revision: 1, configuration: { group: 'x', modality: 'managed' } })
+    let done = null
+    while (!done) done = await adapter.next(Date.now() + 1000)
+  }
+  assert.deepEqual(seen, { with: true, without: true })
+})

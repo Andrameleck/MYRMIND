@@ -88,10 +88,10 @@ const ASK = {
 
 /**
  * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string,
- *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(): string, text(name: string): string | null} | null}} options
+ *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(): string, text(name: string): string | null} | null, profiles?: {sheet(): string} | null}} options
  *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
  */
-export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, sessions = new Map(), saveSessions = () => {}, skills = null }) {
+export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null }) {
   const running = new Map()
   const ended = new Set()
   const finished = []
@@ -162,6 +162,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : '',
       delivered.length ? `Files delivered: ${delivered.join(', ')}` : '',
       skills?.catalogue() ?? '',
+      kind === 'plan' || kind === 'planDirected' || kind === 'direct' ? profiles?.sheet() ?? '' : '',
       `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, shown.text].filter(Boolean).join('\n\n')
 
     const modality = call.configuration?.modality ?? 'managed'

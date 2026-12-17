@@ -400,8 +400,8 @@ function queues(members) {
     .filter(q => q.names.length > q.limit)
 }
 
-// The usual roles (forum/roles.json). The orchestrator picks among them or defines its own.
-const ROLES = (() => { try { return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'roles.json'), 'utf8')) } catch { return [] } })()
+// The usual roles (app/roles.json). The orchestrator picks among them or defines its own.
+const ROLES = (() => { try { return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'roles.json'), 'utf8')) } catch { return [] } })()
 const roleSheet = r => `**${r.name}**: delivers ${r.delivers}. It does not ${r.never}.`
 
 // Does the model take a reasoning level? (written by lib/efforts.js)

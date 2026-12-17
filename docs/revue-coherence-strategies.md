@@ -162,3 +162,19 @@ Corrigés (chacun a un test dans `scripts/ci/test-invariants.mjs` ou `test-team-
 | Organisation inutile | tâches séquentielles simples | aucun : témoin où SOLO doit gagner | tout surcoût |
 
 Chaque effet reste nul par défaut et coupable. Ces scénarios montrent ce que coûte un mécanisme et à partir de quel effet il rembourse ; ils ne prouvent pas l'effet.
+
+## 9. Mise à jour du 17 décembre 2026 : décisions cognitives, modalités, panneau
+
+| Exigence des PDF | So | De | Te | Hi | Statut |
+|---|---|---|---|---|---|
+| Décision d'organisation par une ressource cognitive, règles en repli (T, H, D) | — | **I** | **I** | **I** | substitut (modèles fictifs) ; aucun vrai modèle |
+| Création dynamique de postes, recrutement, renforcement, réaffectation (T) | — | — | **I** | — | substitut |
+| Arbitrage par l'orchestrateur avec dissidence conservée (T) | — | — | **I** | — | substitut |
+| Décision individuelle, auto-sélection, tâche créée, demande d'aide, repos (H) | — | — | — | **I** | substitut |
+| Population : le moteur la règle, l'agent peut se mettre en repos (H) | — | — | — | **I** | simulation |
+| Estimation du bénéfice de délégation et du coût de mise en contexte (D) | — | **I** | — | — | non calibrée |
+| Redécomposition d'une tâche refusée (D) | — | **I** | — | — | substitut |
+| Jointure : forme, base, conflits, périmètre, intégration (D) | — | **I** | — | — | simulation + test réel en bac à sable |
+| Trois modalités d'exécution, confinement (C) | **I** | **I** | **I** | **I** | faux fournisseur local ; native/hybrid jamais avec un vrai client |
+| Reprise de session du fournisseur (C) | **I** | **I** | **I** | **I** | faux fournisseur local |
+| Interface : choix du mode, des accès, du routage, de la modalité, budgets, agents, communications, wiki, consommation, pause/reprise/arrêt | **I** | **I** | **I** | **I** | panneau vérifié hors VS Code ; à constater dans VS Code |

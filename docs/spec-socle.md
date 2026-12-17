@@ -750,3 +750,17 @@ Vérifié avec des agents fictifs seulement. Là où cette section diffère du �
 - Un test réussi inscrit de lui-même un résultat `validated` : « telle révision de telle tâche a passé son test », avec l'exécution pour preuve. Il n'en déduit rien d'autre.
 - Un refus reste un échec `supported`, établi par son verdict.
 - `budget.maxModelCalls` plafonne les appels à un modèle à part des actions déterministes ; `params.weights` fixe la pondération du budget.
+
+## 24. Modalités, organisation décidée par des modèles, panneau (v1.2)
+
+**Modalités.** Une configuration est un accès, un effort et une modalité (`managed`, `native`, `hybrid`). `native` et `hybrid` offrent la capacité `tools` et ne comptent comme confinées que dans le bac à sable fourni par MYRMIND (`security.sandboxed`). Le routeur ne sait rien d'un fournisseur : il lit la capacité et le confinement. Un client à outils travaille dans une copie privée ; le moteur compare à l'original, n'applique que le périmètre de la tâche, signale le reste (quarantaine).
+
+**Directives.** Une activation `steer` (orchestrateur d'équipe), `organize` avec vocabulaire, ou `decide` (agent de ruche) peut rendre des directives. `strategies/directives.mjs` les valide par la signification de leurs valeurs et les traduit en commandes de l'auteur de l'appel ; le moteur les juge comme toute commande (autorité, mandat, limites). Une directive refusée est inscrite (`directive.refused`) avec sa raison. Une décision individuelle de ruche (`intent.choose`) vaut jusqu'au prochain appel de l'agent (un repos : jusqu'à ce qu'un autre appel se termine). L'agent peut se mettre lui-même en dormance ; seul le moteur le réveille.
+
+**Sollicitation.** `params.cognition.{team,hive,delegation}` = `rules` | `adaptive` | `always`. En `adaptive`, un modèle n'est appelé que sur : besoin non couvert, tâche refusée plusieurs fois, arbitrage (équipe) ; ambiguïté de l'utilité ou forte incertitude (ruche) ; tâche refusée trois fois (délégation). Une fois par situation, `maxSteers` (4) et `maxDecisions` (6) au plus.
+
+**Délégation.** `benefit()` compare le temps gagné (durées par difficulté, répartition sur au plus quatre sous-agents) au coût (planification, mise en contexte), pondérés par `params.delegation`. Une tâche qui exige un regard indépendant est toujours déléguée. La décision et ses chiffres sont journalisées (`plan.noted`). Jointure : `joinCheck()` (conflits de fichiers, base dépassée, artefacts hors périmètre) ; un problème exige une tâche de correction couvrant les critères. `task.deliver` refuse un résultat qui n'est pas un objet de taille raisonnable à artefacts nommés.
+
+**Panneau.** Le service (`describe`) expose agents, messages, appels, budget, routage et la vue propre à l'organisation ; l'extension ajoute pause (signal), arrêt, réglages persistés.
+
+**Ce qui n'est pas fait.** Calibration des seuils, du coût de mise en contexte et du seuil d'ambiguïté ; adaptation des seuils individuels de la ruche ; assistance entre agents déclenchée autrement que par refus ou ordre ; contrôle de la pertinence des preuves par référence.

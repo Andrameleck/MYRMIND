@@ -11,7 +11,7 @@ dsh (profile agents-cli)
    │  orchestrator: official claude or codex client (plugins/dsh-llm-claude-cli) or any API model
    ├── Claude / Codex agents: official sub-agents (dsh-subagent-* plugins)
    ├── API agents: HTTP models, `spawn` sessions inside the dsh sandbox
-   └── forum MCP server (forum/server.mjs): Markdown threads in <project>/.forum, state in <project>/.scratch
+   └── forum MCP server (forum/server.mjs): Markdown threads in <memory>/forum, state in <memory>/scratch (<memory> = <project>/.myrmind or the external folder the user authorised)
 ```
 
 ## Layers
@@ -23,7 +23,7 @@ dsh (profile agents-cli)
 | Allocation | model and level per agent, file ownership, tiers | orchestrator (prompt); `forum_team` and `hive_next` check parts of it |
 | Execution | agent loop, tools, sandbox | dsh and the official `claude` and `codex` clients |
 | Communication | typed messages, waiting, limits | `forum/server.mjs`, `forum/hive.mjs` |
-| Memory | spec, tickets, lessons, skills | `forum/*.mjs`, `<project>/.scratch/`, `lib/skills.js` |
+| Memory | spec, tickets, lessons, skills | `forum/*.mjs`, `<memory>/scratch/`, `lib/skills.js` |
 | Observation | tokens per agent, quotas, server health | `plugins/dsh-agent-status`, `lib/quota.js`, `lib/health.js` |
 
 ## Enforced or asked
@@ -78,11 +78,11 @@ Team and Hive keep their shared memory as files, written by the server without a
 
 | File | Content | Written by |
 |---|---|---|
-| `<project>/.forum/<thread>.md` | one thread per mission, entries `## [n] TYPE — author → addressee — time` | server on each post |
-| `<project>/.scratch/<thread>/spec.md` | goal, done criterion, team, interfaces, decisions (Hive: findings, dead ends, decisions) | server; Team members add interfaces |
-| `<project>/.scratch/<thread>/issues/NN-<name>.md` | what to build, assignee, blocked by, files, status, criteria, comments | server; in Team the assignee ticks criteria and notes dead ends (not verified); in Hive the server ticks them when the task is `done` |
-| `<project>/.scratch/<hive>/hive.json` | Hive state: tasks, traces, agents | `forum/hive.mjs` |
-| `<project>/.scratch/lessons.md` | up to 30 one-line lessons; the last 8 go to the next team or hive | the orchestrator, when closing |
+| `<memory>/forum/<thread>.md` | one thread per mission, entries `## [n] TYPE — author → addressee — time` | server on each post |
+| `<memory>/scratch/<thread>/spec.md` | goal, done criterion, team, interfaces, decisions (Hive: findings, dead ends, decisions) | server; Team members add interfaces |
+| `<memory>/scratch/<thread>/issues/NN-<name>.md` | what to build, assignee, blocked by, files, status, criteria, comments | server; in Team the assignee ticks criteria and notes dead ends (not verified); in Hive the server ticks them when the task is `done` |
+| `<memory>/scratch/<hive>/hive.json` | Hive state: tasks, traces, agents | `forum/hive.mjs` |
+| `<memory>/scratch/lessons.md` | up to 30 one-line lessons; the last 8 go to the next team or hive | the orchestrator, when closing |
 
 The format follows Matt Pocock's `to-spec` and `to-tickets` skills. Sources: `forum/server.mjs:264-341`,
 `forum/hive.mjs:93-117`.

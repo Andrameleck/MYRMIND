@@ -152,5 +152,85 @@ test('the engines of the forum put their scratch folder in the memory, and in th
   assert.equal(scratchDir('/proj'), '/store/x/scratch')
   delete process.env.MYRMIND_STORE
   assert.equal(scratchDir('/proj'), '/proj/.scratch')
+  const { forumDir } = await import('../../forum/wikidir.mjs')
+  process.env.MYRMIND_STORE = '/store/x'
+  assert.equal(forumDir('/proj'), '/store/x/forum')
+  delete process.env.MYRMIND_STORE
+  assert.equal(forumDir('/proj'), '/proj/.forum')
   if (saved) process.env.MYRMIND_STORE = saved
+})
+
+test('the raw forum is private and lives in the memory; an old .forum/ is copied once and kept', async () => {
+  const dir = project()
+  mkdirSync(join(dir, '.forum', '.state'), { recursive: true })
+  writeFileSync(join(dir, '.forum', 't1.md'), '# t1\n\n## [1] INFO — a\n\nraw talk\n')
+  const before = tree(join(dir, '.forum'))
+  answers = ['Refuser']; asked.length = 0
+  const store = await memory.ensure(dir)
+  assert.equal(asked.length, 1)
+  assert.equal(readFileSync(join(store.dir, 'forum', 't1.md'), 'utf8'), readFileSync(join(dir, '.forum', 't1.md'), 'utf8'))
+  assert.deepEqual(tree(join(dir, '.forum')), before)
+  assert.deepEqual(tree(join(dir, '.myrmind')), [], 'refused: nothing in the project')
+  // in the project: private by default, never shared by the Git policy
+  const shared = project()
+  answers = ['Autoriser']
+  const inside = await memory.ensure(shared)
+  const rules = readFileSync(join(shared, '.myrmind', '.gitignore'), 'utf8')
+  assert.match(rules, /^\*$/m, 'nothing shared by default')
+  await memory.action(shared, 'git', { git: 'share' })
+  const rules2 = readFileSync(join(shared, '.myrmind', '.gitignore'), 'utf8')
+  assert.ok(!/^!\/(forum|scratch|wiki|current)/m.test(rules2), 'raw discussions are not among what is shared')
+  assert.ok(/!\/knowledge\//.test(rules2))
+  assert.equal(inside.mode, 'project')
+})
+
+test('agents read and write the wiki through MYRMIND, with no permission outside the project', async () => {
+  const { wikiRead, wikiWrite } = await import('../../forum/wikidir.mjs')
+  const dir = project()
+  answers = ['Refuser']
+  const store = await memory.ensure(dir)
+  mkdirSync(join(store.dir, 'wiki', 'c1'), { recursive: true })
+  writeFileSync(join(store.dir, 'current'), join(store.dir, 'wiki', 'c1'))
+  process.env.MYRMIND_STORE = store.dir
+  try {
+    assert.equal(wikiRead(dir, 'index.md'), '')
+    wikiWrite(dir, 'decisions.md', '# Decisions\n\n- 2026-12-17 use SQLite (a)\n', 'replace', 'a')
+    wikiWrite(dir, 'decisions.md', '- 2026-12-18 keep WAL (b)', 'append', 'b')
+    assert.match(wikiRead(dir, 'decisions.md'), /use SQLite[\s\S]*keep WAL/)
+    assert.match(wikiRead(dir, 'index.md'), /\[Decisions\]\(decisions\.md\)/)
+    assert.match(readFileSync(join(store.dir, 'wiki', 'c1', 'log.md'), 'utf8'), /decisions\.md: .*\(a\)/)
+    for (const bad of ['../x.md', 'a/b.md', '.hidden.md', 'x.txt', '', '/etc/passwd', 'a\0.md']) {
+      assert.throws(() => wikiWrite(dir, bad, 'x'), /page/, `refused: ${JSON.stringify(bad)}`)
+      assert.throws(() => wikiRead(dir, bad), /page/)
+    }
+    assert.throws(() => wikiWrite(dir, 'n.md', 'x'.repeat(20001)), /at most/)
+    assert.throws(() => wikiWrite(dir, 'n.md', 'the key is sk-abcdefghijklmnopqrstuvwx'), /secret/)
+    assert.throws(() => wikiWrite(dir, 'n.md', 'password = hunter2hunter2'), /secret/)
+    assert.throws(() => wikiWrite(dir, 'n.md', 'x', 'delete'), /mode/)
+    assert.ok(!existsSync(join(store.dir, 'wiki', 'c1', 'n.md')))
+    assert.deepEqual(tree(join(dir, '.myrmind')), [], 'nothing in the project')
+    // no wiki open: nothing is created
+    writeFileSync(join(store.dir, 'current'), '')
+    assert.throws(() => wikiWrite(dir, 'a.md', 'x'), /no wiki/)
+  } finally { delete process.env.MYRMIND_STORE }
+})
+
+test('the forum server offers the wiki tools in every mode, and writes through them', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const dir = project()
+  answers = ['Refuser']
+  const store = await memory.ensure(dir)
+  mkdirSync(join(store.dir, 'wiki', 'c2'), { recursive: true })
+  writeFileSync(join(store.dir, 'current'), join(store.dir, 'wiki', 'c2'))
+  const call = (mode, ...requests) => spawnSync('node', [join(root, 'forum', 'server.mjs')], { cwd: dir, encoding: 'utf8', input: requests.map((r, i) => JSON.stringify({ jsonrpc: '2.0', id: i + 1, ...r })).join('\n') + '\n',
+    env: { ...process.env, MYRMIND_STORE: store.dir, FORUM_AGENT: 'a', HARNESS_MODE: mode }, timeout: 20000 }).stdout.split('\n').filter(Boolean).map(l => JSON.parse(l))
+  for (const mode of ['squad', 'hive']) {
+    const [list, write] = call(mode, { method: 'tools/list' }, { method: 'tools/call', params: { name: 'wiki_write', arguments: { page: `${mode}.md`, text: `# ${mode}\nhello` } } })
+    assert.ok(list.result.tools.some(t => t.name === 'wiki_read') && list.result.tools.some(t => t.name === 'wiki_write'), mode)
+    assert.match(write.result.content[0].text, /written/)
+    assert.match(readFileSync(join(store.dir, 'wiki', 'c2', `${mode}.md`), 'utf8'), /hello/)
+  }
+  // the raw discussions went to the memory, not to the project
+  call('squad', { method: 'tools/call', params: { name: 'forum_list', arguments: {} } })
+  assert.ok(!existsSync(join(dir, '.forum')) && !existsSync(join(dir, '.scratch')) && !existsSync(join(dir, '.myrmind')))
 })

@@ -57,8 +57,8 @@ const covers = (a, b) => a === b || b.startsWith(`${a}/`) || a.startsWith(`${b}/
 const overlap = (x, y) => x.some(a => y.some(b => covers(a, b)))
 const prose = n => n.files.length > 0 && n.files.every(f => /\.(md|txt|rst|tex)$/i.test(f))
 
-export function hiveTools({ dir, agent, locked }) {
-  const project = resolve(dir, '..')
+export function hiveTools({ dir, agent, locked, project: given }) {
+  const project = given ?? resolve(dir, '..')
   const home = id => {
     if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(String(id))) throw new Error(`invalid hive id: ${id}`)
     return join(scratchDir(project), id)

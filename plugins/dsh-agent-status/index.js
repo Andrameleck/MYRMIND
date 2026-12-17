@@ -59,7 +59,7 @@ export function finalText(line) {
 
 // A team member that ends is noted, so that forum_supervise reports for those that did not (forum/server.mjs).
 export function reportEnd(name, text, cwd = process.cwd()) {
-  const forum = join(cwd, '.forum')
+  const forum = process.env.MYRMIND_STORE ? join(process.env.MYRMIND_STORE, 'forum') : join(cwd, '.forum')
   if (!name || !existsSync(forum)) return
   mkdirSync(join(forum, '.state'), { recursive: true })
   writeFileSync(join(forum, '.state', `ended.${encodeURIComponent(name)}`), text || 'No final answer.')

@@ -60,3 +60,7 @@ La mémoire est désormais celle du projet (`.myrmind/` avec votre accord, sinon
 ## Addendum : consentement commun, identité, rattachement, preuves déterministes
 
 Les quatre anciens modes suivent maintenant le même consentement et le même emplacement que le nouveau socle (`vscode/memory.js`, `MYRMIND_STORE`) ; leur comportement cognitif est inchangé. L'identité d'une mémoire est un UUID persistant ; deux clones n'en partagent jamais (le premier commit et le dépôt distant ne servent qu'à proposer un rattachement). `relink` est dans le panneau, avec confirmation et copie préalable. Une observation de fichier faite par le moteur (empreinte déclarée par l'assertion, lue par lui) qualifie la preuve sans juge : Solo capitalise sans second agent, sans jamais valider. **Reste hors consentement** : `.scratch/` (tickets et journaux d'actions du moteur d'origine). **Gel** : plus de nouvelles fonctionnalités ; stabilisation et validation réelle.
+
+## Addendum : inventaire final des données internes
+
+`.scratch/` et `.forum/` sont dans la mémoire autorisée (`scratch/`, `forum/`), privés par défaut, copiés une fois avec vérification et jamais supprimés. Le wiki des anciens modes passe par `wiki_read` / `wiki_write` (opérations de MYRMIND, sans permission hors du projet). Inventaire : [inventaire-donnees-internes.md](inventaire-donnees-internes.md).

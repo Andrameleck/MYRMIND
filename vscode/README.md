@@ -40,7 +40,7 @@ Agents talk in the chat, with the command each one is running under its message;
 
 ## Send documents and images
 
-Attach files with 📎, paste them, or drop them on the message box while holding Shift (20 MB per file). They are copied to `.scratch/attachments/`, which is excluded from git, so that every agent can open them by path. A Claude orchestrator sees images and PDF files directly, a Codex one sees images. Office files are archives: the agents extract their text with a command, within your permissions.
+Attach files with 📎, paste them, or drop them on the message box while holding Shift (20 MB per file). They are copied to `scratch/attachments/` of the memory you authorised for the project (`.myrmind/` or outside), never committed by default, so that every agent can open them by path. A Claude orchestrator sees images and PDF files directly, a Codex one sees images. Office files are archives: the agents extract their text with a command, within your permissions.
 
 ## You decide which models work
 

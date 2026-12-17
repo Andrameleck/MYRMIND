@@ -13,7 +13,7 @@ export const FORMAT = 1
 export const CHOICES = ['project', 'external', 'later']
 export const GIT_POLICIES = ['private', 'share', 'none']
 // What never goes to a shared repository: the database and what holds raw journals, sessions, caches and copies.
-export const PRIVATE_PATHS = ['scratch', 'core.sqlite', 'core.sqlite-wal', 'core.sqlite-shm', 'runs', 'backup', 'backups', 'sessions.json', 'tmp']
+export const PRIVATE_PATHS = ['scratch', 'forum', 'wiki', 'current', 'core.sqlite', 'core.sqlite-wal', 'core.sqlite-shm', 'runs', 'backup', 'backups', 'sessions.json', 'tmp']
 const REGISTRY = 2
 class NewerError extends Error {}
 const MARK = '# MYRMIND: managed file'
@@ -232,20 +232,28 @@ export function relink(workspace, from, { replace = false } = {}) {
 
 const manifestOf = dir => { const out = new Map(); const walk = (d, rel = '') => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p, `${rel}${e.name}/`); else if (e.isFile()) out.set(`${rel}${e.name}`, createHash('sha256').update(readFileSync(p)).digest('hex')) } }; walk(dir); return out }
 
-/** The tickets, specs and logs the earlier engine kept in <project>/.scratch, copied once into the memory's scratch/ folder
- *  (verified; the original is never removed). Nothing is done once scratch/ exists, or without an authorised memory. */
-export function adoptScratch(workspace) {
+/** What an earlier version kept in hidden folders of the project, copied once into the memory (verified; the original is never
+ *  removed): .scratch/ (tickets, specs, logs) and .forum/ (raw discussions) go to scratch/ and forum/. Nothing is done for a
+ *  folder once its destination exists, or without an authorised memory. */
+export const INTERNAL = [['.scratch', 'scratch'], ['.forum', 'forum']]
+export function adoptInternal(workspace) {
   const loc = locate(workspace)
-  const from = join(workspace, '.scratch')
-  const to = loc && join(loc.dir, 'scratch')
-  if (!loc || !to || !existsSync(from) || !statSync(from).isDirectory() || existsSync(to)) return { copied: false }
-  mkdirSync(loc.dir, { recursive: true, mode: 0o700 })
-  cpSync(from, to, { recursive: true })
-  const a = manifestOf(from)
-  const b = manifestOf(to)
-  if (a.size !== b.size || ![...a].every(([k, v]) => b.get(k) === v)) { rmSync(to, { recursive: true, force: true }); throw new Error('storage: the copy of .scratch/ does not match the original; the original is intact and the copy was removed') }
-  return { copied: true, files: a.size }
+  const done = []
+  if (!loc) return { copied: [] }
+  for (const [old, name] of INTERNAL) {
+    const from = join(workspace, old)
+    const to = join(loc.dir, name)
+    if (!existsSync(from) || !statSync(from).isDirectory() || existsSync(to)) continue
+    mkdirSync(loc.dir, { recursive: true, mode: 0o700 })
+    cpSync(from, to, { recursive: true })
+    const a = manifestOf(from)
+    const b = manifestOf(to)
+    if (a.size !== b.size || ![...a].every(([k, v]) => b.get(k) === v)) { rmSync(to, { recursive: true, force: true }); throw new Error(`storage: the copy of ${old}/ does not match the original; the original is intact and the copy was removed`) }
+    done.push({ from: old, to: name, files: a.size })
+  }
+  return { copied: done }
 }
+export const adoptScratch = adoptInternal
 
 /** What an earlier version left in <project>/.myrmind, copied to this project's memory and verified; nothing is removed. */
 export function adoptLegacy(workspace) {

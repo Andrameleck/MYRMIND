@@ -174,11 +174,11 @@ For each Claude and Codex agent, the meter also records the input of its first a
 
 ### Action log
 
-The extension also writes `.scratch/actions.jsonl` as agents work: one line per model call, with the agent, what it did, its weighted cost, its input, cache reads and output, and the estimated size of what its tools returned (code: `actions` in `plugins/dsh-agent-status/diag.js`, `logAction` in `vscode/session.js`). The log icon next to the settings shows the latest 300 and copies them all. Claude reports the output of a call before it is written: it is estimated from the reply, and what remains of the exact total appears as a `written text` line when the agent ends. Agents reached through an API are not logged.
+The extension also writes `scratch/actions.jsonl` (in the project memory) as agents work: one line per model call, with the agent, what it did, its weighted cost, its input, cache reads and output, and the estimated size of what its tools returned (code: `actions` in `plugins/dsh-agent-status/diag.js`, `logAction` in `vscode/session.js`). The log icon next to the settings shows the latest 300 and copies them all. Claude reports the output of a call before it is written: it is estimated from the reply, and what remains of the exact total appears as a `written text` line when the agent ends. Agents reached through an API are not logged.
 
 ### Usage log
 
-In every mode, the extension appends to `.scratch/usage.jsonl` in the project, after each of your messages, one line per agent with a known consumption: date, mode, agent, model, reasoning level, task, status, input, cache reads, output, duration and number of warnings (code: `journal` in `vscode/session.js`). The **Stats** tab sums it by mode. `in` leaves out cache reads, given in `cached`; they are not separated for the orchestrator. Runs from `scripts/dsh.sh` are not logged.
+In every mode, the extension appends to `scratch/usage.jsonl` of the project memory, after each of your messages, one line per agent with a known consumption: date, mode, agent, model, reasoning level, task, status, input, cache reads, output, duration and number of warnings (code: `journal` in `vscode/session.js`). The **Stats** tab sums it by mode. `in` leaves out cache reads, given in `cached`; they are not separated for the orchestrator. Runs from `scripts/dsh.sh` are not logged.
 
 ## Documented uncertainties
 

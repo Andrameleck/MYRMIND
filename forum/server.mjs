@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Shared agent forum: a zero-dependency stdio MCP server over plain Markdown
 // files, one file per thread, meant to be read by humans.
-//   FORUM_DIR    thread directory (default: <cwd>/.forum)
+//   FORUM_DIR    thread directory (default: <memory>/forum when MYRMIND_STORE is set, else <cwd>/.forum)
 //   FORUM_AGENT  author name written on every entry
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { hiveTools } from './hive.mjs'
 import { locked } from './lock.mjs'
-import { scratchDir, wikiDir } from './wikidir.mjs'
+import { forumDir, scratchDir, wikiDir, wikiRead, wikiWrite } from './wikidir.mjs'
 import { allowance, isOverspent, overspent, spent } from './usage.mjs'
 
-const DIR = resolve(process.env.FORUM_DIR || '.forum')
+const PROJECT = process.cwd()
+const DIR = resolve(process.env.FORUM_DIR || forumDir(PROJECT))
 const AGENT = process.env.FORUM_AGENT || 'unknown'
 const TYPES = ['question', 'answer', 'proposal', 'objection', 'task', 'decision', 'info', 'praise', 'blame', 'blocked', 'resolved', 'reaction']
 const REACTIONS = ['👍', '🎉', '🤔', '❓', '👀', '⚠️', '🔥', '🧐', '🚧', '✅', '🙌', '😅']
@@ -275,7 +276,7 @@ function stalled(thread, text) {
 // The shared memory of a team, in the format of Matt Pocock's skills (to-spec, to-tickets): one spec, one ticket per
 // job, in <memory>/scratch/<thread>/. The server writes them from what forum_team receives and keeps them up to
 // date from the forum, so this costs no model call. Members read their ticket and tick its criteria.
-const SCRATCH = scratchDir(resolve(DIR, '..'))
+const SCRATCH = scratchDir(PROJECT)
 const LESSONS = join(SCRATCH, 'lessons.md')
 const boardOf = thread => { fileOf(thread); return join(SCRATCH, thread) }
 const specOf = thread => join(boardOf(thread), 'spec.md')
@@ -353,7 +354,7 @@ function record(thread, type, body, who, done) {
 
 // The wiki of the conversation, named by the extension: the knowledge the team shares and builds.
 function knowledge() {
-  const found = wikiDir(process.cwd())
+  const found = wikiDir(PROJECT)
   if (!found) return ''
   const dir = found.label
   return `### Shared knowledge
@@ -534,7 +535,7 @@ function reportForSilent(thread, text) {
 // What the team decides, objects to and reports goes to the wiki of the conversation, whatever the models do.
 function keep(name, said, type = 'report') {
   try {
-    const found = wikiDir(process.cwd())
+    const found = wikiDir(PROJECT)
     if (!found) return
     const dir = found.folder
     const shared = type !== 'report'
@@ -618,6 +619,10 @@ const TOOLS = {
       ['title', 'goal', 'done_when', 'members']), team],
   forum_react: ['Orchestrator: react to what happens in a team thread with ONE emoji and a short line (90 characters), shown to the human as a small bubble. Wakes nobody, costs the team nothing. Sparingly (4 per mission): a question you wonder about (🤔 ❓), a warning (⚠️ 🚧), a milestone (🎉 ✅ 🙌), noticing something (👀 🔥 🧐 😅 👍).',
     schema({ thread: str('team thread id'), emoji: { type: 'string', enum: REACTIONS }, text: str('one short line, 90 characters max; name members without @') }, ['thread', 'emoji', 'text']), react],
+  wiki_read: ['Read a page of the wiki of this conversation (empty when it does not exist yet). Use this, not a file tool: it works wherever the memory is kept.',
+    schema({ page: str('file name, e.g. "index.md" or "decisions.md"') }, ['page']), ({ page }) => wikiRead(PROJECT, page)],
+  wiki_write: ['Write a page of the wiki of this conversation: one page per subject, links as [title](other.md). The program lists it in index.md and dates it in log.md. Nothing secret.',
+    schema({ page: str('file name, e.g. "decisions.md"'), text: str('Markdown, at most 20000 characters'), mode: { type: 'string', enum: ['replace', 'append'], description: 'replace (default) or append' } }, ['page', 'text']), ({ page, text, mode }) => wikiWrite(PROJECT, page, text, mode, AGENT)],
   forum_list: ['List discussion threads with their state (open, BLOCKED, closed).', schema({}), list],
   forum_read: ['Read a thread (only entries after number "after" if given).', schema({ thread: str('thread id'), after: { type: 'integer' } }, ['thread']), read],
   forum_open: ['Open a new thread to ask other agents a question or to think a problem through.',
@@ -627,13 +632,13 @@ const TOOLS = {
 }
 
 // Hive mode has its own tools; the team tools are for the other forum mode.
-const HIVE = hiveTools({ dir: DIR, agent: AGENT, locked })
+const HIVE = hiveTools({ dir: DIR, agent: AGENT, locked, project: PROJECT })
 const hiveMode = () => {
   if (process.env.HARNESS_MODE) return process.env.HARNESS_MODE === 'hive' // given with the agent: the file below may be another installation's
   try { return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'providers.json'), 'utf8')).orchestrator?.mode === 'hive' } catch { return false }
 }
 // The human posts with forum_post in every mode (from the extension).
-const offered = () => hiveMode() && AGENT !== 'human' ? { ...HIVE, forum_list: TOOLS.forum_list, forum_read: TOOLS.forum_read } : TOOLS
+const offered = () => hiveMode() && AGENT !== 'human' ? { ...HIVE, forum_list: TOOLS.forum_list, forum_read: TOOLS.forum_read, wiki_read: TOOLS.wiki_read, wiki_write: TOOLS.wiki_write } : TOOLS
 
 const send = msg => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n`)
 createInterface({ input: process.stdin }).on('line', async line => {

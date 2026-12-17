@@ -130,7 +130,8 @@ class Session {
     const lean = loaded.orchestrator.lean ? fs.readFileSync(path.join(this.root, 'dsh', 'lean.md'), 'utf8') : ''
     solo.start(this, request, {
       runtime: chosen.type, model: chosen.model, effort: loaded.orchestrator.effort,
-      images: files.filter(f => /\.(png|jpe?g|gif|webp)$/i.test(f)).map(f => path.join(this.cwd, f)), configDir: chosen.configDir, writable, text: input, before, activity, append: [lean, wiki].filter(Boolean).join('\n\n'),
+      images: files.filter(f => /\.(png|jpe?g|gif|webp)$/i.test(f)).map(f => path.join(this.cwd, f)), configDir: chosen.configDir, writable, text: input, before, activity, // A native client has no wiki tool and may not write outside the project: with an external memory it is not asked to.
+      append: [lean, store.mode === 'project' ? wiki : ''].filter(Boolean).join('\n\n'),
       permission: config.PERMISSIONS[config.permissionsOf(loaded)][chosen.type],
       onLimit: message => {
         this.child = null
@@ -250,7 +251,7 @@ class Session {
     for (const id of new Set([request.squadThread, ...(request.opened ?? [])])) {
       if (!/^[a-z0-9-]+$/.test(id ?? '')) continue
       let text
-      try { text = fs.readFileSync(path.join(this.cwd, '.forum', `${id}.md`), 'utf8') } catch { continue }
+      try { text = fs.readFileSync(path.join(storeDir(this.cwd, this.store), 'forum', `${id}.md`), 'utf8') } catch { continue }
       for (const part of text.split(/^(?=## \[\d+\] )/m).slice(1)) {
         const head = /^## \[(\d+)\] ([A-Z]+) — (.+?) — (.+)\n/.exec(part)
         if (!head || Number(head[1]) <= (read[id] ?? 0)) continue
@@ -443,4 +444,4 @@ function hiveActivity(scratch, ids) {
   }))
 }
 
-module.exports = { scratchOf, Session, wikiDir, wikiPages, wikiPage, projectUsage, usageLines, usageTable, hiveActivity, saveAttachments, ATTACHED }
+module.exports = { scratchOf, storeDir, Session, wikiDir, wikiPages, wikiPage, projectUsage, usageLines, usageTable, hiveActivity, saveAttachments, ATTACHED }

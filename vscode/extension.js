@@ -29,6 +29,8 @@ function activate(context) {
   }
   const memory = require('./memory').create({ engine })
   const memoryAsked = new Set()
+  /** The raw discussions of the forum: private, in the memory the person authorised. */
+  const forumDir = () => { const s = require('./session.js'); const where = memory.cached(folder()); return where ? path.join(s.storeDir(folder(), where), 'forum') : path.join(require('os').tmpdir(), 'myrmind-no-memory') }
   /** The scratch folder (tickets, specs, usage logs) of the memory the person authorised; a path nothing exists at before that. */
   const scratch = () => require('./session.js').scratchOf(folder() ?? '', memory.cached(folder())) || path.join(require('os').tmpdir(), 'myrmind-no-memory')
   const defaultRoot = () => { try { return fs.readFileSync(path.join(__dirname, 'root.txt'), 'utf8').trim() } catch { return '' } }
@@ -97,7 +99,7 @@ function activate(context) {
   }
 
   function threads() {
-    const dir = path.join(folder() ?? '', '.forum')
+    const dir = forumDir()
     try {
       return fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort().reverse().map(f => ({ id: f.slice(0, -3), text: fs.readFileSync(path.join(dir, f), 'utf8'), board: board(f.slice(0, -3)), ...presence(dir, f.slice(0, -3)) }))
     } catch { return [] }
@@ -483,7 +485,7 @@ function activate(context) {
     // Posted through the forum server itself: same format, lock and limits.
     forumPost: m => {
       if (!folder() || !/^[a-z0-9-]+$/.test(m.id)) return
-      const child = execFile('node', [path.join(root(), 'forum', 'server.mjs')], { env: { ...process.env, FORUM_AGENT: 'human', FORUM_DIR: path.join(folder(), '.forum') }, timeout: 20000 }, (error, out) => {
+      const child = execFile('node', [path.join(root(), 'forum', 'server.mjs')], { env: { ...process.env, FORUM_AGENT: 'human', FORUM_DIR: forumDir(), MYRMIND_STORE: memory.cached(folder())?.dir ?? '' }, cwd: folder(), timeout: 20000 }, (error, out) => {
         let result
         try { result = JSON.parse(out).result } catch {}
         if (error || !result || result.isError) fail(new Error(result?.content[0].text ?? error?.message ?? 'message not sent'))
@@ -547,7 +549,7 @@ function activate(context) {
     },
     openThread: m => {
       if (!/^[a-z0-9-]+$/.test(m.id) || !folder()) return
-      vscode.window.showTextDocument(vscode.Uri.file(path.join(folder(), '.forum', `${m.id}.md`)))
+      vscode.window.showTextDocument(vscode.Uri.file(path.join(forumDir(), `${m.id}.md`)))
     },
   }
 
@@ -584,7 +586,7 @@ function activate(context) {
     { dispose: () => session?.stop() },
   )
 
-  for (const pattern of ['**/.forum/*.md', '**/.myrmind/scratch/**/*.md']) {
+  for (const pattern of ['**/.myrmind/forum/*.md', '**/.myrmind/scratch/**/*.md']) {
     const watcher = vscode.workspace.createFileSystemWatcher(pattern)
     context.subscriptions.push(watcher, watcher.onDidCreate(push), watcher.onDidChange(push), watcher.onDidDelete(push))
   }

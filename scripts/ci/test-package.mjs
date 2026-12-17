@@ -6,7 +6,8 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-const ext = resolve(process.argv[2] ?? '')
+if (!process.argv[2]) { console.log('skipped: give the unzipped package (…/extension)'); process.exit(0) }
+const ext = resolve(process.argv[2])
 const engine = join(ext, 'engine')
 const manifest = JSON.parse(readFileSync(join(ext, 'package.json'), 'utf8'))
 

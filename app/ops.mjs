@@ -1,0 +1,47 @@
+// The operations of the panel that are not a mission: configuration, keys, quotas, skills, profiles, conversations,
+// attachments. One door for the extension and a terminal (see cli.mjs). Nothing here returns a key or a credential.
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import * as attachments from './attachments.mjs'
+import * as conversations from './conversations.mjs'
+import * as keys from './keys.mjs'
+import * as profiles from './profiles.mjs'
+import * as quota from './quota.mjs'
+import * as skills from './skills.mjs'
+import * as userconfig from './userconfig.mjs'
+
+const EMPTY = { version: userconfig.VERSION, orchestrator: {}, permissions: 'project', providers: [], models: [] }
+
+/** @param {string} op @param {any} a @returns {Promise<any>} */
+export async function operate(op, a = {}) {
+  const workspace = a.workspace
+  switch (op) {
+    case 'config.get': {
+      const config = userconfig.load() ?? EMPTY
+      const { accesses, skipped } = userconfig.accessesOf(config)
+      return { config, exists: !!userconfig.load(), accesses: accesses.map(x => ({ id: x.id, backend: x.backend, model: x.model, modalities: x.modalities ?? ['managed'] })), skipped,
+        keys: keys.listKeys().map(k => k.name), clients: quota.clientStatus(), skills: skills.count(), permissions: userconfig.PERMISSIONS, modalities: userconfig.MODALITIES }
+    }
+    case 'config.save': userconfig.save(a.config); return operate('config.get')
+    case 'config.migrate': return userconfig.migrate(Array.isArray(a.sources) ? a.sources.map(String) : [])
+    case 'keys.save': keys.saveKey(String(a.name), String(a.value)); return { keys: keys.listKeys().map(k => k.name) }
+    case 'keys.delete': keys.deleteKey(String(a.name)); return { keys: keys.listKeys().map(k => k.name) }
+    case 'quotas': return quota.quotas((userconfig.load() ?? EMPTY).providers)
+    case 'skills.list': return { skills: [...skills.sources()].map(([name, dir]) => ({ name, custom: dir.startsWith(skills.customDir()) })), count: skills.count() }
+    case 'skills.add': return { added: skills.add(String(a.folder)), count: skills.count() }
+    case 'skills.remove': skills.remove(String(a.name)); return { count: skills.count() }
+    case 'profiles.list': return { roles: profiles.roles(), skipped: profiles.userProfiles().skipped, own: profiles.userProfiles().roles.map(r => r.id) }
+    case 'profiles.save': profiles.save(a.role); return operate('profiles.list')
+    case 'profiles.remove': profiles.remove(String(a.id)); return operate('profiles.list')
+    case 'conversations.list': return conversations.list(workspace, { archived: !!a.archived })
+    case 'conversations.get': return conversations.get(workspace, String(a.id))
+    case 'conversations.rename': conversations.rename(workspace, String(a.id), a.title); return conversations.list(workspace)
+    case 'conversations.archive': conversations.archive(workspace, String(a.id), a.value !== false); return conversations.list(workspace)
+    case 'conversations.forget': conversations.forget(workspace, String(a.id)); return conversations.list(workspace)
+    case 'conversations.import': return { added: conversations.importLegacy(workspace, a.history) }
+    case 'steer': return conversations.steer(workspace, String(a.mission), a.text)
+    case 'attachments.save': return attachments.save(workspace, a.files).map(({ name, kind, size }) => ({ name, kind, size }))
+    case 'legacy.sources': return { sources: [join(homedir(), '.config', 'Code', 'User', 'globalStorage', 'andrameleck.curia', 'engine', 'config', 'providers.json')] }
+    default: throw new Error(`unknown request: ${op}`)
+  }
+}

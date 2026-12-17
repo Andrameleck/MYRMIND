@@ -5,6 +5,11 @@
 //   {"op":"list"|"show","workspace":…,"mission":…}
 import { runMission, decide, describe, missions } from './mission.mjs'
 import { storageAction } from './service.mjs'
+import { operate } from './ops.mjs'
+import { loadKeys } from './keys.mjs'
+import { load as loadConfig, accessesOf } from './userconfig.mjs'
+import * as conversations from './conversations.mjs'
+import * as attachments from './attachments.mjs'
 
 const say = value => process.stdout.write(`${JSON.stringify(value)}\n`)
 
@@ -14,6 +19,22 @@ function told(e) {
   const p = e.payload
   if (!['agent.created', 'task.proposed', 'task.leased', 'task.accepted', 'task.refused', 'task.blocked', 'task.quarantined', 'task.stalled', 'activation.started', 'activation.finished', 'message.sent', 'user.notified', 'mission.closed', 'directive.refused', 'decision.recorded', 'plan.noted', 'intent.chosen', 'agent.state', 'agent.profiled', 'batch.opened', 'batch.joined', 'population.evaluated', 'routing.decided'].includes(e.event)) return null
   return { type: 'journal', event: e.event, task: p.task ?? null, agent: p.agent ?? p.from ?? null, detail: p.action ?? p.role ?? p.title ?? p.reason ?? p.status ?? p.content ?? p.why ?? p.outcome ?? p.selected ?? p.key ?? p.state ?? p.resource ?? p.batch ?? null }
+}
+
+/** A mission, with what the person added to it: the conversation it follows, the files attached. The accesses come from the
+ *  user's configuration unless the caller names them. */
+async function run(request) {
+  const accesses = request.accesses?.length ? request.accesses : accessesOf(loadConfig() ?? { providers: [], models: [], permissions: 'project' }).accesses
+  const { workspace, conversation, attach } = request
+  let objective = request.objective
+  if (request.mission === undefined) {
+    if (conversation) objective = conversations.followUp(workspace, conversation, objective)
+    if (attach?.length) objective = `${objective}${attachments.describe(attachments.resolveAll(workspace, attach))}`
+  }
+  const mission = request.mission ?? `m${Date.now().toString(36)}`
+  const onEvent = e => { const t = told(e); if (t) say(t) }
+  if (request.mission === undefined) say({ type: 'started', mission, conversation: conversations.record(workspace, { conversation, mission, title: request.objective }) })
+  return runMission({ ...request, accesses, mission, objective, signal: abort.signal, onEvent })
 }
 
 let input = ''
@@ -28,13 +49,13 @@ process.on('SIGUSR2', () => abort.abort('pause'))
 try {
   const request = JSON.parse(input)
   const { op, workspace } = request
-  const result = op === 'run' ? await runMission({ ...request, signal: abort.signal, onEvent: e => { const t = told(e); if (t) say(t) } })
+  loadKeys()
+  const result = op === 'run' ? await run(request)
     : op === 'decide' ? decide(workspace, request.mission, request.decision)
       : op === 'show' ? describe(workspace, request.mission)
         : op === 'list' ? missions(workspace).map(r => ({ ...r }))
           : op === 'storage' ? storageAction(workspace, request.action ?? 'status', request.args)
-            : null
-  if (result === null && op !== 'show') throw new Error(`unknown request: ${op}`)
+            : await operate(op, request)
   say({ type: 'result', result })
 } catch (error) {
   say({ type: 'error', message: String(/** @type {any} */ (error).message ?? error) })

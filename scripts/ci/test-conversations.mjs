@@ -84,3 +84,34 @@ test('attachments: kept in the memory, named only if they are there, quoted as d
   assert.equal(att.withAttachments(dir, 'plain', []), 'plain')
   function dirOf2() { return tmpdir() }
 })
+
+test('the service door: configuration, keys, skills, profiles, conversations and attachments through the process the panel uses', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { existsSync, readFileSync, mkdirSync } = await import('node:fs')
+  const dir = project()
+  const config = mkdtempSync(join(tmpdir(), 'myrmind-cfg-'))
+  const call = request => {
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', '..', 'app', 'cli.mjs')], { input: `${JSON.stringify({ workspace: dir, ...request })}\n`, encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1', MYRMIND_CONFIG_HOME: config } })
+    const last = JSON.parse(r.stdout.trim().split('\n').pop())
+    if (last.type === 'error') throw new Error(last.message)
+    return last.result
+  }
+  assert.equal(call({ op: 'config.get' }).exists, false)
+  const saved = call({ op: 'config.save', config: { version: 1, orchestrator: {}, permissions: 'auto', providers: [{ id: 'local', type: 'openai', baseURL: 'http://localhost:11434/v1', key: 'sk-abcdefghijklmnopqrstuvwx' }], models: [{ id: 'm1', provider: 'local', model: 'qwen' }] } })
+  const text = JSON.stringify(saved)
+  assert.ok(!text.includes('sk-abcdefghijklmnopqrstuvwx'), 'a key never comes back')
+  assert.ok(!readFileSync(join(config, 'config.json'), 'utf8').includes('sk-abcdefghijklmnopqrstuvwx'), 'nor is it kept in the configuration file')
+  assert.equal(saved.config.permissions, 'auto')
+  assert.throws(() => call({ op: 'config.save', config: { version: 1, permissions: 'root', providers: [], models: [] } }), /permission/i)
+  assert.equal(call({ op: 'config.get' }).config.permissions, 'auto', 'a refused save changes nothing')
+  assert.throws(() => call({ op: 'keys.save', name: 'bad name', value: 'x' }))
+  assert.throws(() => call({ op: 'nonsense' }), /unknown request/)
+  assert.equal(call({ op: 'profiles.list' }).roles.length, 6)
+  assert.equal(call({ op: 'skills.list' }).skills.every(s => typeof s.name === 'string'), true)
+  const c = call({ op: 'conversations.import', history: [{ at: 5, title: 'old', state: { messages: [] } }] })
+  assert.equal(c.added, 1)
+  assert.equal(call({ op: 'conversations.list' })[0].title, 'old')
+  const att = call({ op: 'attachments.save', files: [{ name: 'n.txt', data: Buffer.from('hello').toString('base64') }] })
+  assert.deepEqual(att, [{ name: 'n.txt', kind: 'text', size: 5 }])
+  assert.throws(() => call({ op: 'run', mode: 'agent', objective: 'x', attach: ['../../etc/passwd'], accesses: [{ id: 'f', backend: 'fake', model: 'f' }] }), /unknown attachment/)
+})

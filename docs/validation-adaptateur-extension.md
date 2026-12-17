@@ -15,6 +15,13 @@ E0 valide l'adaptateur de l'expérience (`experiments/codex-solo/`). Son succès
 
 Avant tout appel : `NODE_NO_WARNINGS=1 node experiments/extension-adapter/preflight.mjs <projet jetable> codex` doit afficher « Ready ». Il vérifie sans appel : bac à sable, mémoire autorisée, version du client, connexion propre qui répond, homes hors du projet. Il échoue tant que la connexion propre n'existe pas (`CODEX_HOME=~/.local/share/myrmind-experiments/codex-home codex login --device-auth` est à lancer par vous ; E0 utilise cette même connexion isolée).
 
+## Lancement (autorisé par l'utilisateur le 17 décembre 2026, sous ces conditions)
+
+1. Une fois : `CODEX_HOME=/home/fricquier/.local/share/myrmind/codex-home codex login --device-auth` (la connexion propre **de l'extension** ; E0 en utilise une autre, `~/.local/share/myrmind-experiments/codex-home`).
+2. `NODE_NO_WARNINGS=1 node experiments/extension-adapter/run.mjs check` : construit le projet jetable et lance le contrôle préalable, sans appel.
+3. `NODE_NO_WARNINGS=1 node experiments/extension-adapter/run.mjs real --confirm` : une seule exécution, par `app/cli.mjs` comme le fait l'extension (Solo, managed, un accès Codex, `node --test`), 2 activations, 10 minutes, 40 000 tokens déclarés. Il écrit `trial-report.json` (mesures brutes, journal, critères 1 à 7 relus sur le disque et dans le journal) et ne relance jamais.
+4. Pas d'enchaînement avec E0.
+
 ## Critères objectifs (tous obligatoires)
 
 1. `node --test` passe dans le projet, lancé par MYRMIND dans le bac à sable (verdict `executable_test`).

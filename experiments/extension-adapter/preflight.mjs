@@ -19,7 +19,7 @@ const checks = [
   ['client is the verified version', client !== 'codex' || run('codex', ['--version']).includes(VERIFIED), client === 'codex' ? run('codex', ['--version']) : ''],
   ['login of its own exists (never the everyday one)', existsSync(login), login],
   ['login answers', client === 'codex' ? /Logged in/i.test(run('codex', ['login', 'status'], { CODEX_HOME: login })) : /loggedIn|true/i.test(run('claude', ['auth', 'status'], { CLAUDE_CONFIG_DIR: login }))],
-  ['client homes are outside the project', !clientsDir(projectId(project) ?? 'undecided').startsWith(project)],
+  ['client homes are outside the project', !clientsDir(projectId(project) ?? 'undecided').startsWith(`${project}/`)],
 ]
 let ok = true
 for (const [name, pass, note] of checks) { ok &&= !!pass; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}${note ? ` — ${note}` : ''}`) }

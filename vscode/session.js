@@ -14,15 +14,15 @@ const ACTIVITIES = [
 ]
 const activity = tool => ACTIVITIES.find(([pattern]) => pattern.test(tool))?.[1] ?? 'Working'
 
-// Files the user attaches are copied into the project, so that every agent can open them by path.
-const ATTACHED = '.scratch/attachments'
+// Files the user attaches are copied into the scratch folder of the project's memory, so that every agent can open them by path.
+const ATTACHED = 'scratch/attachments'
 const MAX_ATTACHMENT = 20 * 1024 * 1024
-// files: [{ name, data (base64) }] or [{ path }]. Returns the paths relative to the project.
-function saveAttachments(cwd, files) {
-  const dir = path.join(cwd, ATTACHED)
+// files: [{ name, data (base64) }] or [{ path }]. Returns the paths agents are given: relative to the project when the memory
+// is in it, absolute when it is outside.
+function saveAttachments(cwd, files, store) {
+  if (!store) throw new Error('no location for the memory of this project has been authorised')
+  const dir = path.join(storeDir(cwd, store), ATTACHED)
   fs.mkdirSync(dir, { recursive: true })
-  // They are the user's documents: never committed with the project.
-  if (!fs.existsSync(path.join(dir, '.gitignore'))) fs.writeFileSync(path.join(dir, '.gitignore'), '*\n')
   return files.map(file => {
     const name = path.basename(String(file.path ?? file.name ?? '')).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[.-]+/, '').slice(-80) || 'file'
     const data = file.path ? null : Buffer.from(String(file.data ?? ''), 'base64')
@@ -32,7 +32,7 @@ function saveAttachments(cwd, files) {
     for (let n = 2; fs.existsSync(target); n++) target = path.join(dir, `${path.parse(name).name}-${n}${path.extname(name)}`)
     if (data) fs.writeFileSync(target, data)
     else fs.copyFileSync(file.path, target)
-    return `${ATTACHED}/${path.basename(target)}`
+    return store.mode === 'project' ? `.myrmind/${ATTACHED}/${path.basename(target)}` : target
   })
 }
 
@@ -41,6 +41,7 @@ function saveAttachments(cwd, files) {
 // `store` is that memory: { dir, mode }. The name given to the agents is relative to the project in the first case.
 const wikiName = id => `wiki/${String(id).replace(/[^a-z0-9-]/gi, '')}`
 const wikiDir = (id, store) => store?.mode === 'project' ? `.myrmind/${wikiName(id)}` : store ? path.join(store.dir, wikiName(id)) : ''
+const scratchOf = (cwd, store) => store ? path.join(storeDir(cwd, store), 'scratch') : ''
 const storeDir = (cwd, store) => store?.mode === 'project' ? path.join(cwd, '.myrmind') : store ? store.dir : ''
 const PAGE = /^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.md$/u
 
@@ -89,10 +90,10 @@ class Session {
     if (!this.state.resumed) return ''
     const known = new Map()
     for (const r of this.state.requests) for (const id of r.threads ?? []) {
-      if (fs.existsSync(path.join(this.cwd, '.scratch', id, 'spec.md'))) known.set(id, r.squad ?? known.get(id))
+      if (this.scratch && fs.existsSync(path.join(this.scratch, id, 'spec.md'))) known.set(id, r.squad ?? known.get(id))
     }
     if (!known.size) return ''
-    return `[Conversation resumed from the history. The earlier teams no longer exist: their members are gone. Their specs and tickets remain in .scratch/: ${[...known].map(([id, squad]) => `${id}${squad ? ` (team ${squad})` : ''}`).join(', ')}. To continue that work, read the tickets still open, then create a NEW team with forum_team and from_thread=<that thread>.]\n\n`
+    return `[Conversation resumed from the history. The earlier teams no longer exist: their members are gone. Their specs and tickets remain in ${this.scratch}/: ${[...known].map(([id, squad]) => `${id}${squad ? ` (team ${squad})` : ''}`).join(', ')}. To continue that work, read the tickets still open, then create a NEW team with forum_team and from_thread=<that thread>.]\n\n`
   }
 
   get busy() { return this.child !== null }
@@ -102,6 +103,7 @@ class Session {
     if (this.busy || (!text.trim() && !files.length)) return
     if (!store) throw new Error('no location for the memory of this project has been authorised')
     this.store = store
+    this.scratch = scratchOf(this.cwd, store)
     const config = require(path.join(this.root, 'lib', 'config.js'))
     const folderOfWiki = wikiDir(this.state.id, store)
     fs.mkdirSync(path.join(storeDir(this.cwd, store), wikiName(this.state.id)), { recursive: true })
@@ -208,8 +210,9 @@ class Session {
       const line = { at: new Date(e.at ?? Date.now()).toISOString(), conv: this.state.id, mode: request.mode, agent, model: model ?? undefined,
         action: e.tools.map(t => `${t.name} ${t.what}`.trim()).join(' ; ') || 'answer', cost: Math.round(e.in - (e.cached ?? 0) * 0.9 + e.out * 5),
         in: e.in - (e.cached ?? 0), cached: e.cached, out: e.out, result: Math.round(e.tools.reduce((n, t) => n + (t.chars ?? 0), 0) / 4) }
-      fs.mkdirSync(path.join(this.cwd, '.scratch'), { recursive: true })
-      fs.appendFileSync(path.join(this.cwd, '.scratch', 'actions.jsonl'), `${JSON.stringify(line)}\n`)
+      if (!this.scratch) return
+      fs.mkdirSync(this.scratch, { recursive: true })
+      fs.appendFileSync(path.join(this.scratch, 'actions.jsonl'), `${JSON.stringify(line)}\n`)
     } catch {}
   }
 
@@ -221,7 +224,7 @@ class Session {
     const at = new Date(request.at).toISOString()
     const seconds = (from, to) => from && to ? Math.round((to - from) / 1000) : null
     const hives = [...new Set(request.opened ?? [])].flatMap(id => {
-      try { return JSON.parse(fs.readFileSync(path.join(this.cwd, '.scratch', id, 'hive.json'), 'utf8')).tasks } catch { return [] }
+      try { return JSON.parse(fs.readFileSync(path.join(this.scratch, id, 'hive.json'), 'utf8')).tasks } catch { return [] }
     })
     const lines = []
     if (request.tokens) lines.push({ at, mode, agent: 'orchestrator', model: model(config.orchestrator?.agent), task: request.title, calls: request.tokens.calls, in: request.tokens.in - (request.tokens.cached ?? 0), cached: request.tokens.cached ?? 0, out: request.tokens.out, seconds: seconds(request.at, Date.now()) })
@@ -236,8 +239,9 @@ class Session {
         warnings: this.state.messages.filter(m => m.who === 'agent' && (request.threads ?? []).includes(m.thread) && a.name && m.to === a.name && /^⚠️ .* tokens (\(weighted\) on|pondérés sur) /.test(m.text)).length })
     }
     if (!lines.length) return
-    fs.mkdirSync(path.join(this.cwd, '.scratch'), { recursive: true })
-    fs.appendFileSync(path.join(this.cwd, '.scratch', 'usage.jsonl'), lines.map(l => `${JSON.stringify(l)}\n`).join(''))
+    if (!this.scratch) return
+    fs.mkdirSync(this.scratch, { recursive: true })
+    fs.appendFileSync(path.join(this.scratch, 'usage.jsonl'), lines.map(l => `${JSON.stringify(l)}\n`).join(''))
   }
 
   // What the agents say on the forum, added to the same conversation, in the order it happens.
@@ -386,13 +390,13 @@ class Session {
 
 // The usage log of a project summed by mode and by model. "cached" comes on top of "in" (see journal).
 let read = {}
-function projectUsage(cwd) {
-  const file = path.join(cwd, '.scratch', 'usage.jsonl')
+function projectUsage(scratch) {
+  const file = path.join(scratch, 'usage.jsonl')
   let mtime
   try { mtime = fs.statSync(file).mtimeMs } catch { return { modes: [], models: [] } }
   if (read.file === file && read.mtime === mtime) return read.sums
   const modes = new Map(), models = new Map()
-  for (const e of usageLines(cwd, Infinity)) {
+  for (const e of usageLines(scratch, Infinity)) {
     // Weighted as in forum/usage.mjs.
     const tokens = Math.round((e.in || 0) + (e.cached || 0) * 0.1 + (e.out || 0) * 5)
     const mode = modes.get(e.mode) ?? { mode: e.mode, at: new Set(), tokens: 0 }
@@ -411,25 +415,25 @@ function projectUsage(cwd) {
 }
 
 // The latest lines of the usage log, newest first.
-function usageLines(cwd, count = 200, name = 'usage.jsonl', conv) {
+function usageLines(scratch, count = 200, name = 'usage.jsonl', conv) {
   // count: Infinity for the whole log. conv: only the lines of that conversation.
   try {
-    return fs.readFileSync(path.join(cwd, '.scratch', name), 'utf8').split('\n').flatMap(line => { try { return [JSON.parse(line)] } catch { return [] } }).filter(l => !conv || l.conv === conv).slice(-count).reverse()
+    return fs.readFileSync(path.join(scratch, name), 'utf8').split('\n').flatMap(line => { try { return [JSON.parse(line)] } catch { return [] } }).filter(l => !conv || l.conv === conv).slice(-count).reverse()
   } catch { return [] }
 }
 
 // The whole log as a tab-separated table, to paste in a spreadsheet or a message.
 const COLUMNS = ['at', 'mode', 'agent', 'model', 'cost', 'in', 'cached', 'out', 'result', 'action']
-function usageTable(cwd, conv) {
-  const lines = usageLines(cwd, Infinity, 'actions.jsonl', conv).reverse()
+function usageTable(scratch, conv) {
+  const lines = usageLines(scratch, Infinity, 'actions.jsonl', conv).reverse()
   return { count: lines.length, text: [COLUMNS, ...lines.map(l => COLUMNS.map(c => String(l[c] ?? '').replace(/\s+/g, ' ')))].map(row => row.join('\t')).join('\n') }
 }
 
 // What happened in a hive, from its state (forum/hive.mjs): its tasks and who checked them, and its traces by type.
-function hiveActivity(cwd, ids) {
+function hiveActivity(scratch, ids) {
   return Object.fromEntries(ids.flatMap(id => {
     let hive
-    try { hive = JSON.parse(fs.readFileSync(path.join(cwd, '.scratch', id, 'hive.json'), 'utf8')) } catch { return [] }
+    try { hive = JSON.parse(fs.readFileSync(path.join(scratch, id, 'hive.json'), 'utf8')) } catch { return [] }
     const traces = {}
     for (const t of hive.traces) traces[t.type] = (traces[t.type] ?? 0) + 1
     // Checks are not work of their own: they show as the checker of what they checked.
@@ -439,4 +443,4 @@ function hiveActivity(cwd, ids) {
   }))
 }
 
-module.exports = { Session, wikiDir, wikiPages, wikiPage, projectUsage, usageLines, usageTable, hiveActivity, saveAttachments, ATTACHED }
+module.exports = { scratchOf, Session, wikiDir, wikiPages, wikiPage, projectUsage, usageLines, usageTable, hiveActivity, saveAttachments, ATTACHED }

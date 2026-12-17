@@ -167,17 +167,21 @@ export const knowledgeCommands = {
   },
 
   /** The engine itself read a file of the perimeter: the assertion declares it with this very fingerprint. Nothing a model
-   *  says is involved, so the relation is established without a judge. It demonstrates the content of the file at this
-   *  fingerprint (extent 'fingerprint'), not that the assertion about it is true. */
+   *  says is involved, so the relation is established without a judge. It demonstrates that the file, at this fingerprint,
+   *  contains the literals the assertion quotes (extent 'fingerprint'): not an interpretation of them, not that the assertion is true. */
   'file.observe'(ctx) {
     need(ctx.author === 'engine', 'file: observed by the engine')
     const claim = seen(ctx, ctx.payload.claim)
     const path = text(ctx.payload.path, 'path')
     const hash = text(ctx.payload.hash, 'hash')
+    // What a fingerprint can support is an observation, and only what the engine found written in the file.
+    need(claim.kind === 'fact', 'file: a fingerprint supports an observation (kind fact), not a method, a decision or a hypothesis')
+    const quotes = Array.isArray(ctx.payload.quotes) ? ctx.payload.quotes.map(q => text(q, 'quote')) : []
+    need(quotes.length > 0, 'file: the assertion quotes nothing that the engine found in the file; an interpretation needs a judge')
     need(claim.files.some(f => f.path === path && f.hash === hash), 'file: the assertion does not declare this file with this fingerprint')
-    need(!ctx.db.prepare("SELECT 1 FROM evidence WHERE claim = ? AND revision = ? AND type = 'file' AND author = 'engine' AND ref = ?").get(claim.id, claim.revision, `${path}@${hash}`), 'file: already observed')
+    need(!ctx.db.prepare("SELECT 1 FROM evidence WHERE claim = ? AND revision = ? AND type = 'file' AND author = 'engine' AND ref LIKE ?").get(claim.id, claim.revision, `${path}@${hash} %`), 'file: already observed')
     return [{ type: 'evidence.attached', version: claim.revision, payload: {
-      evidence: `evidence-${ctx.seq + 1}`, claim: claim.id, revision: claim.revision, type: 'file', ref: `${path}@${hash}`, author: 'engine', strength: 2, judged: 'relevant' } }]
+      evidence: `evidence-${ctx.seq + 1}`, claim: claim.id, revision: claim.revision, type: 'file', ref: `${path}@${hash} contains ${quotes.map(q => JSON.stringify(q)).join(', ')}`, author: 'engine', strength: 2, judged: 'relevant' } }]
   },
 
   'claim.link'(ctx) {

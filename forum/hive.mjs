@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { spent } from './usage.mjs'
-import { wikiDir } from './wikidir.mjs'
+import { scratchDir, wikiDir } from './wikidir.mjs'
 
 const num = (name, fallback) => Number(process.env[name]) || fallback
 const LEASE_MS = num('HIVE_LEASE_S', 900) * 1000 // a claim left silent this long is free again
@@ -61,7 +61,7 @@ export function hiveTools({ dir, agent, locked }) {
   const project = resolve(dir, '..')
   const home = id => {
     if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(String(id))) throw new Error(`invalid hive id: ${id}`)
-    return join(project, '.scratch', id)
+    return join(scratchDir(project), id)
   }
   const stateOf = id => join(home(id), 'hive.json')
   const threadOf = id => join(dir, `${id}.md`)

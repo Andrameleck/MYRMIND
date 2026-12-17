@@ -29,6 +29,8 @@ function activate(context) {
   }
   const memory = require('./memory').create({ engine })
   const memoryAsked = new Set()
+  /** The scratch folder (tickets, specs, usage logs) of the memory the person authorised; a path nothing exists at before that. */
+  const scratch = () => require('./session.js').scratchOf(folder() ?? '', memory.cached(folder())) || path.join(require('os').tmpdir(), 'myrmind-no-memory')
   const defaultRoot = () => { try { return fs.readFileSync(path.join(__dirname, 'root.txt'), 'utf8').trim() } catch { return '' } }
   const lib = name => {
     if (!root()) throw new Error('MYRMIND repository not found: set “curia.root” (the folder that contains scripts/dsh.sh), or run scripts/install-extension.sh again')
@@ -55,9 +57,9 @@ function activate(context) {
     squads: [...new Set(st.requests.map(r => r.squad).filter(Boolean))], missions: st.requests.length, tokens: spentIn(st), state: st })
   const archiveCurrent = () => session?.state?.messages?.length ? context.workspaceState.update('history', [archiveOf(session.state), ...history()].slice(0, 40)) : Promise.resolve()
 
-  // The tickets of a team, then its spec (.scratch/<thread>/, written by the forum server).
+  // The tickets of a team, then its spec (<memory>/scratch/<thread>/, written by the forum server).
   function board(id) {
-    const dir = path.join(folder() ?? '', '.scratch', id)
+    const dir = path.join(scratch(), id)
     const read = file => { try { return fs.readFileSync(file, 'utf8') } catch { return '' } }
     const spec = read(path.join(dir, 'spec.md'))
     if (!spec) return ''
@@ -80,7 +82,7 @@ function activate(context) {
       const prefix = `${id}.waiting.`
       waiting = fs.readdirSync(path.join(dir, '.state')).filter(f => f.startsWith(prefix)).map(f => decodeURIComponent(f.slice(prefix.length)))
     } catch {}
-    const issues = path.join(folder() ?? '', '.scratch', id, 'issues')
+    const issues = path.join(scratch(), id, 'issues')
     let tickets = []
     try {
       tickets = fs.readdirSync(issues).filter(f => f.endsWith('.md')).map(f => {
@@ -189,7 +191,7 @@ function activate(context) {
     let policy = ''
     try { config = lib('config.js').load(); policy = lib('config.js').policy() } catch (error) { fail(error) }
     const s = getSession()
-    post({ type: 'state', clients: lib('clients.js').status(), health: lib('health.js').read(), presets: lib('config.js').PRESETS, history: history().map(({ state, ...meta }) => meta), folder: folder() ?? null, busy: s?.busy ?? false, session: s?.state ?? null, wiki: folder() && s ? require('./session.js').wikiPages(folder(), s.state.id, memory.cached(folder())) : [], hives: folder() ? require('./session.js').hiveActivity(folder(), [...new Set((s?.state.requests ?? []).flatMap(r => r.opened ?? []))]) : {}, projectUsage: folder() ? require('./session.js').projectUsage(folder()) : undefined, threads: threads(), config, savedKeys: config ? config.providers.map(p => p.apiKeyEnv).filter(n => n && process.env[n]) : [], permissions: config ? lib('config.js').permissionsOf(config) : 'project', efforts: lib('efforts.js').read(), policy, skills: config ? lib('skills.js').list() : [], skillCount: config ? lib('skills.js').count() : null, quotas, loadingQuotas })
+    post({ type: 'state', clients: lib('clients.js').status(), health: lib('health.js').read(), presets: lib('config.js').PRESETS, history: history().map(({ state, ...meta }) => meta), folder: folder() ?? null, busy: s?.busy ?? false, session: s?.state ?? null, wiki: folder() && s ? require('./session.js').wikiPages(folder(), s.state.id, memory.cached(folder())) : [], hives: folder() ? require('./session.js').hiveActivity(scratch(), [...new Set((s?.state.requests ?? []).flatMap(r => r.opened ?? []))]) : {}, projectUsage: folder() ? require('./session.js').projectUsage(scratch()) : undefined, threads: threads(), config, savedKeys: config ? config.providers.map(p => p.apiKeyEnv).filter(n => n && process.env[n]) : [], permissions: config ? lib('config.js').permissionsOf(config) : 'project', efforts: lib('efforts.js').read(), policy, skills: config ? lib('skills.js').list() : [], skillCount: config ? lib('skills.js').count() : null, quotas, loadingQuotas })
   }
 
   // Local agents are offered to the orchestrator only if they answer.
@@ -317,10 +319,10 @@ function activate(context) {
   }
 
   // Paths sent back by the view: only files we saved ourselves are passed on.
-  const attached = list => (Array.isArray(list) ? list : []).filter(f => typeof f === 'string' && path.posix.dirname(f) === require('./session.js').ATTACHED && fs.existsSync(path.join(folder(), f)))
-  const attachFiles = files => {
+  const attached = list => (Array.isArray(list) ? list : []).filter(f => typeof f === 'string' && path.dirname(path.resolve(folder(), f)) === path.join(scratch(), 'attachments') && fs.existsSync(path.resolve(folder(), f)))
+  const attachFiles = async files => {
     if (!folder()) return fail(new Error('open a project folder first'))
-    post({ type: 'attached', files: require('./session.js').saveAttachments(folder(), files) })
+    try { post({ type: 'attached', files: require('./session.js').saveAttachments(folder(), files, await memory.ensure(folder())) }) } catch (error) { fail(error) }
   }
 
   const handlers = {
@@ -507,7 +509,7 @@ function activate(context) {
     },
     usageLog: () => {
       const s = folder() ? getSession() : null
-      post({ type: 'usageLog', lines: s ? require('./session.js').usageLines(folder(), 300, 'actions.jsonl', s.state.id) : [] })
+      post({ type: 'usageLog', lines: s ? require('./session.js').usageLines(scratch(), 300, 'actions.jsonl', s.state.id) : [] })
     },
     wikiExport: async () => {
       const s = folder() ? getSession() : null
@@ -535,12 +537,12 @@ function activate(context) {
       if (s) post({ type: 'wikiPage', name: m.name, path: `${require('./session.js').wikiDir(s.state.id, store)}/${m.name}`, text: require('./session.js').wikiPage(folder(), s.state.id, m.name, store) })
     },
     copyUsageLog: async () => {
-      const { count, text } = folder() ? require('./session.js').usageTable(folder(), getSession().state.id) : { count: 0 }
+      const { count, text } = folder() ? require('./session.js').usageTable(scratch(), getSession().state.id) : { count: 0 }
       if (count) await vscode.env.clipboard.writeText(text)
       post({ type: 'copied', count })
     },
     openUsageLog: () => {
-      const file = folder() && path.join(folder(), '.scratch', 'actions.jsonl')
+      const file = folder() && path.join(scratch(), 'actions.jsonl')
       if (file && fs.existsSync(file)) vscode.window.showTextDocument(vscode.Uri.file(file))
     },
     openThread: m => {
@@ -582,7 +584,7 @@ function activate(context) {
     { dispose: () => session?.stop() },
   )
 
-  for (const pattern of ['**/.forum/*.md', '**/.scratch/**/*.md']) {
+  for (const pattern of ['**/.forum/*.md', '**/.myrmind/scratch/**/*.md']) {
     const watcher = vscode.workspace.createFileSystemWatcher(pattern)
     context.subscriptions.push(watcher, watcher.onDidCreate(push), watcher.onDidChange(push), watcher.onDidDelete(push))
   }

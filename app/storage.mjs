@@ -13,7 +13,7 @@ export const FORMAT = 1
 export const CHOICES = ['project', 'external', 'later']
 export const GIT_POLICIES = ['private', 'share', 'none']
 // What never goes to a shared repository: the database and what holds raw journals, sessions, caches and copies.
-export const PRIVATE_PATHS = ['core.sqlite', 'core.sqlite-wal', 'core.sqlite-shm', 'runs', 'backup', 'backups', 'sessions.json', 'tmp']
+export const PRIVATE_PATHS = ['scratch', 'core.sqlite', 'core.sqlite-wal', 'core.sqlite-shm', 'runs', 'backup', 'backups', 'sessions.json', 'tmp']
 const REGISTRY = 2
 class NewerError extends Error {}
 const MARK = '# MYRMIND: managed file'
@@ -230,12 +230,29 @@ export function relink(workspace, from, { replace = false } = {}) {
   return from
 }
 
+const manifestOf = dir => { const out = new Map(); const walk = (d, rel = '') => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p, `${rel}${e.name}/`); else if (e.isFile()) out.set(`${rel}${e.name}`, createHash('sha256').update(readFileSync(p)).digest('hex')) } }; walk(dir); return out }
+
+/** The tickets, specs and logs the earlier engine kept in <project>/.scratch, copied once into the memory's scratch/ folder
+ *  (verified; the original is never removed). Nothing is done once scratch/ exists, or without an authorised memory. */
+export function adoptScratch(workspace) {
+  const loc = locate(workspace)
+  const from = join(workspace, '.scratch')
+  const to = loc && join(loc.dir, 'scratch')
+  if (!loc || !to || !existsSync(from) || !statSync(from).isDirectory() || existsSync(to)) return { copied: false }
+  mkdirSync(loc.dir, { recursive: true, mode: 0o700 })
+  cpSync(from, to, { recursive: true })
+  const a = manifestOf(from)
+  const b = manifestOf(to)
+  if (a.size !== b.size || ![...a].every(([k, v]) => b.get(k) === v)) { rmSync(to, { recursive: true, force: true }); throw new Error('storage: the copy of .scratch/ does not match the original; the original is intact and the copy was removed') }
+  return { copied: true, files: a.size }
+}
+
 /** What an earlier version left in <project>/.myrmind, copied to this project's memory and verified; nothing is removed. */
 export function adoptLegacy(workspace) {
   const found = need(legacy(workspace), 'storage: there is no earlier data in this project')
   const loc = ensureStore(workspace)
   need(loc.mode === 'external', 'storage: the data already is in the project')
-  const manifest = dir => { const out = new Map(); const walk = (d, rel = '') => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p, `${rel}${e.name}/`); else if (e.isFile()) out.set(`${rel}${e.name}`, createHash('sha256').update(readFileSync(p)).digest('hex')) } }; walk(dir); return out }
+  const manifest = manifestOf
   const copied = []
   for (const name of ['wiki', 'current', 'knowledge', 'config.json']) {
     const from = join(found.dir, name)

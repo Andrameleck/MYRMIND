@@ -112,3 +112,45 @@ test('a refused or unavailable memory fails with a clear message, never by writi
   assert.equal(wikiDir(dir), null, 'without a memory nothing is written')
   assert.ok(home().length > 0)
 })
+
+test('the scratch data of the earlier modes live in the memory already authorised, and an old .scratch/ is copied, never removed', async () => {
+  const dir = project()
+  mkdirSync(join(dir, '.scratch', 't1', 'issues'), { recursive: true })
+  writeFileSync(join(dir, '.scratch', 't1', 'spec.md'), '# spec\n')
+  writeFileSync(join(dir, '.scratch', 'usage.jsonl'), '{"mode":"squad"}\n')
+  const before = tree(join(dir, '.scratch'))
+  for (const [answer, mode] of [['Refuser', 'external'], ['Autoriser', 'project']]) {
+    const d = mode === 'project' ? project() : dir
+    if (mode === 'project') { mkdirSync(join(d, '.scratch'), { recursive: true }); writeFileSync(join(d, '.scratch', 'old.md'), 'x') }
+    answers = [answer]; asked.length = 0
+    const store = await memory.ensure(d)
+    assert.equal(store.mode, mode)
+    assert.equal(asked.length, 1, 'no second question')
+    const scratch = session.scratchOf(d, store)
+    assert.equal(scratch, join(store.dir, 'scratch'))
+    assert.ok(existsSync(join(scratch, mode === 'project' ? 'old.md' : 't1/spec.md')), 'copied')
+    assert.ok(existsSync(join(d, '.scratch')), 'the original stays')
+    // new data go in the memory, not beside it
+    const s = new session.Session(root, d, null, () => {})
+    s.store = store; s.scratch = scratch
+    s.logAction({ mode: 'squad' }, 'a', 'm', { tools: [], in: 1, out: 1 })
+    assert.ok(existsSync(join(scratch, 'actions.jsonl')))
+    assert.ok(!existsSync(join(d, '.scratch', 'actions.jsonl')))
+    // attachments: where the agents can read them
+    const [attached] = session.saveAttachments(d, [{ name: 'a.txt', data: Buffer.from('hi').toString('base64') }], store)
+    assert.ok(existsSync(join(d, attached)) || existsSync(attached))
+    assert.equal(mode === 'project', !attached.startsWith('/'), 'relative to the project inside it, absolute outside')
+  }
+  assert.deepEqual(tree(join(dir, '.scratch')), before, 'the original .scratch/ is untouched')
+  assert.throws(() => session.saveAttachments(dir, [], null), /no location/)
+})
+
+test('the engines of the forum put their scratch folder in the memory, and in the project only when run by hand', async () => {
+  const { scratchDir } = await import('../../forum/wikidir.mjs')
+  const saved = process.env.MYRMIND_STORE
+  process.env.MYRMIND_STORE = '/store/x'
+  assert.equal(scratchDir('/proj'), '/store/x/scratch')
+  delete process.env.MYRMIND_STORE
+  assert.equal(scratchDir('/proj'), '/proj/.scratch')
+  if (saved) process.env.MYRMIND_STORE = saved
+})

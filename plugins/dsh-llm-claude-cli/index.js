@@ -130,7 +130,7 @@ export function attachments(messages, cwd = process.cwd()) {
     if (!media) return []
     try {
       const path = realpathSync(join(cwd, name))
-      if (dirname(path) !== join(realpathSync(cwd), '.scratch', 'attachments') || statSync(path).size > 10 * 1024 * 1024) return []
+      if (![join(realpathSync(cwd), '.myrmind', 'scratch', 'attachments'), process.env.MYRMIND_STORE && join(process.env.MYRMIND_STORE, 'scratch', 'attachments')].filter(Boolean).includes(dirname(path)) || statSync(path).size > 10 * 1024 * 1024) return []
       return [{ name, path, media }]
     } catch { return [] }
   })

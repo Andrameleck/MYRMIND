@@ -2,7 +2,7 @@
 // be done with it. Every one of them acts only on an authorised location.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { adoptLegacy, applyGitPolicy, candidates, choose, decision, ensureStore, externalDir, forget, gitExposure, legacy, locate, relink } from './storage.mjs'
+import { adoptLegacy, adoptScratch, applyGitPolicy, candidates, choose, decision, ensureStore, externalDir, forget, gitExposure, legacy, locate, relink } from './storage.mjs'
 import { backupStore, listBackups, moveStore, readConfig, removeStore, restoreStore, verifyStore, writeConfig } from './store.mjs'
 import { exportKnowledge, importKnowledge } from './wiki.mjs'
 import { open } from './mission.mjs'
@@ -26,11 +26,12 @@ export function storageAction(workspace, op, args = {}) {
     case 'status': return storageStatus(workspace)
     case 'authorise': {
       choose(workspace, args.choice, { git: args.git })
-      if (args.choice !== 'later' || true) ensureStore(workspace)
+      ensureStore(workspace)
+      adoptScratch(workspace)
       return storageStatus(workspace)
     }
     // The folder of an already authorised location exists and is well formed; refused when nothing is authorised.
-    case 'ensure': ensureStore(workspace); return storageStatus(workspace)
+    case 'ensure': ensureStore(workspace); adoptScratch(workspace); return storageStatus(workspace)
     case 'forget': forget(workspace); return storageStatus(workspace)
     case 'git': {
       choose(workspace, decision(workspace).choice ?? 'external', { git: args.git })

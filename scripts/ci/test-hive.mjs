@@ -19,7 +19,7 @@ const tools = who => hiveTools({ dir, agent: who, locked })
 const call = (t, name, args) => Promise.resolve().then(() => t[name][2](args))
 const queen = tools('orchestrator'), ant = tools('claude')
 const create = async (needs, extra = {}) => /opened thread (\S+)/.exec(await call(queen, 'hive_create', { title: 't', goal: 'g', done_when: 'd', needs, ...extra }))[1]
-const state = id => JSON.parse(readFileSync(join(cwd, '.scratch', id, 'hive.json'), 'utf8'))
+const state = id => JSON.parse(readFileSync(join(cwd, '.myrmind', 'scratch', id, 'hive.json'), 'utf8'))
 const need = (id, n) => state(id).tasks.find(t => t.id === n)
 const build = (title, file, over = {}) => ({ title, caste: 'builder', files: [file], criteria: ['works'], ...over })
 
@@ -79,7 +79,7 @@ await call(ant, 'hive_take', { ...eve, need: 'explore-1' })
 await call(ant, 'hive_done', { ...eve, need: 'explore-1', summary: 'found', needs: [{ title: 'nice to have', caste: 'explorer' }] })
 for (const k of ['build-1', 'build-2', 'build-3']) {
   // The explorer's idea is offered to a builder who has nothing left of its own only: offer it by hand.
-  const s = state(id); s.agents.max = { seen: 0, tier: 1, last: Date.now(), offered: ['explore-2', k] }; writeFileSync(join(cwd, '.scratch', id, 'hive.json'), JSON.stringify(s))
+  const s = state(id); s.agents.max = { seen: 0, tier: 1, last: Date.now(), offered: ['explore-2', k] }; writeFileSync(join(cwd, '.myrmind', 'scratch', id, 'hive.json'), JSON.stringify(s))
   await call(ant, 'hive_take', { ...max, need: k })
   await call(ant, 'hive_done', { ...max, need: k, summary: 'ok' })
 }

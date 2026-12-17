@@ -337,19 +337,22 @@ test('a reference to a file or a source proves nothing until its relevance is ju
 
 test('the engine qualifies by itself what it observed: relevance, validity and extent stay three different things', () => {
   const solo = setup({ mode: 'agent', agents: ['a'] })
-  solo.ok('claim.assert', 'a', { claim: 'k', kind: 'fact', text: 'parse() returns an array', files: [{ path: 'src/parser.js', hash: 'h1' }] })
+  solo.ok('claim.assert', 'a', { claim: 'k', kind: 'fact', text: 'parse() is `export const parse`', files: [{ path: 'src/parser.js', hash: 'h1' }] })
   // Only the engine reads files; a model cannot claim to have.
-  solo.no(/observed by the engine/, 'file.observe', 'a', { claim: 'k', path: 'src/parser.js', hash: 'h1' })
+  solo.no(/observed by the engine/, 'file.observe', 'a', { claim: 'k', path: 'src/parser.js', hash: 'h1', quotes: ['export const parse'] })
   // A fingerprint the assertion does not declare establishes nothing about it.
-  solo.no(/does not declare/, 'file.observe', 'engine', { claim: 'k', path: 'src/parser.js', hash: 'other' })
-  solo.no(/does not declare/, 'file.observe', 'engine', { claim: 'k', path: 'src/other.js', hash: 'h1' })
+  solo.no(/quotes nothing/, 'file.observe', 'engine', { claim: 'k', path: 'src/parser.js', hash: 'h1' })
+  solo.ok('claim.assert', 'a', { claim: 'm', kind: 'method', text: 'use `parse`', files: [{ path: 'src/parser.js', hash: 'h1' }] })
+  solo.no(/supports an observation/, 'file.observe', 'engine', { claim: 'm', path: 'src/parser.js', hash: 'h1', quotes: ['parse'] })
+  solo.no(/does not declare/, 'file.observe', 'engine', { claim: 'k', path: 'src/parser.js', hash: 'other', quotes: ['x'] })
+  solo.no(/does not declare/, 'file.observe', 'engine', { claim: 'k', path: 'src/other.js', hash: 'h1', quotes: ['x'] })
   assert.equal(getClaim(solo.engine.db, 'k').status, 'candidate')
   // No second agent, no human: the engine read the declared file with the declared fingerprint.
-  solo.ok('file.observe', 'engine', { claim: 'k', path: 'src/parser.js', hash: 'h1' })
+  solo.ok('file.observe', 'engine', { claim: 'k', path: 'src/parser.js', hash: 'h1', quotes: ['export const parse'] })
   assert.equal(getClaim(solo.engine.db, 'k').status, 'supported')
   const row = /** @type {any} */ (solo.engine.db.prepare('SELECT * FROM evidence').get())
   assert.deepEqual([row.judged, row.author, extentOf(row)], ['relevant', 'engine', 'fingerprint'], 'relevant, but it demonstrates a content, not the truth of the text')
-  solo.no(/already observed/, 'file.observe', 'engine', { claim: 'k', path: 'src/parser.js', hash: 'h1' })
+  solo.no(/already observed/, 'file.observe', 'engine', { claim: 'k', path: 'src/parser.js', hash: 'h1', quotes: ['export const parse'] })
   // Supported is not validated: a validation still needs a test, a review or the user.
   assert.notEqual(getClaim(solo.engine.db, 'k').status, 'validated')
   // The file changes: the assertion no longer describes it.

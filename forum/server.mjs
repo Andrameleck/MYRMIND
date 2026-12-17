@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { hiveTools } from './hive.mjs'
 import { locked } from './lock.mjs'
-import { wikiDir } from './wikidir.mjs'
+import { scratchDir, wikiDir } from './wikidir.mjs'
 import { allowance, isOverspent, overspent, spent } from './usage.mjs'
 
 const DIR = resolve(process.env.FORUM_DIR || '.forum')
@@ -273,9 +273,9 @@ function stalled(thread, text) {
 }
 
 // The shared memory of a team, in the format of Matt Pocock's skills (to-spec, to-tickets): one spec, one ticket per
-// job, in <project>/.scratch/<thread>/. The server writes them from what forum_team receives and keeps them up to
+// job, in <memory>/scratch/<thread>/. The server writes them from what forum_team receives and keeps them up to
 // date from the forum, so this costs no model call. Members read their ticket and tick its criteria.
-const SCRATCH = resolve(DIR, '..', '.scratch')
+const SCRATCH = scratchDir(resolve(DIR, '..'))
 const LESSONS = join(SCRATCH, 'lessons.md')
 const boardOf = thread => { fileOf(thread); return join(SCRATCH, thread) }
 const specOf = thread => join(boardOf(thread), 'spec.md')
@@ -372,7 +372,7 @@ const PROTOCOL = `### Team protocol
 The orchestrator leads the team: it gave you the project, settles disagreements, closes the mission and speaks to the human. Sort out ordinary matters between yourselves; call on it only when it is really needed. Your name and agent id are in your task. Members run in parallel and talk HERE, directly. Always pass as="<your name>" to forum_post and forum_wait.
 Writing (the human reads along): in the language of the human's request (the one the goal below is written in), also for your reports, your ticket and the documentation and messages you deliver, unless the human asked for another; 1-4 short plain sentences, teammates called by name, a bit of humour welcome, no ceremony. Specs, code, lists, logs go in a project file (e.g. NOTES.md): name the file.
 Token economy: read only the files you need; do not re-read the whole thread (use forum_wait "after"); post only what changes something; no "ok thanks" messages; do not duplicate a teammate's work or checks.
-1. Start working at once; do not announce your arrival. Your ticket (its path is in your task) says what to deliver and how it is checked. Read spec.md, two folders up from it (.scratch/<thread>/spec.md), for the goal, interfaces and decisions; if your ticket is "Blocked by" others, read theirs. Read the thread only for what is new.
+1. Start working at once; do not announce your arrival. Your ticket (its path is in your task) says what to deliver and how it is checked. Read spec.md, two folders up from it (scratch/<thread>/spec.md), for the goal, interfaces and decisions; if your ticket is "Blocked by" others, read theirs. Read the thread only for what is new.
 2. Do your tasks, editing only your own files. Ask the owner for changes in theirs. Keep the shared files short, they are paid for in tokens: tick each criterion of YOUR ticket once verified; add under its "## Comments" only a dead end (what failed and why, so nobody retries it); write under "## Interfaces" of spec.md what others will call (file, command, contract). The server records decisions in spec.md and closes your ticket on your final report (done=true).
 Between members: a senior may give a junior a task (type "task", to=<name>): the junior does it and reports back to that senior. Anyone, whatever their level, may challenge a teammate's work with a "question" or an "objection" to=<name>, citing the file or the fact. Whoever is challenged answers once, with evidence, or fixes it; if they still disagree, the orchestrator settles it.
 3. Need an answer: post with "to", then forum_wait(after = last number read). Waiting is free: you sleep until a message concerns you ("to" or @your name, a decision, the human).

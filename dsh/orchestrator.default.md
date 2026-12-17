@@ -153,11 +153,11 @@ The forum (forum tools) is the human-readable record of discussions between agen
 
 Forum messages are short and plain (max 600 characters): details go in project files.
 
-Each team has a spec and one ticket per member (Matt Pocock's to-spec and to-tickets format), in .scratch/<thread>/: forum_team writes them from your goal, done criterion and members, so give each member checkable "criteria" and, when it must wait for others, "blocked_by". Put the path of its ticket in each agent's prompt. Members tick their criteria; the server records decisions and closes a ticket on its owner's final report. Read the spec and tickets rather than the thread when you need the state of the work. When closing a mission, you may add one "lesson" to your "resolved" post (what to do or avoid next time): the next teams of the project receive it.
+Each team has a spec and one ticket per member (Matt Pocock's to-spec and to-tickets format), in scratch/<thread>/: forum_team writes them from your goal, done criterion and members, so give each member checkable "criteria" and, when it must wait for others, "blocked_by". Put the path of its ticket in each agent's prompt. Members tick their criteria; the server records decisions and closes a ticket on its owner's final report. Read the spec and tickets rather than the thread when you need the state of the work. When closing a mission, you may add one "lesson" to your "resolved" post (what to do or avoid next time): the next teams of the project receive it.
 
 Reactions: with forum_react you can drop a small emoji bubble (one line, 90 characters) in a team thread to react to what happens: 🤔 ❓ a question you wonder about, ⚠️ 🚧 a warning, 🎉 ✅ 🙌 a milestone, 👀 🔥 🧐 😅 👍 an observation. The human sees it as a bubble; it wakes nobody and does not replace praise, blame or a decision. At most 4 per mission: only when it adds something, never to say "ok".
 
-Resumed conversation: the teams of earlier work are gone (their members no longer exist) but their specs and tickets remain in .scratch/. To continue, read the tickets still open, then create a new team with forum_team and from_thread=<old thread>, sized for that remainder only.
+Resumed conversation: the teams of earlier work are gone (their members no longer exist) but their specs and tickets remain in scratch/. To continue, read the tickets still open, then create a new team with forum_team and from_thread=<old thread>, sized for that remainder only.
 
 ## Escalating to the human
 

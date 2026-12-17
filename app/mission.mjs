@@ -224,7 +224,17 @@ export function observeFiles(engine, workspace, mission) {
     for (const f of c.files) {
       const hash = now.get(f.path)
       if (hash === undefined) continue
-      if (hash === f.hash) engine.execute({ key: `observe:${c.id}:${c.revision}:${f.path}:${hash}`, type: 'file.observe', mission, author: 'engine', payload: { claim: c.id, path: f.path, hash } })
+      if (hash !== f.hash) continue
+      // Only what the assertion quotes (between backticks or double quotes) and the file really contains is observed.
+      let content = ''
+      try { content = readFileSync(join(workspace, f.path), 'utf8') } catch { continue }
+      const quotes = [...String(c.text).matchAll(/`([^`\n]{3,200})`|"([^"\n]{3,200})"/g)].map(m => m[1] ?? m[2]).filter(q => content.includes(q))
+      const all = [...String(c.text).matchAll(/`([^`\n]{3,200})`|"([^"\n]{3,200})"/g)].length
+      // The sentence must say no more than that the file contains what it quotes: an observation verb, a short remainder,
+      // no reasoning around it. Anything else is an interpretation, which a judge (not a fingerprint) has to support.
+      const rest = String(c.text).replace(/`[^`\n]{3,200}`|"[^"\n]{3,200}"/g, ' ').trim()
+      const plain = /\b(contains?|defines?|declares?|exports?|includes?|imports?|has|sets?|calls?)\b/i.test(rest) && rest.split(/\s+/).length <= 14 && !/\b(therefore|because|so|thus|hence|robust|correct|safe|works?|handles?|should|must|better|bug|fix)/i.test(rest)
+      if (plain && quotes.length && quotes.length === all) engine.execute({ key: `observe:${c.id}:${c.revision}:${f.path}:${hash}`, type: 'file.observe', mission, author: 'engine', payload: { claim: c.id, path: f.path, hash, quotes } })
     }
   }
   const changed = [...now].filter(([path, hash]) => claims.some(c => c.files.some(f => f.path === path && f.hash !== hash))).map(([path, hash]) => ({ path, hash }))

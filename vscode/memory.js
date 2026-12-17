@@ -4,8 +4,8 @@
 const vscode = require('vscode')
 
 function create({ engine }) {
-  const { call, findNode } = require('./experimental')
-  const node = () => findNode(vscode.workspace.getConfiguration('curia.experimental').get('node'))
+  const { call, findNode, setting } = require('./engine')
+  const node = () => findNode(setting(vscode, 'node'))
   const action = (folder, op, args) => call(node(), engine(), { workspace: folder, op: 'storage', action: op, args }).done
   const askedLater = new Set()
 

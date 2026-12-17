@@ -86,9 +86,11 @@ const ASK = {
   reply: 'Answer the request in your messages, briefly and concretely.', consolidate: 'Summarise what has been established, briefly, without adding anything.',
 }
 
+const LOST = /no conversation found|no rollout found|session .*(not found|expired|does not exist)|could not (?:resume|find) (?:the )?(?:session|conversation)/i
+
 /**
  * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string,
- *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(): string, text(name: string): string | null} | null, profiles?: {sheet(): string} | null}} options
+ *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null}} options
  *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
  */
 export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null }) {
@@ -163,6 +165,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       delivered.length ? `Files delivered: ${delivered.join(', ')}` : '',
       skills?.catalogue() ?? '',
       kind === 'plan' || kind === 'planDirected' || kind === 'direct' ? profiles?.sheet() ?? '' : '',
+      kind === 'work' ? profiles?.workRules?.() ?? '' : '',
       `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, shown.text].filter(Boolean).join('\n\n')
 
     const modality = call.configuration?.modality ?? 'managed'
@@ -182,9 +185,20 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const add = u => { for (const [k, v] of Object.entries(u ?? {})) usage[k] = typeof v === 'number' ? (usage[k] ?? 0) + v : v }
     /** @type {any} */
     let answer = null
+    let resumable = session
     for (let round = 0; round < ROUNDS; round++) {
       let got
-      try { got = await backend.ask({ prompt, schema: SCHEMAS[kind], signal: abort.signal, modality: tools || modality === 'managed' ? modality : 'hybrid', ...(copy ? { workdir: copy } : {}), ...(session ? { session } : {}) }) } catch (error) {
+      const ask = () => backend.ask({ prompt, schema: SCHEMAS[kind], signal: abort.signal, modality: tools || modality === 'managed' ? modality : 'hybrid', ...(copy ? { workdir: copy } : {}), ...(resumable ? { session: resumable } : {}) })
+      try {
+        try { got = await ask() } catch (error) {
+          // A session the client no longer has starts again, once, with everything in the prompt: it is not a failure of the access.
+          if (!resumable?.resume || !LOST.test(String(/** @type {any} */ (error)?.message)) || abort.signal.aborted) throw error
+          add(/** @type {any} */ (error).usage)
+          if (mine) { sessions.delete(mine); saveSessions() }
+          resumable = { resume: false, provider: undefined }
+          got = await ask()
+        }
+      } catch (error) {
         const e = /** @type {any} */ (error)
         add(e.usage)
         throw Object.assign(e, { usage: Object.keys(usage).length ? usage : null })

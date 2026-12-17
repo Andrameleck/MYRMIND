@@ -7,6 +7,7 @@ import { join, dirname, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { clientArgs, run, confined } from '../sandbox.mjs'
 import { proxy } from '../provider.mjs'
+import { isLimit } from './limit.mjs'
 
 const HOSTS = ['api.anthropic.com:443', 'platform.claude.com:443', 'claude.ai:443']
 
@@ -52,7 +53,7 @@ export function claudeBackend({ model, effort, loginDir, binary, homeDir, test }
           cacheWrite: u.cache_creation_input_tokens ?? 0, output: u.output_tokens ?? 0 } : {}) }
         if (done.code !== 0 || !answer || answer.is_error) {
           const said = String(answer?.result ?? (done.timedOut ? 'deadline passed' : `exit ${done.code}`))
-          throw Object.assign(new Error(`claude: ${said.slice(0, 200)}`), { usage: u ? usage : null, limit: /usage limit|rate limit/i.test(said) })
+          throw Object.assign(new Error(`claude: ${said.slice(0, 200)}`), { usage: u ? usage : null, limit: isLimit(said) })
         }
         return { text: answer.structured_output ? JSON.stringify(answer.structured_output) : answer.result, raw: done.stdout, usage, session: answer.session_id }
       } finally {

@@ -31,6 +31,8 @@ export function validate(config) {
   const o = config.orchestrator ?? {}
   if (o.effort !== undefined && !EFFORTS.includes(o.effort)) throw new Error(`effort: ${EFFORTS.join(', ')}`)
   if (o.mode !== undefined && !MODES.includes(o.mode)) throw new Error('mode: agent, subagents, squad or hive')
+  if (o.lean !== undefined && typeof o.lean !== 'boolean') throw new Error('lean: true or false')
+  if (o.policy !== undefined && (typeof o.policy !== 'string' || o.policy.length > 6000)) throw new Error('policy: a text of at most 6000 characters')
   if (config.permissions !== undefined && !PERMISSIONS.includes(config.permissions)) throw new Error(`permissions: ${PERMISSIONS.join(', ')}`)
   const unique = (id, seen) => {
     if (!/^[a-z][a-z0-9-]{1,30}$/.test(String(id))) throw new Error(`invalid identifier: "${id}" (lowercase, digits, dashes)`)

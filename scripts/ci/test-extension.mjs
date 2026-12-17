@@ -13,7 +13,7 @@ const root = resolve(import.meta.dirname, '..', '..')
 const require = createRequire(import.meta.url)
 const load = Module._load
 Module._load = (request, ...rest) => request === 'vscode' ? {} : load(request, ...rest)
-const experimental = require(join(root, 'vscode', 'experimental.js'))
+const experimental = require(join(root, 'vscode', 'engine.js'))
 
 const server = http.createServer((req, res) => {
   let body = ''
@@ -56,4 +56,62 @@ test('logins of subscription accesses default to directories of MYRMIND, never t
   const [codex, api] = experimental.accessesOf([{ id: 'a', backend: 'codex', model: 'm' }, { id: 'b', backend: 'openai', model: 'm' }])
   assert.match(codex.loginDir, /myrmind/)
   assert.equal(api.loginDir, undefined)
+})
+
+test('the view: the extension activates, the page asks, and the engine answers (consent, configuration, history, attachments, steering refused when nothing runs)', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'myrmind-view-'))
+  const project = mkdtempSync(join(tmpdir(), 'myrmind-proj-')); writeFileSync(join(project, 'a.txt'), 'x')
+  process.env.MYRMIND_CONFIG_HOME = join(home, 'cfg'); process.env.MYRMIND_HOME = join(home, 'data')
+  const posted = []
+  const handlers = {}
+  const answers = ['Autoriser']
+  const config = (section) => ({ get: (k) => undefined, inspect: () => undefined })
+  const webview = { options: {}, cspSource: 'csp', asWebviewUri: u => u, postMessage: m => { posted.push(m); return Promise.resolve(true) }, onDidReceiveMessage: f => { handlers.message = f }, set html(v) { handlers.html = v } }
+  const Uri = { file: p => ({ fsPath: p, toString: () => p }), joinPath: (b, ...p) => ({ fsPath: join(b.fsPath ?? b, ...p), toString: () => join(b.fsPath ?? b, ...p) }), parse: s => ({ fsPath: s }) }
+  let provider
+  const fakeVscode = {
+    Uri, ViewColumn: { One: 1 }, ConfigurationTarget: { Global: 1 },
+    window: { showInformationMessage: async () => answers.shift(), showWarningMessage: async () => undefined, registerWebviewViewProvider: (id, p) => { provider = p; return { dispose() {} } }, createWebviewPanel: () => ({ webview, reveal() {}, onDidDispose() {} }), activeTextEditor: null },
+    workspace: { workspaceFolders: [{ uri: { fsPath: project } }], isTrusted: true, getConfiguration: config, getWorkspaceFolder: () => null, createFileSystemWatcher: () => ({ dispose() {}, onDidCreate: () => ({ dispose() {} }), onDidChange: () => ({ dispose() {} }), onDidDelete: () => ({ dispose() {} }) }) },
+    commands: { registerCommand: () => ({ dispose() {} }) }, env: { clipboard: {}, openExternal() {} },
+  }
+  const load = Module._load
+  Module._load = (request, ...rest) => request === 'vscode' ? fakeVscode : load(request, ...rest)
+  try {
+    const extension = require(join(root, 'vscode', 'extension.js'))
+    const state = new Map()
+    const context = { subscriptions: [], extensionUri: Uri.file(join(root, 'vscode')), globalStorageUri: Uri.file(join(home, 'global')), extension: { packageJSON: { version: '9.9.9' } },
+      workspaceState: { get: (k, d) => state.get(k) ?? d, update: async (k, v) => { state.set(k, v) } } }
+    state.set('history', [{ at: 42, title: 'Earlier talk', missions: 1, tokens: 10, state: { messages: [{ who: 'user', text: 'hello' }] } }])
+    extension.activate(context)
+    provider.resolveWebviewView({ webview, onDidDispose() {} })
+    assert.match(handlers.html, /Content-Security-Policy/); assert.doesNotMatch(handlers.html, /\{(nonce|csp|css|js|version)\}/)
+    assert.match(handlers.html, /v9\.9\.9/)
+    const send = async m => { await handlers.message(m); await new Promise(r => setTimeout(r, 50)) }
+    const last = type => [...posted].reverse().find(m => m.type === type)
+    await send({ type: 'ready' })
+    assert.ok(last('state'), 'a state is sent')
+    assert.equal(last('state').folder, project)
+    assert.equal(last('state').config.config.permissions, 'project')
+    // nothing is created in the project, and nothing is imported, before the person answered about the memory
+    assert.ok(!existsSync(join(project, '.myrmind')))
+    await send({ type: 'saveConfig', config: { version: 1, orchestrator: {}, permissions: 'auto', providers: [{ id: 'local', type: 'openai', baseURL: 'http://localhost:1/v1', apiKeyEnv: 'LOCAL_KEY' }], models: [{ id: 'm1', provider: 'local', model: 'q' }] } })
+    assert.equal(last('state').config.config.permissions, 'auto')
+    assert.deepEqual(last('state').config.accesses.map(a => a.id), ['m1'])
+    await send({ type: 'saveConfig', config: { version: 1, permissions: 'root', providers: [], models: [] } })
+    assert.match(last('error').message, /permission/i)
+    assert.equal(last('state').config.config.permissions, 'auto', 'a refused change leaves the level as it was')
+    await send({ type: 'storage', action: 'authorise', args: { choice: 'project' } })
+    await send({ type: 'ready' })
+    assert.equal(last('state').conversations.length, 1, 'the earlier history is in the list')
+    assert.equal(last('state').conversations[0].title, 'Earlier talk')
+    await send({ type: 'attachData', files: [{ name: 'n.txt', data: Buffer.from('hi').toString('base64') }] })
+    assert.deepEqual(last('attached').files, [{ name: 'n.txt', kind: 'text', size: 2 }])
+    await send({ type: 'steer', text: 'nothing runs' })
+    assert.match(last('error').message, /./)
+    await send({ type: 'openConversation', id: last('state').conversations[0].id })
+    assert.equal(last('state').conversation.legacy.messages[0].text, 'hello')
+    await send({ type: 'forget', id: last('state').conversations[0].id })
+    await send({ type: 'unknown-message' })
+  } finally { Module._load = load; delete process.env.MYRMIND_CONFIG_HOME; delete process.env.MYRMIND_HOME }
 })

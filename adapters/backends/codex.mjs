@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { clientArgs, run, confined } from '../sandbox.mjs'
 import { proxy } from '../provider.mjs'
+import { isLimit } from './limit.mjs'
 
 export const VERIFIED = 'codex-cli 0.172.0'
 const HOSTS = ['chatgpt.com:443', 'auth.openai.com:443']
@@ -85,7 +86,7 @@ export function codexBackend({ model, effort = 'low', loginDir, allowEveryday = 
         if (done.code !== 0 || !text) {
           const why = events.findLast(e => e.type === 'turn.failed' || e.type === 'error')
           const said = String(why?.error?.message ?? why?.message ?? (done.timedOut ? 'deadline passed' : `exit ${done.code}`))
-          if (process.env.MYRMIND_DEBUG) console.error(done.stderr.slice(-1500)); throw Object.assign(new Error(`codex: ${said.slice(0, 200)}`), { usage: u ? usage : null, limit: /usage limit|rate limit/i.test(said) })
+          if (process.env.MYRMIND_DEBUG) console.error(done.stderr.slice(-1500)); throw Object.assign(new Error(`codex: ${said.slice(0, 200)}`), { usage: u ? usage : null, limit: isLimit(said) })
         }
         return { text, raw: done.stdout, usage, session: events.find(e => e.type === 'thread.started')?.thread_id }
       } finally {

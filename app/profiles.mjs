@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { userDir } from './keys.mjs'
+import { load } from './userconfig.mjs'
 
 export const VERSION = 1
 const ID = /^[a-z][a-z0-9-]{1,30}$/
@@ -71,5 +72,13 @@ export function remove(id) {
 
 /** What the agent that organises is given. */
 export function sheet() {
-  return `Usual roles (pick among them or define your own; a role describes a post, it grants no right):\n${roles().map(r => `- ${r.id}: when ${r.when}. Delivers ${r.delivers}.${r.never ? ` Never ${r.never}.` : ''}${r.effort ? ` Reasoning: ${r.effort}.` : ''}`).join('\n')}`
+  const policy = String(settings().policy ?? '').trim()
+  return `${policy ? `Instructions of the user for whoever organises the work (they never widen a right or a budget):\n${policy}\n\n` : ''}Usual roles (pick among them or define your own; a role describes a post, it grants no right):\n${roles().map(r => `- ${r.id}: when ${r.when}. Delivers ${r.delivers}.${r.never ? ` Never ${r.never}.` : ''}${r.effort ? ` Reasoning: ${r.effort}.` : ''}`).join('\n')}`
+}
+
+const settings = () => { try { return load()?.orchestrator ?? {} } catch { return {} } }
+/** "Minimal code": the rules the user asked every agent that writes code to follow (app/lean.md, Ponytail, MIT). */
+export function workRules() {
+  if (settings().lean !== true) return ''
+  try { return readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'lean.md'), 'utf8') } catch { return '' }
 }

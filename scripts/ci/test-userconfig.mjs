@@ -249,3 +249,58 @@ test('profiles: usual roles, the user\'s own replace by id, invalid or secret-lo
   }
   assert.deepEqual(seen, { with: true, without: true })
 })
+
+test('orchestrator instructions and minimal-code rules: from the configuration, to planners and writers only, bounded', async () => {
+  process.env.MYRMIND_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'myrmind-pol-'))
+  const uc = await import('../../app/userconfig.mjs')
+  const profiles = await import('../../app/profiles.mjs')
+  assert.equal(profiles.workRules(), '')
+  assert.doesNotMatch(profiles.sheet(), /Instructions of the user/)
+  uc.save({ version: 1, orchestrator: { policy: 'Answer in French.', lean: true }, permissions: 'project', providers: [], models: [] })
+  assert.match(profiles.sheet(), /Instructions of the user[\s\S]*Answer in French\.[\s\S]*Usual roles/)
+  assert.match(profiles.workRules(), /lazy senior dev/i)
+  assert.throws(() => uc.save({ version: 1, orchestrator: { policy: 'x'.repeat(6001) }, providers: [], models: [] }), /6000/)
+  assert.throws(() => uc.save({ version: 1, orchestrator: { lean: 'yes' }, providers: [], models: [] }), /lean/)
+})
+
+test('quota exhaustion: the failure texts of the clients and APIs are recognised, talk about limits is not, and nothing takes over by itself', async () => {
+  const { isLimit } = await import('../../adapters/backends/limit.mjs')
+  for (const said of ['You’ve hit your usage limit. Try again at 2:58 PM.', "You've hit your session limit · resets 3pm", 'Rate limit reached', 'insufficient_quota', 'quota exceeded', 'HTTP 429 too many requests', "You're out of extra usage"])
+    assert.ok(isLimit(said), said)
+  for (const said of ['', null, undefined, 'exit 1', 'syntax error in file', 'deadline passed']) assert.ok(!isLimit(said), String(said))
+  // a failed access halts the mission with its reason and asks nothing more of another one
+  const { fakeBackend } = await import('../../adapters/backends/fake.mjs')
+  const { createAgentAdapter } = await import('../../adapters/agent.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'myrmind-lim-')); writeFileSync(join(dir, 'a.txt'), 'x')
+  let calls = 0
+  const out = { ask: async () => { calls++; throw Object.assign(new Error('claude: You have hit your usage limit'), { limit: isLimit('usage limit') }) } }
+  const other = fakeBackend({ answer: () => { calls += 100; return { read: [], files: [], summary: 'x', lesson: '', blocked: '', tasks: [] } } })
+  const adapter = createAgentAdapter({ workspace: dir, backends: { out, other } })
+  adapter.start({ activation: 'a1', agent: 'a', task: 't', action: 'produce', kind: 'cognitive', model: 'out', prompt: 'p', writeSet: ['./'], revision: 1, configuration: { group: 'out', modality: 'managed' } })
+  let done = null
+  while (!done) done = await adapter.next(Date.now() + 1000)
+  assert.equal(done.status, 'limit')
+  assert.match(adapter.state.halted, /usage limit/)
+  assert.equal(calls, 1, 'no other access was asked')
+})
+
+test('a session the client no longer has starts again once, without failing the access; any other failure is not retried', async () => {
+  const { createAgentAdapter } = await import('../../adapters/agent.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'myrmind-sess-')); writeFileSync(join(dir, 'a.txt'), 'x')
+  const empty = JSON.stringify({ read: [], files: [], summary: 'ok', lesson: '', blocked: '', tasks: [] })
+  const seen = []
+  const make = message => ({ resume: true, ask: async o => { seen.push(o.session?.resume ? 'resume' : 'fresh'); if (o.session?.resume && message) throw new Error(message); return { text: empty, session: 'new-id', usage: { input: 1, output: 1 } } } })
+  const run = async backend => {
+    const sessions = new Map([['s1', 'old-id']])
+    const adapter = createAgentAdapter({ workspace: dir, backends: { x: backend }, sessions })
+    adapter.start({ activation: `a-${Math.random()}`, agent: 'a', task: 't', action: 'produce', kind: 'cognitive', model: 'x', prompt: 'p', writeSet: ['./'], revision: 1, session: { id: 's1', resume: true }, configuration: { group: 'x', modality: 'managed' } })
+    let done = null
+    while (!done) done = await adapter.next(Date.now() + 1000)
+    return { done, sessions }
+  }
+  const lost = await run(make('No conversation found with session ID: old-id'))
+  assert.equal(lost.done.status, 'ok'); assert.deepEqual(seen, ['resume', 'fresh']); assert.equal(lost.sessions.get('s1'), 'new-id')
+  seen.length = 0
+  const other = await run(make('exit 1: something else'))
+  assert.equal(other.done.status, 'error'); assert.deepEqual(seen, ['resume'], 'one attempt only')
+})

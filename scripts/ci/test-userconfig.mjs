@@ -1,0 +1,136 @@
+// The user's configuration of the single core: providers, models, keys, permission levels, migration from the original
+// extension. No model, no network. Run: node --test scripts/ci/test-userconfig.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+process.env.MYRMIND_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'myrmind-user-'))
+const keys = await import('../../app/keys.mjs')
+const uc = await import('../../app/userconfig.mjs')
+
+const base = () => ({ orchestrator: { agent: 'local-m', effort: 'low', mode: 'squad' }, permissions: 'project',
+  providers: [{ id: 'local', type: 'openai', baseURL: 'http://10.1.2.3:8080/v1', apiKeyEnv: 'LOCAL_KEY' }, { id: 'codex', type: 'codex', configDir: '~/.local/share/myrmind/codex-home' }],
+  models: [{ id: 'local-m', provider: 'local', model: 'qwen', cost: 'free' }, { id: 'codex-sol', provider: 'codex', model: 'gpt-6.1-sol', cost: 'medium' }] })
+
+test('a key typed in a form goes to the key store (owner only) and never into the configuration or to the interface', () => {
+  const env = {}
+  const config = base()
+  config.providers[0].key = 'sk-abcdefghijklmnopqrstuvwxyz'
+  const saved = uc.save(config, env)
+  assert.equal(env.LOCAL_KEY, 'sk-abcdefghijklmnopqrstuvwxyz')
+  assert.ok(!readFileSync(uc.configFile(), 'utf8').includes('sk-abc'), 'not in the configuration')
+  assert.equal(saved.providers[0].key, undefined)
+  assert.equal(statSync(keys.keysFile()).mode & 0o777, 0o600)
+  assert.deepEqual(keys.listKeys(), [{ name: 'LOCAL_KEY', set: true }], 'names only')
+  assert.ok(!JSON.stringify(keys.listKeys()).includes('sk-'))
+  // a key can only be given as a name; a key pasted as a name or as a value is refused
+  const bad = base(); bad.providers[0].apiKeyEnv = 'sk-abcdefghijklmnopqrstuvwxyz'
+  assert.throws(() => uc.save(bad, env), /NAME|looks like a key/)
+  const bad2 = base(); bad2.models[0].note = 'my key is sk-abcdefghijklmnopqrstuvwxyz'
+  assert.throws(() => uc.save(bad2, env), /looks like a key/)
+  assert.throws(() => keys.saveKey('A B', 'x'), /invalid variable name/)
+  assert.throws(() => keys.saveKey('OK', 'two words'), /no spaces/)
+  // loaded into an environment without overriding what is set
+  const target = { LOCAL_KEY: 'from-shell' }
+  keys.loadKeys(target)
+  assert.equal(target.LOCAL_KEY, 'from-shell')
+  keys.deleteKey('LOCAL_KEY', env)
+  assert.deepEqual(keys.listKeys(), [])
+})
+
+test('the configuration becomes accesses; what cannot be offered safely is left out with its reason', () => {
+  const config = base()
+  config.providers.push({ id: 'anth', type: 'openai', baseURL: 'https://api.anthropic.com', api: 'anthropic-messages', apiKeyEnv: 'A_KEY' })
+  config.models.push({ id: 'anth-m', provider: 'anth', model: 'sonnet', cost: 'high' }, { id: 'off', provider: 'local', model: 'x', disabled: true })
+  const { accesses, skipped } = uc.accessesOf(uc.validate(config))
+  assert.deepEqual(accesses.map(a => a.id), ['local-m', 'codex-sol'])
+  assert.deepEqual(accesses[0], { id: 'local-m', model: 'qwen', backend: 'openai', baseURL: 'http://10.1.2.3:8080/v1', apiKeyEnv: 'LOCAL_KEY', kind: 'local', dataLeaves: false, modalities: ['managed'] })
+  assert.equal(accesses[1].loginDir, join(homedir(), '.local/share/myrmind/codex-home'))
+  assert.match(skipped.find(s => s.id === 'anth-m').why, /not supported yet/)
+  assert.equal(skipped.find(s => s.id === 'off').why, 'disabled')
+  // a hosted API leaves the machine
+  config.providers.push({ id: 'host', type: 'openai', baseURL: 'https://api.example.com/v1' })
+  config.models.push({ id: 'host-m', provider: 'host', model: 'm', cost: 'low' })
+  assert.equal(uc.accessesOf(config).accesses.find(a => a.id === 'host-m').dataLeaves, true)
+})
+
+test('permission levels never widen: managed only when in doubt, and a level only adds the modalities it always allowed', () => {
+  assert.deepEqual(uc.modalitiesOf('project'), ['managed'])
+  assert.deepEqual(uc.modalitiesOf('auto'), ['managed', 'hybrid'])
+  assert.deepEqual(uc.modalitiesOf('full'), ['managed', 'hybrid', 'native'])
+  for (const unknown of [undefined, null, '', 'root', 'FULL', 42]) assert.deepEqual(uc.modalitiesOf(unknown), ['managed'], String(unknown))
+  const config = base()
+  assert.deepEqual(uc.accessesOf(config).accesses[1].modalities, ['managed'])
+  config.permissions = 'full'
+  assert.deepEqual(uc.accessesOf(config).accesses[1].modalities, ['managed', 'hybrid', 'native'])
+  delete config.permissions
+  assert.deepEqual(uc.accessesOf(config).accesses[1].modalities, ['managed'], 'no level: the strictest')
+  assert.throws(() => uc.validate({ ...base(), permissions: 'root' }), /permissions/)
+})
+
+test('the login used every day is never offered unless the person allows it for that provider', () => {
+  const home = mkdtempSync(join(tmpdir(), 'myrmind-home-'))
+  const config = base()
+  // a provider pointing at the everyday login, directly or by a link
+  mkdirSync(join(homedir(), '.codex'), { recursive: true })
+  config.providers.push({ id: 'daily', type: 'codex', configDir: '~/.codex' })
+  config.providers.push({ id: 'linked', type: 'codex', configDir: join(home, 'link') })
+  symlinkSync(join(homedir(), '.codex'), join(home, 'link'))
+  config.models.push({ id: 'daily-m', provider: 'daily', model: 'gpt' }, { id: 'linked-m', provider: 'linked', model: 'gpt' })
+  let out = uc.accessesOf(config)
+  assert.ok(!out.accesses.some(a => a.id === 'daily-m' || a.id === 'linked-m'))
+  assert.match(out.skipped.find(s => s.id === 'daily-m').why, /every day/)
+  assert.match(out.skipped.find(s => s.id === 'linked-m').why, /every day/, 'a link does not hide it')
+  config.providers.find(p => p.id === 'daily').allowEveryday = true
+  out = uc.accessesOf(config)
+  assert.equal(out.accesses.find(a => a.id === 'daily-m').allowEveryday, true)
+})
+
+test('migration from the original file: copied, notes for what changes, the old file untouched, nothing overwritten', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'myrmind-legacy-'))
+  const old = join(dir, 'providers.json')
+  const legacy = { ...base(), providers: [...base().providers, { id: 'daily', type: 'codex', configDir: '~/.codex' }, { id: 'gem', type: 'openai', baseURL: 'https://x.example/v1', api: 'google-generative-ai', apiKeyEnv: 'G_KEY' }] }
+  delete legacy.permissions
+  writeFileSync(old, JSON.stringify(legacy))
+  const before = readFileSync(old, 'utf8')
+  process.env.MYRMIND_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'myrmind-user2-'))
+  assert.equal(uc.load(), null)
+  const done = uc.migrate([join(dir, 'missing.json'), old])
+  assert.equal(done.migrated, true)
+  assert.equal(done.from, old)
+  assert.ok(done.notes.some(n => /everyday login/.test(n)))
+  assert.ok(done.notes.some(n => /google-generative-ai/.test(n)))
+  assert.ok(done.notes.some(n => /permissions: none was set, so 'project'/.test(n)), 'the strictest original default')
+  const now = uc.load()
+  assert.equal(now.providers.length, 4)
+  assert.equal(now.permissions, 'project')
+  assert.equal(readFileSync(old, 'utf8'), before, 'the original file is not touched')
+  // a second migration changes nothing
+  writeFileSync(old, JSON.stringify({ ...legacy, orchestrator: { agent: 'codex-sol', effort: 'high' } }))
+  assert.equal(uc.migrate([old]).migrated, false)
+  assert.equal(uc.load().orchestrator.effort, 'low')
+  // a configuration from the future is not read
+  writeFileSync(uc.configFile(), JSON.stringify({ ...now, version: 99 }))
+  assert.throws(() => uc.load(), /newer MYRMIND/)
+})
+
+test('hostile configurations are refused with a clear message', () => {
+  for (const [mutate, why] of [
+    [c => { c.providers[0].id = 'Bad Id' }, /invalid identifier/],
+    [c => { c.providers[1].id = 'local' }, /already used/],
+    [c => { c.providers[0].baseURL = 'file:///etc/passwd' }, /address/],
+    [c => { c.providers[0].api = 'carrier-pigeon' }, /protocol/],
+    [c => { c.models[0].provider = 'ghost' }, /unknown provider/],
+    [c => { c.models[0].cost = 'priceless' }, /usage level/],
+    [c => { c.models[0].contextWindow = 100 }, /context size/],
+    [c => { c.orchestrator.agent = 'nobody' }, /orchestrator/],
+    [c => { c.orchestrator.effort = 'warp' }, /effort/],
+    [c => { c.orchestrator.mode = 'swarm' }, /mode/],
+    [c => { c.providers[1].configDir = '' }, /account folder/],
+    [c => { c.providers[0].type = 'telepathy' }, /unknown type/],
+  ]) { const c = base(); mutate(c); assert.throws(() => uc.validate(c), why) }
+  assert.throws(() => uc.validate(null), /an object/)
+  assert.ok(!existsSync(join(tmpdir(), 'nonexistent-myrmind')))
+})

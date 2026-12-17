@@ -13,11 +13,11 @@
 | 5 | Conversation de suite | `session.js` (fil de messages) | conversation = suite de missions liées partageant la mémoire du projet ; « suite » = nouvelle mission avec le contexte de la précédente | ◻ |
 | 6 | Steer en cours de mission | `plugins/dsh-steer`, `steerFile` | message de l'utilisateur à une mission en cours (commande `message.send` du socle), pris en compte au prochain appel | ◻ |
 | 7 | Historique des conversations (liste, reprise, suppression) | `workspaceState.history` | registre des conversations dans la mémoire du projet (liste, reprise, archivage, suppression de l'index, pas de la connaissance) ; import de l'ancien historique | ◻ |
-| 8 | Fournisseurs et modèles en interface | `config/providers.json`, `lib/config.js` | `app/userconfig.mjs` (fichier utilisateur) → accès du socle ; panneau Configuration | ◐ |
-| 9 | Clés API sécurisées | `~/.config/curia/keys.env` (0600) | `app/keys.mjs` : même fichier, jamais dans un projet, jamais renvoyées à l'interface | ◐ |
+| 8 | Fournisseurs et modèles en interface | `config/providers.json`, `lib/config.js` | `app/userconfig.mjs` (fichier utilisateur) → accès du socle ; panneau Configuration | ◐ service, validation, migration et tests ; formulaire du panneau à raccorder |
+| 9 | Clés API sécurisées | `~/.config/curia/keys.env` (0600) | `app/keys.mjs` : même fichier, jamais dans un projet, jamais renvoyées à l'interface | ◐ service + tests (`test-userconfig`) ; saisie dans le panneau à raccorder |
 | 10 | Quotas d'abonnement | `lib/quota.js`, `config/quotas.json` | `app/quota.mjs` (Codex, Claude), sans appel cognitif | ◻ |
 | 11 | Profils d'agents (rôles, grades, efforts, forces/faiblesses de modèle) | `forum/roles.json`, `models[].strengths…` | `app/profiles.mjs` : profils utilisateur + rôles par défaut, lus par les stratégies | ◻ |
-| 12 | Niveaux de permissions (`project`, `auto`, `full`) | `lib/config.js` PERMISSIONS | correspondance restrictive vers les modalités (voir ci-dessous) | ◐ |
+| 12 | Niveaux de permissions (`project`, `auto`, `full`) | `lib/config.js` PERMISSIONS | correspondance restrictive vers les modalités (voir ci-dessous) | ◐ correspondance et tests (`modalitiesOf`, connexion habituelle jamais offerte sans accord) ; sélecteur à raccorder |
 | 13 | Export PDF/HTML du wiki | `vscode/wikiexport.js` | conservé, branché sur le wiki de la mémoire (en dernier) | ◻ |
 | 14 | Vue principale « Orchestrator », identité visuelle | `media/main.js`, `main.css`, `index.html` | interface unifiée : ergonomie et style de l'ancienne vue, données du nouveau socle | ◻ |
 | 15 | Installation assistée (Node, clients, fournisseurs détectés) | `setup.js`, `lib/detect.js` | détection de Node ≥ 22.13, Codex, Claude ; plus d'installation de `dsh` | ◻ |

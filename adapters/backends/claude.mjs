@@ -1,33 +1,49 @@
-// The Claude client on a subscription, without any tool, inside its sandbox. Built from its documented options and
-// tested with a stand-in only: no real call has verified it yet, and the access says so.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, realpathSync } from 'node:fs'
+// The Claude client on a subscription, inside its sandbox. Built from its documented options and tested with a stand-in
+// only: no real call has verified it yet.
+//   managed: no tool at all. native / hybrid: its tools, in a private copy of the project, inside our sandbox.
+import { existsSync, mkdirSync, mkdtempSync, rmSync, realpathSync, cpSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { clientArgs, run, confined } from '../sandbox.mjs'
 import { proxy } from '../provider.mjs'
 
 const HOSTS = ['api.anthropic.com:443', 'platform.claude.com:443', 'claude.ai:443']
 
-/** @param {{model: string, effort?: string, loginDir: string, binary?: string}} config  loginDir: a CLAUDE_CONFIG_DIR */
-export function claudeBackend({ model, effort, loginDir, binary }) {
+/** The arguments of one call, for the tests. */
+export function claudeArgs({ model, effort, modality, schema, session }) {
+  const sessions = session?.resume && session.provider ? ['--resume', session.provider] : session ? ['--session-id', session.provider ?? randomUUID()] : ['--no-session-persistence']
+  const tools = modality === 'managed' ? ['--tools', ''] : ['--permission-mode', 'bypassPermissions', '--disallowedTools', 'Task,Agent']
+  return ['-p', '--output-format', 'json', ...tools, '--safe-mode', '--strict-mcp-config', '--setting-sources', '', ...sessions,
+    '--model', model, ...(effort ? ['--effort', effort] : []), '--json-schema', JSON.stringify(schema)]
+}
+
+/** @param {{model: string, effort?: string, loginDir: string, binary?: string, homeDir?: string, test?: {upstream: (socket: string) => Promise<{close(): void}>}}} config
+ *  loginDir: a CLAUDE_CONFIG_DIR. homeDir: where sessions are kept to be resumed. */
+export function claudeBackend({ model, effort, loginDir, binary, homeDir, test }) {
   if (!confined()) throw new Error('claude: this access needs the Linux sandbox (bubblewrap)')
-  if (!existsSync(join(loginDir, '.credentials.json'))) throw new Error(`claude: no login in ${loginDir}. Run: CLAUDE_CONFIG_DIR=${loginDir} claude auth login`)
+  if (!test && !existsSync(join(loginDir, '.credentials.json'))) throw new Error(`claude: no login in ${loginDir}. Run: CLAUDE_CONFIG_DIR=${loginDir} claude auth login`)
   const found = binary ?? (process.env.PATH ?? '').split(':').map(d => join(d, 'claude')).find(existsSync)
   if (!found) throw new Error('claude: client not found on the PATH')
   const file = realpathSync(found)
   return {
-    async ask({ prompt, schema, signal, timeoutMs = 300000 }) {
-      const home = mkdtempSync(join(tmpdir(), 'myrmind-claude-'))
-      mkdirSync(join(home, 'config'))
-      const socket = join(home, 'provider.sock')
-      const provider = await proxy(socket, [], HOSTS)
+    resume: !!homeDir,
+    /** @param {{prompt: string, schema: any, signal?: AbortSignal, timeoutMs?: number, modality?: string, workdir?: string, session?: {resume: boolean, provider?: string}}} o */
+    async ask({ prompt, schema, signal, timeoutMs = 300000, modality = 'managed', workdir, session }) {
+      const kept = homeDir && session
+      const home = kept ? homeDir : mkdtempSync(join(tmpdir(), 'myrmind-claude-'))
+      mkdirSync(join(home, 'config'), { recursive: true })
+      const tmp = mkdtempSync(join(tmpdir(), 'myrmind-claude-run-'))
+      const socket = join(tmp, 'provider.sock')
+      const provider = test ? await test.upstream(socket) : await proxy(socket, [], HOSTS)
       const started = Date.now()
       try {
+        // The login is copied into the client's home: it may renew it there, never in the user's own directory.
+        if (!test && !existsSync(join(home, 'config', '.credentials.json'))) cpSync(loginDir, join(home, 'config'), { recursive: true })
         // ANTHROPIC_API_KEY is not in the sandbox's environment: the paid API can not be used by mistake.
-        const done = await run(clientArgs({ home, socket, binds: [['--ro-bind', dirname(file), '/opt/client'], ['--bind', loginDir, '/sandbox/home/config']],
-          env: { CLAUDE_CONFIG_DIR: '/sandbox/home/config' }, command: `/opt/client/${basename(file)}`,
-          args: ['-p', '--output-format', 'json', '--tools', '', '--safe-mode', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence',
-            '--model', model, ...(effort ? ['--effort', effort] : []), '--json-schema', JSON.stringify(schema)] }),
+        const done = await run(clientArgs({ home, socket, workspace: workdir ? { path: workdir, writable: modality === 'native' } : null,
+          binds: [['--ro-bind', dirname(file), '/opt/client']], env: { CLAUDE_CONFIG_DIR: '/sandbox/home/config', ...(test ? { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8080' } : {}) },
+          command: `/opt/client/${basename(file)}`, args: claudeArgs({ model, effort, modality, schema, session }) }),
         { input: prompt, timeoutMs, onStart: kill => signal?.addEventListener('abort', kill) })
         let answer = null
         try { answer = JSON.parse(done.stdout) } catch {}
@@ -38,10 +54,11 @@ export function claudeBackend({ model, effort, loginDir, binary }) {
           const said = String(answer?.result ?? (done.timedOut ? 'deadline passed' : `exit ${done.code}`))
           throw Object.assign(new Error(`claude: ${said.slice(0, 200)}`), { usage: u ? usage : null, limit: /usage limit|rate limit/i.test(said) })
         }
-        return { text: answer.structured_output ? JSON.stringify(answer.structured_output) : answer.result, raw: done.stdout, usage }
+        return { text: answer.structured_output ? JSON.stringify(answer.structured_output) : answer.result, raw: done.stdout, usage, session: answer.session_id }
       } finally {
         provider.close()
-        rmSync(home, { recursive: true, force: true })
+        rmSync(tmp, { recursive: true, force: true })
+        if (!kept) rmSync(home, { recursive: true, force: true })
       }
     },
   }

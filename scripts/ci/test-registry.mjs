@@ -16,8 +16,8 @@ const registry = (names = ['north', 'south']) => ({
     { id: 'small', capabilities: ['code'], contextWindow: 32000 },
   ],
   accesses: [
-    { id: 'by-plan', model: 'big', provider: names[0], adapter: 'scripted', kind: 'subscription', maxParallel: 2, operational: { tools: true, resume: true }, quotaUsed: 0.4, efforts: ['low', 'high'],
-      estimates: { low: { quality: 0.6, latencyMs: 30000 }, high: { quality: 0.8, latencyMs: 90000 } }, security: { dataLeaves: true } },
+    { id: 'by-plan', model: 'big', provider: names[0], adapter: 'scripted', kind: 'subscription', maxParallel: 2, operational: { tools: true, resume: true }, modalities: ['managed', 'native'], security: { sandboxed: true, dataLeaves: true }, quotaUsed: 0.4, efforts: ['low', 'high'],
+      estimates: { low: { quality: 0.6, latencyMs: 30000 }, high: { quality: 0.8, latencyMs: 90000 } } },
     { id: 'by-api', model: 'big', provider: names[0], adapter: 'scripted', kind: 'paid_api', maxParallel: 4, contextWindow: 100000, efforts: ['low'],
       price: { currency: 'EUR', input: 0.000002, output: 0.00001 }, security: { dataLeaves: true } },
     { id: 'on-desk', model: 'small', provider: names[1], adapter: 'scripted', kind: 'local', maxParallel: 1, hardware: { memoryMb: 12000 },
@@ -27,17 +27,22 @@ const registry = (names = ['north', 'south']) => ({
 
 test('one model, several accesses, one configuration per effort, and nothing invented', () => {
   const all = expand(registry())
-  assert.deepEqual(all.map(r => r.id), ['by-plan.low', 'by-plan.high', 'by-api.low', 'on-desk'])
-  const [plan, , api, desk] = all
+  assert.deepEqual(all.map(r => r.id), ['by-plan.low.managed', 'by-plan.low.native', 'by-plan.high.managed', 'by-plan.high.native', 'by-api.low', 'on-desk'])
+  const [plan, native, , , api, desk] = all
   assert.deepEqual([plan.model, api.model, plan.access, api.access], ['big', 'big', 'subscription', 'paid_api'])
   assert.deepEqual([plan.contextWindow, api.contextWindow], [200000, 100000])
-  assert.ok(plan.capabilities.includes('tools') && !api.capabilities.includes('tools'))
+  // Tools belong to the modality, not to the access; a client with tools counts as confined only inside the sandbox of MYRMIND.
+  assert.ok(native.capabilities.includes('tools') && !plan.capabilities.includes('tools') && !api.capabilities.includes('tools'))
+  assert.equal(eligibility({ rights: ['write_paths'] }, native), null)
+  assert.match(String(eligibility({ rights: ['write_paths'] }, plan)), /confinement unknown/)
+  assert.throws(() => expand({ ...registry(), accesses: [{ ...registry().accesses[2], modalities: ['native'] }] }), /no native tools/)
   assert.ok(!('price' in plan) && !('quotaUsed' in api) && !('quality' in desk) && !('latencyMs' in api), 'unknown stays absent')
   assert.equal(eligibility({}, desk, { noDataLeaves: true }), null)
   assert.match(String(eligibility({}, plan, { noDataLeaves: true })), /leave/)
   assert.match(String(eligibility({}, desk, { hardware: { memoryMb: 8000 } })), /memory/)
   for (const [bad, why] of [[{ accesses: [{ ...registry().accesses[0], model: 'none' }] }, /unknown model/],
     [{ accesses: [{ ...registry().accesses[2], efforts: ['max'] }] }, /no effort/],
+    [{ accesses: [{ ...registry().accesses[2], modalities: ['magic'] }] }, /unknown modality/],
     [{ accesses: [{ ...registry().accesses[2], security: { apiKey: 'x' } }] }, /credentials/]]) assert.throws(() => expand({ ...registry(), ...bad }), why)
 })
 
@@ -95,5 +100,5 @@ test('an unknown measure stays unknown, and unlike things are not added', async 
 test('a route names a configuration and says why the others were not taken', async () => {
   const run = await simulate('agent', { seed: 2, params: { registry: registry(), routing: { policy: 'multi' }, constraints: { noDataLeaves: true } } })
   const decisions = run.journal.filter(e => e.type === 'routing.decided').map(e => e.payload)
-  assert.ok(decisions.every(d => d.resource === 'on-desk' && d.rejected.length === 3))
+  assert.ok(decisions.every(d => d.resource === 'on-desk' && d.rejected.length === 5))
 })

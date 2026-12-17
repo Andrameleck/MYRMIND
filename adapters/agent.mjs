@@ -4,7 +4,7 @@
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
-import { snapshot } from '../core/perimeter.mjs'
+import { snapshot, changes, touched as paths } from '../core/perimeter.mjs'
 import { MODEL_KINDS } from '../core/state.mjs'
 import { testsArgs, run, confined } from './sandbox.mjs'
 
@@ -19,7 +19,7 @@ const ROUNDS = 3
 const object = properties => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties })
 const str = { type: 'string' }
 const strings = { type: 'array', items: str }
-const TASK = object({ task: str, title: str, writeSet: strings, deps: strings })
+const TASK = object({ task: str, title: str, writeSet: strings, deps: strings, tools: { type: 'boolean' } })
 export const SCHEMAS = {
   work: object({ read: strings, files: { type: 'array', items: object({ path: str, content: str }) }, summary: str, lesson: str, blocked: str, tasks: { type: 'array', items: TASK } }),
   verify: object({ read: strings, verdict: { type: 'string', enum: ['pass', 'fail'] }, reasons: str }),
@@ -64,17 +64,17 @@ const parse = text => { try { return JSON.parse(String(text).replace(/^[^{]*/, '
 const ASK = {
   produce: 'Do the task.', repair: 'The previous delivery was refused. Do the task again, correcting what was refused.', explore: 'Find out what the task asks and report it; change files only if the task says so.',
   verify: 'You did not necessarily write this. Check that the delivery really does what the task asks; try to find where it fails. Answer pass only if you found nothing.',
-  plan: 'Break the objective into the smallest number of tasks that can each be delivered and checked. One task is often enough. Give each a short identifier (letters, digits, dashes), a title that says everything its author needs, the files or directories (ending in /) it may write, and the tasks it depends on (listed before it). Tasks without a dependency between them must not write the same files.',
+  plan: 'Break the objective into the smallest number of tasks that can each be delivered and checked. One task is often enough. Give each a short identifier (letters, digits, dashes), whether it needs tools to look around or run commands (tools), a title that says everything its author needs, the files or directories (ending in /) it may write, and the tasks it depends on (listed before it). Tasks without a dependency between them must not write the same files.',
   organize: 'Say in a few lines how the work should be organised and what to watch.', discuss: 'Give your position in a few lines, with what it rests on.',
   reply: 'Answer the request in your messages, briefly and concretely.', consolidate: 'Summarise what has been established, briefly, without adding anything.',
 }
 
 /**
  * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string,
- *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void}} options
+ *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void}} options
  *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
  */
-export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {} }) {
+export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, sessions = new Map(), saveSessions = () => {} }) {
   const running = new Map()
   const ended = new Set()
   const finished = []
@@ -114,6 +114,23 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     return { changes }
   }
 
+  const keep = p => !PRIVATE.test(p)
+
+  /** The project as a client with tools may touch it: a copy, without what must stay secret. */
+  function copyOf() {
+    const copy = mkdtempSync(join(tmpdir(), 'myrmind-work-'))
+    cpSync(workspace, copy, { recursive: true, verbatimSymlinks: true, filter: from => !['.git', '.myrmind'].includes(from.split('/').at(-1) ?? '') && keep(from.slice(workspace.length + 1)) })
+    return copy
+  }
+
+  /** What a client with tools changed in its copy, as the files that would be written. */
+  function diffOf(copy, before) {
+    const after = snapshot(copy, IGNORED)
+    const found = changes(before, after)
+    const files = [...found.created, ...found.modified, ...found.moved.map(([, to]) => to)].filter(keep).map(path => ({ path, content: readFileSync(join(copy, path), 'utf8') }))
+    return { found, files }
+  }
+
   async function model(call, abort) {
     const backend = backends[call.configuration?.group ?? call.model]
     if (!backend) throw new Error(`no backend for ${call.model}`)
@@ -129,20 +146,32 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       delivered.length ? `Files delivered: ${delivered.join(', ')}` : '',
       `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, shown.text].filter(Boolean).join('\n\n')
 
-    let prompt = head
+    const modality = call.configuration?.modality ?? 'managed'
+    const tools = modality !== 'managed' && kind === 'work'
+    // Tools and a copy: it is told where it stands and what is judged afterwards.
+    const note = !tools ? '' : modality === 'native'
+      ? 'You have your own tools, in a private copy of the project. Change the files there directly; what you changed is compared with the original afterwards and only what this task may write is kept. Leave "files" empty.'
+      : 'You have your own tools to read, search and run commands in a private copy of the project, which you can not change. Give the changes as "files", as above.'
+    let prompt = note ? `${head}\n\n${note}` : head
     let room = shown.room
+    const copy = modality !== 'managed' ? copyOf() : null
+    const before = copy ? snapshot(copy, IGNORED) : null
+    // A session of the client is resumed when the core says so and the client keeps its sessions.
+    const mine = call.session?.id
+    const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume, provider: sessions.get(mine) } : undefined
     const usage = {}
     const add = u => { for (const [k, v] of Object.entries(u ?? {})) usage[k] = typeof v === 'number' ? (usage[k] ?? 0) + v : v }
     /** @type {any} */
     let answer = null
     for (let round = 0; round < ROUNDS; round++) {
       let got
-      try { got = await backend.ask({ prompt, schema: SCHEMAS[kind], signal: abort.signal }) } catch (error) {
+      try { got = await backend.ask({ prompt, schema: SCHEMAS[kind], signal: abort.signal, modality: tools || modality === 'managed' ? modality : 'hybrid', ...(copy ? { workdir: copy } : {}), ...(session ? { session } : {}) }) } catch (error) {
         const e = /** @type {any} */ (error)
         add(e.usage)
         throw Object.assign(e, { usage: Object.keys(usage).length ? usage : null })
       }
       add(got.usage)
+      if (got.session && mine) { sessions.set(mine, got.session); saveSessions() }
       record(`${call.activation}-${round}-prompt.txt`, prompt)
       record(`${call.activation}-${round}-answer.txt`, got.text)
       answer = parse(got.text)
@@ -154,7 +183,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     usage.promptChars = prompt.length
     onEvent({ type: 'answer', activation: call.activation, action: call.action, task: call.task ?? null, summary: String(answer?.summary ?? answer?.text ?? answer?.reasons ?? '').slice(0, 600) })
     if (!answer) return { status: 'error', usage, why: 'the answer is not in the required shape' }
-    const planned = (answer.tasks ?? []).map(t => ({ task: t.task, title: t.title, writeSet: t.writeSet ?? [], deps: t.deps ?? [] }))
+    const planned = (answer.tasks ?? []).map(t => ({ task: t.task, title: t.title, writeSet: t.writeSet ?? [], deps: t.deps ?? [], ...(t.tools ? { requirements: { capabilities: ['tools'] } } : {}) }))
 
     if (kind === 'verify') {
       if (answer.verdict === 'fail') refusals.set(call.task, String(answer.reasons).slice(0, 2000))
@@ -163,8 +192,22 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     if (kind === 'plan') return { status: 'ok', usage, output: { plan: { add: planned } } }
     if (kind === 'say') return { status: 'ok', usage, output: { text: String(answer.text ?? '').slice(0, 600) || 'No remark.' } }
 
-    if (abort.signal.aborted) return { status: 'error', usage, why: 'cancelled' }
-    const done = apply(call, answer.files ?? [])
+    if (abort.signal.aborted) { if (copy) rmSync(copy, { recursive: true, force: true }); return { status: 'error', usage, why: 'cancelled' } }
+    let proposal = answer.files ?? []
+    if (modality === 'native' && copy && before) {
+      const { found, files } = diffOf(copy, before)
+      proposal = files
+      // A change outside what the task may write is not applied: the engine is told, and puts the task in quarantine.
+      const outside = paths(found).filter(p => refused(workspace, p, call.writeSet))
+      if (outside.length) {
+        written.set(call.activation, found)
+        rmSync(copy, { recursive: true, force: true })
+        onEvent({ type: 'outside', task: call.task, paths: outside })
+        return { status: 'ok', usage, output: { artifacts: [`outside:${call.activation}`], fingerprint: outside.join(), report: 'changes outside the task', claims: [], discovered: [] } }
+      }
+    }
+    if (copy) rmSync(copy, { recursive: true, force: true })
+    const done = apply(call, proposal)
     if (!done.changes) return { status: 'error', usage, why: `refused to write: ${done.bad}` }
     const delivery = [...new Set([...touched.get(call.task) ?? [], ...done.changes.created, ...done.changes.modified])]
     touched.set(call.task, delivery)
@@ -189,7 +232,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
 
   return {
     state,
-    capabilities: () => ({ shell: false, toolList: true, writeConfinement: 'workspace', readConfinement: true, resume: false }),
+    capabilities: () => ({ shell: false, toolList: true, writeConfinement: 'workspace', readConfinement: true, resume: Object.values(backends).some(b => /** @type {any} */ (b).resume === true) }),
     observe: activation => written.get(activation) ?? { created: [], modified: [], deleted: [], moved: [] },
     start(call) {
       if (running.has(call.activation) || ended.has(call.activation)) throw new Error(`already started: ${call.activation}`)

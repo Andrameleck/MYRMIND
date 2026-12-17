@@ -1,6 +1,6 @@
 // A real mission on a project of the user: the one entry point of the new core for the command line and the extension.
 // Everything is in <project>/.myrmind: one journal for all missions, so that established knowledge carries over.
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createEngine } from '../core/engine.mjs'
 import { createRuntime } from '../core/runtime.mjs'
@@ -16,6 +16,7 @@ import { codexBackend } from '../adapters/backends/codex.mjs'
 import { claudeBackend } from '../adapters/backends/claude.mjs'
 import { fakeBackend } from '../adapters/backends/fake.mjs'
 
+const CLIENTS = ['codex', 'claude']
 export const BACKENDS = { openai: openaiBackend, codex: codexBackend, claude: claudeBackend, fake: fakeBackend }
 export const DEFAULT_BUDGET = { tokens: 200000, maxActivations: 60, maxConcurrent: 3, maxModelCalls: 20 }
 const ESTIMATE = 8000
@@ -37,9 +38,11 @@ export function registryOf(accesses) {
   const kinds = { codex: 'subscription', claude: 'subscription', openai: 'private', fake: 'local' }
   return { models: [...models.values()], accesses: accesses.map(a => ({
     id: a.id, model: a.model, provider: a.provider ?? a.backend, adapter: a.backend, kind: a.kind ?? kinds[a.backend],
-    maxParallel: a.maxParallel ?? 2, contextWindow: a.contextWindow ?? 128000, operational: { structured: true, cancel: true },
+    maxParallel: a.maxParallel ?? 2, contextWindow: a.contextWindow ?? 128000, modalities: a.modalities,
+    operational: { structured: true, cancel: true, ...(a.modalities?.some(m => m !== 'managed') ? { tools: true } : {}), ...(CLIENTS.includes(a.backend) ? { resume: true } : {}) },
     ...(a.effort ? { efforts: [a.effort] } : {}), ...(a.price ? { price: a.price } : {}),
-    security: { dataLeaves: a.dataLeaves ?? a.backend !== 'fake' } })) }
+    // The sandbox is ours, so a client with tools is only as free as it lets them be.
+    security: { dataLeaves: a.dataLeaves ?? a.backend !== 'fake', sandboxed: confined() } })) }
 }
 
 export const stateDir = workspace => join(workspace, '.myrmind')
@@ -74,14 +77,15 @@ export const missions = (workspace, engine = open(workspace)) => engine.db.prepa
 /**
  * Starts a mission, or takes an existing one up again. Returns when it ends or needs the user.
  * @param {{workspace: string, mission?: string, mode?: string, objective?: string, accesses: Access[], test?: string|null,
- *          budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
+ *          routing?: {policy?: string, fixed?: string}, sessions?: string, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
  */
-export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, budget = {}, onEvent = () => {}, signal }) {
+export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions = 'hybrid', budget = {}, onEvent = () => {}, signal }) {
   if (!accesses?.length) throw new Error('no access to a model is declared')
   const backends = Object.fromEntries(accesses.map(a => {
     const make = BACKENDS[a.backend]
     if (!make) throw new Error(`unknown backend: ${a.backend}`)
-    return [a.id, make(/** @type {any} */ (a))]
+    // The clients that keep sessions keep them in the project, with the mission's other traces.
+    return [a.id, make(/** @type {any} */ ({ homeDir: join(stateDir(workspace), 'clients', a.id), ...a }))]
   }))
   if (test && !confined()) throw new Error('tests run only inside the Linux sandbox (bubblewrap): remove the test command to validate yourself')
   const engine = open(workspace)
@@ -95,14 +99,17 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
       if (!MODES.includes(String(mode))) throw new Error(`unknown mode: ${mode}`)
       // Without a test, the user judges a solo delivery: an agent reading its own work proves nothing.
       must('user', 'mission.create', { mode, objective, criteria: [{ id: 'goal' }], budget: { ...DEFAULT_BUDGET, ...budget },
-        params: { resources, workspace: true, sessions: 'stateless', wiki: true, weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
+        params: { resources, workspace: true, sessions, wiki: true, ...(routing ? { routing } : {}), weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
     }
     const view = () => /** @type {NonNullable<ReturnType<typeof engine.view>>} */ (engine.view(mission))
     if (view().status) return { ...describe(workspace, mission, engine), halted: null }
     test = view().params.test ?? test
 
     const record = (name, value) => { const dir = join(stateDir(workspace), 'runs', mission); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, name), value) }
-    const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), record, onEvent })
+    const sessionFile = join(stateDir(workspace), 'sessions.json')
+    const sessions_ = new Map(existsSync(sessionFile) ? Object.entries(JSON.parse(readFileSync(sessionFile, 'utf8'))) : [])
+    const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), record, onEvent,
+      sessions: sessions_, saveSessions: () => writeFileSync(sessionFile, JSON.stringify(Object.fromEntries(sessions_))) })
     // Calls left in flight by a previous run have no process any more.
     for (const a of view().inFlight()) must('engine', 'activation.finish', { activation: a.id, outcome: 'ended', usage: null })
 

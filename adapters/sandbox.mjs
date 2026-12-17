@@ -15,10 +15,11 @@ export const testsArgs = (copy, command) => [...base, '--bind', copy, '/sandbox/
   '--setenv', 'PATH', '/usr/local/bin:/usr/bin', '--setenv', 'HOME', '/tmp', '--setenv', 'LANG', 'C.UTF-8', ...command]
 
 /** A client that talks to a provider: a private home, an empty directory to work in, and the socket out.
- *  @param {{home: string, socket: string, binds?: string[][], env?: Record<string, string>, command: string, args?: string[]}} o */
-export function clientArgs({ home, socket, binds = [], env = {}, command, args = [] }) {
+ *  workspace: a directory the client works in, writable or not; else an empty one.
+ *  @param {{home: string, socket: string, binds?: string[][], env?: Record<string, string>, command: string, args?: string[], workspace?: {path: string, writable: boolean}|null}} o */
+export function clientArgs({ home, socket, binds = [], env = {}, command, args = [], workspace = null }) {
   const start = `socat TCP-LISTEN:8080,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/sandbox/provider.sock & sleep 0.3; exec ${command} "$@"`
-  return [...base, '--bind', home, '/sandbox/home', '--dir', '/sandbox/ws', '--bind', socket, '/sandbox/provider.sock', ...binds.flatMap(([mode, from, to]) => [mode, from, to]),
+  return [...base, '--bind', home, '/sandbox/home', ...(workspace ? [workspace.writable ? '--bind' : '--ro-bind', workspace.path, '/sandbox/ws'] : ['--dir', '/sandbox/ws']), '--bind', socket, '/sandbox/provider.sock', ...binds.flatMap(([mode, from, to]) => [mode, from, to]),
     ...Object.entries({ HOME: '/sandbox/home', PATH: '/usr/local/bin:/usr/bin', HTTPS_PROXY: 'http://127.0.0.1:8080', LANG: 'C.UTF-8', ...env }).flatMap(([k, v]) => ['--setenv', k, v]),
     '--chdir', '/sandbox/ws', '/usr/bin/sh', '-c', start, 'client', ...args]
 }

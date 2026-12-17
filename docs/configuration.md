@@ -53,5 +53,5 @@ An API is billed by use and has no gauge.
 
 `curia.budget` (weighted tokens, model calls, activations, simultaneous calls), `curia.routing`, `curia.modality`,
 `curia.sessions`, `curia.cognition` (who decides the organisation: rules, adaptive, always), `curia.delegation`,
-`curia.testCommand`, `curia.node`, `curia.root`, and `curia.accesses` to declare accesses by hand instead of using the
+`curia.node`, `curia.root`, and `curia.accesses` to declare accesses by hand instead of using the
 configuration. The earlier names `curia.experimental.*` are still read.

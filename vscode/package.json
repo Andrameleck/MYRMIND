@@ -7,7 +7,7 @@
     "AI",
     "Other"
   ],
-  "version": "0.3.66",
+  "version": "0.3.67",
   "publisher": "Andrameleck",
   "preview": true,
   "license": "AGPL-3.0-only",
@@ -154,12 +154,6 @@
           "default": {},
           "scope": "machine",
           "markdownDescription": "Weights of the estimate of what delegation saves: `timeValue`, `setup`; `direct: false` forces delegation."
-        },
-        "curia.testCommand": {
-          "type": "string",
-          "default": "",
-          "scope": "resource",
-          "description": "Command that proves a delivery, run on a copy of the project without network (Linux, bubblewrap). Asked again for each mission."
         },
         "curia.budget": {
           "type": "object",

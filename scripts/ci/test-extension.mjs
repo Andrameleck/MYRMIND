@@ -66,13 +66,14 @@ test('the view: the extension activates, the page asks, and the engine answers (
   const handlers = {}
   const answers = ['Autoriser']
   const warnings = []
+  const errors = []
   const config = (section) => ({ get: (k) => k === 'root' ? root : undefined, inspect: () => undefined })
   const webview = { options: {}, cspSource: 'csp', asWebviewUri: u => u, postMessage: m => { posted.push(m); return Promise.resolve(true) }, onDidReceiveMessage: f => { handlers.message = f }, set html(v) { handlers.html = v } }
   const Uri = { file: p => ({ fsPath: p, toString: () => p }), joinPath: (b, ...p) => ({ fsPath: join(b.fsPath ?? b, ...p), toString: () => join(b.fsPath ?? b, ...p) }), parse: s => ({ fsPath: s }) }
   let provider
   const fakeVscode = {
     Uri, ViewColumn: { One: 1 }, ConfigurationTarget: { Global: 1 },
-    window: { showInformationMessage: async () => answers.shift(), showWarningMessage: async () => warnings.shift(), registerWebviewViewProvider: (id, p) => { provider = p; return { dispose() {} } }, createWebviewPanel: () => ({ webview, reveal() {}, onDidDispose() {} }), activeTextEditor: null },
+    window: { showInformationMessage: async () => answers.shift(), showWarningMessage: async () => warnings.shift(), showErrorMessage: async m => { errors.push(m) }, registerWebviewViewProvider: (id, p) => { provider = p; return { dispose() {} } }, createWebviewPanel: () => ({ webview, reveal() {}, onDidDispose() {} }), activeTextEditor: null },
     workspace: { workspaceFolders: [{ uri: { fsPath: project } }], isTrusted: true, getConfiguration: config, getWorkspaceFolder: () => null, createFileSystemWatcher: () => ({ dispose() {}, onDidCreate: () => ({ dispose() {} }), onDidChange: () => ({ dispose() {} }), onDidDelete: () => ({ dispose() {} }) }) },
     commands: { registerCommand: () => ({ dispose() {} }) }, env: { clipboard: {}, openExternal() {} },
   }
@@ -89,37 +90,71 @@ test('the view: the extension activates, the page asks, and the engine answers (
     assert.match(handlers.html, /Content-Security-Policy/); assert.doesNotMatch(handlers.html, /\{(nonce|csp|css|js|version)\}/)
     assert.match(handlers.html, /v9\.9\.9/)
     const send = async m => { await handlers.message(m); await new Promise(r => setTimeout(r, 50)) }
+    const running = async ok => { for (let i = 0; i < 100 && !ok(); i++) await new Promise(r => setTimeout(r, 100)); assert.ok(ok(), `the mission finished: ${JSON.stringify(errors)}`) }
     const last = type => [...posted].reverse().find(m => m.type === type)
     await send({ type: 'ready' })
-    assert.ok(last('state'), 'a state is sent')
-    assert.equal(last('state').folder, project)
-    assert.equal(last('state').config.config.permissions, 'project')
+    const state1 = last('state')
+    assert.ok(state1, 'a state is sent')
+    assert.equal(state1.folder, project)
+    assert.equal(state1.permissions, 'project')
+    assert.ok(state1.config.agents && state1.config.orchestrator, 'the page gets the configuration in the form it has always read')
     // nothing is created in the project, and nothing is imported, before the person answered about the memory
     assert.ok(!existsSync(join(project, '.myrmind')))
-    const wider = { version: 1, orchestrator: {}, permissions: 'auto', providers: [{ id: 'local', type: 'openai', baseURL: 'http://localhost:1/v1', apiKeyEnv: 'LOCAL_KEY' }], models: [{ id: 'm1', provider: 'local', model: 'q' }] }
+    const provider1 = { id: 'local', type: 'openai', baseURL: 'http://localhost:1/v1', apiKeyEnv: 'LOCAL_KEY' }
+    const model1 = { id: 'm1', provider: 'local', model: 'tiny', cost: 'medium' }
+    await send({ type: 'save', config: { version: 1, orchestrator: {}, permissions: 'project', providers: [provider1], models: [model1] } })
+    assert.deepEqual(last('state').config.agents.map(a => a.id), ['m1'], 'the page sends its agents, the engine keeps the models')
+    // a wider level is not taken without the confirmation
     warnings.push(undefined)
-    await send({ type: 'saveConfig', config: wider })
-    assert.equal(last('state').config.config.permissions, 'project', 'a wider level is not taken without the confirmation')
-    assert.match(last('error').message, /not changed/)
+    await send({ type: 'permissions', level: 'auto' })
+    assert.equal(last('state').permissions, 'project')
     warnings.push('Allow')
-    await send({ type: 'saveConfig', config: { version: 1, orchestrator: {}, permissions: 'auto', providers: [{ id: 'local', type: 'openai', baseURL: 'http://localhost:1/v1', apiKeyEnv: 'LOCAL_KEY' }], models: [{ id: 'm1', provider: 'local', model: 'q' }] } })
-    assert.equal(last('state').config.config.permissions, 'auto')
-    assert.deepEqual(last('state').config.accesses.map(a => a.id), ['m1'])
-    await send({ type: 'saveConfig', config: { version: 1, permissions: 'root', providers: [], models: [] } })
-    assert.match(last('error').message, /permission/i)
-    assert.equal(last('state').config.config.permissions, 'auto', 'a refused change leaves the level as it was')
+    await send({ type: 'permissions', level: 'auto' })
+    assert.equal(last('state').permissions, 'auto')
+    await send({ type: 'permissions', level: 'project' })
+    assert.equal(last('state').permissions, 'project', 'a narrower level needs no confirmation')
+    // the choice of the model, the routing and the kind of access are kept as the person chose them
+    await send({ type: 'orchestrator', agent: 'm1', effort: 'low', mode: 'squad' })
+    await send({ type: 'execution', routing: 'fixed', modality: 'managed' })
+    const o = last('state').config.orchestrator
+    assert.deepEqual([o.agent, o.mode, o.routing, o.modality], ['m1', 'squad', 'fixed', 'managed'])
+    await send({ type: 'workers', workers: { m1: false } })
+    assert.equal(last('state').config.agents[0].disabled, true)
     await send({ type: 'storage', action: 'authorise', args: { choice: 'project' } })
+    // a conversation, as the page reads it: what was asked, what came back, the request with its agents and consumption
+    const srv = http.createServer((req, res) => {
+      req.resume(); req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ read: [], files: [{ path: 'note.txt', content: 'done\n' }], summary: 'wrote the note', lesson: '', blocked: '', tasks: [], text: 'ok' }) } }], usage: { prompt_tokens: 100, completion_tokens: 20 } }))
+      })
+    })
+    await new Promise(done => srv.listen(0, '127.0.0.1', done))
+    try {
+      await send({ type: 'save', config: { version: 1, orchestrator: {}, permissions: 'project', providers: [{ id: 'local', type: 'openai', baseURL: `http://127.0.0.1:${srv.address().port}/v1` }], models: [model1] } })
+      await send({ type: 'orchestrator', agent: '', effort: 'low', mode: 'agent' })
+      await send({ type: 'send', text: 'write note.txt' })
+      await running(() => !last('state').busy && last('state').session?.messages.length > 1)
+      const session = last('state').session
+      assert.equal(session.messages[0].who, 'user'); assert.equal(session.messages[0].text, 'write note.txt')
+      assert.ok(session.messages.some(m => m.who === 'orchestrator'), 'the orchestrator answers')
+      assert.equal(session.requests[0].mode, 'agent')
+    } finally { srv.close() }
+    await send({ type: 'reset' })
     await send({ type: 'ready' })
-    assert.equal(last('state').conversations.length, 1, 'the earlier history is in the list')
-    assert.equal(last('state').conversations[0].title, 'Earlier talk')
+    assert.ok(last('state').history.some(h => h.title === 'Earlier talk'), 'the earlier history is in the list')
+    const earlier = last('state').history.findIndex(h => h.title === 'Earlier talk')
     await send({ type: 'attachData', files: [{ name: 'n.txt', data: Buffer.from('hi').toString('base64') }] })
-    assert.deepEqual(last('attached').files, [{ name: 'n.txt', kind: 'text', size: 2 }])
+    assert.deepEqual(last('attached').files, ['n.txt'])
     await send({ type: 'steer', text: 'nothing runs' })
-    assert.match(last('error').message, /./)
-    await send({ type: 'openConversation', id: last('state').conversations[0].id })
-    assert.equal(last('state').conversation.legacy.messages[0].text, 'hello')
-    await send({ type: 'forget', id: last('state').conversations[0].id })
+    await send({ type: 'historyView', index: earlier })
+    assert.equal(last('historyView').state.messages[0].text, 'hello')
+    await send({ type: 'historyResume', index: earlier })
+    assert.equal(last('state').session.messages[0].text, 'hello')
     await send({ type: 'unknown-message' })
+    // no technical field and no engine diagnostics in what the person is shown
+    const page = readFileSync(join(root, 'vscode', 'media', 'index.html'), 'utf8') + readFileSync(join(root, 'vscode', 'media', 'main.js'), 'utf8')
+    assert.doesNotMatch(page, /Test command|testCommand/i)
+    assert.doesNotMatch(JSON.stringify(posted.flatMap(m => m.session?.messages ?? [])), /providers\.json|\.scratch|migrat/i, 'migration details and internal paths stay out of the conversation')
   } finally { Module._load = load; delete process.env.MYRMIND_CONFIG_HOME; delete process.env.MYRMIND_HOME }
 })
 

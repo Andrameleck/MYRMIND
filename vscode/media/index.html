@@ -15,50 +15,106 @@
     <button id="reset" title="New conversation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <button id="histBtn" title="Past work"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5M12 7.5V12l3 2"/></svg></button>
     <button data-tab="stats" title="Stats and quotas" aria-label="Stats and quotas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/></svg></button>
-    <button data-tab="wiki" title="Memory and knowledge of the project" aria-label="Memory and knowledge of the project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-1.8-1.4-4.2-2-8-2v14c3.8 0 6.2.6 8 2c1.8-1.4 4.2-2 8-2V4c-3.8 0-6.2.6-8 2zM12 6v14"/></svg></button>
+    <button data-tab="forum" hidden>Forum</button>
+    <button data-tab="wiki" title="Wiki of this conversation" aria-label="Wiki of this conversation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-1.8-1.4-4.2-2-8-2v14c3.8 0 6.2.6 8 2c1.8-1.4 4.2-2 8-2V4c-3.8 0-6.2.6-8 2zM12 6v14"/></svg></button>
+    <button data-tab="log" title="Usage log" aria-label="Usage log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg></button>
     <button data-tab="settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z"/><path d="M10.3 2.8h3.4l.5 2.4 1.7.7 2-1.4 2.4 2.4-1.4 2 .7 1.7 2.4.5v3.4l-2.4.5-.7 1.7 1.4 2-2.4 2.4-2-1.4-1.7.7-.5 2.4h-3.4l-.5-2.4-1.7-.7-2 1.4-2.4-2.4 1.4-2-.7-1.7-2.4-.5v-3.4l2.4-.5.7-1.7-1.4-2 2.4-2.4 2 1.4 1.7-.7z"/></svg></button>
   </nav>
 </header>
 <div class="trail" aria-hidden="true"></div>
-<p id="problem" class="notice error" hidden></p>
-<p id="notice" class="notice" hidden></p>
+<div id="setup" class="scroll" hidden></div>
 <main>
 <section id="chat" class="on">
   <svg class="backdrop" viewBox="192 190 880 880" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M633 550L695 548Q710 550 720 560L752 605L722 610A48 48 0 0 0 642.8 634.6L542 661L606 574Q617 552 633 550ZM545.2 701.4L652.8 673.4A48 48 0 0 0 734 625L765 628L777 647Q779 656 775 666L761 697L833 725Q845 730 851 741L947 908Q950 915 942 915L911 915Q903 915 898 907L811 764L729 740L710 718L693 719L690 746L613 910Q610 915 603 915L576 915Q569 914 573 907L649 729Q652 723 645 727L620 754Q611 762 598 761L552 754L540 762L455 797L378 910Q375 915 368 915L335 915Q328 914 332 908L418 769Q428 760 441 754L479 737A48 48 0 0 0 545.2 701.4ZM212 712Q211 701 218 691L292 584Q308 560 332 553L440 533Q464 529 481 541L542 598Q551 607 545 619L525 654A48 48 0 0 0 459 721L415 748L368 815Q362 819 345 818L312 817Q297 815 286 804L221 737Q212 726 212 712ZM778 519C792 508 835 506 868 514C935 535 982 600 985 668L983 686Q981 695 970 694C890 688 818 650 760 586Q752 575 754 562Q757 548 778 519ZM850 549C852 546 857 547 863 549C888 557 910 573 920 588Q924 593 917 595C893 601 871 596 860 580C852 569 849 556 850 549Z"/><path fill="none" stroke="currentColor" stroke-width="25" stroke-linejoin="round" d="M793 492L842 388L905 368M890 497L938 442L1012 437"/><g fill="currentColor"><circle cx="917" cy="364" r="30"/><circle cx="1024" cy="437" r="30"/></g><g fill="currentColor"><circle cx="498" cy="693" r="31"/><circle cx="690" cy="643" r="31"/></g></svg>
+  <div id="historyPanel" hidden>
+    <div id="historyList"></div>
+    <div id="historyDetail" hidden>
+      <div class="row"><button id="historyBack" class="ghost">← History</button><span class="grow"></span><button id="historyResume" class="alt">Resume this conversation</button></div>
+      <div id="historyBody"></div>
+    </div>
+  </div>
   <div id="messages" class="scroll"></div>
   <div id="working" hidden><svg class="cog" viewBox="0 0 64 64" aria-hidden="true"><g class="big"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M56.20 37.72L49.05 50.10M39.15 55.82L24.85 55.82M14.95 50.10L7.80 37.72M7.80 26.28L14.95 13.90M24.85 8.18L39.15 8.18M49.05 13.90L56.20 26.28"/><g fill="currentColor"><circle cx="59.50" cy="32.00" r="3.4"/><circle cx="45.75" cy="55.82" r="3.4"/><circle cx="18.25" cy="55.82" r="3.4"/><circle cx="4.50" cy="32.00" r="3.4"/><circle cx="18.25" cy="8.18" r="3.4"/><circle cx="45.75" cy="8.18" r="3.4"/></g></g><g class="small"><path fill="none" stroke="var(--ink, currentColor)" stroke-width="2" stroke-linecap="round" d="M34.80 21.85L42.19 34.65M39.39 39.50L24.61 39.50M21.81 34.65L29.20 21.85"/><g fill="var(--ink, currentColor)"><circle cx="32.00" cy="17.00" r="2.8"/><circle cx="44.99" cy="39.50" r="2.8"/><circle cx="19.01" cy="39.50" r="2.8"/></g></g><circle class="c" cx="32" cy="32" r="4.2" fill="currentColor"/></svg><span id="workingText"></span></div>
-  <div id="ask" role="dialog" aria-label="Waiting for you" hidden></div>
+  <div id="ask" role="dialog" aria-label="The orchestrator is asking" hidden></div>
   <div class="composer">
     <div id="permMenu" role="menu" hidden></div>
+    <div id="modeMenu" role="menu" hidden></div>
     <div id="attached" hidden></div>
-    <textarea id="input" rows="1" placeholder="What should be done?"></textarea>
+    <textarea id="input" rows="1" placeholder="Message the orchestrator"></textarea>
     <div class="bar">
       <button id="attach" class="tool" title="Attach documents or images. You can also paste them here, or drop them while holding Shift." aria-label="Attach files"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg></button>
-      <select id="mode" title="How the agents are organised">
-        <option value="agent">Solo</option><option value="subagents">Delegation</option><option value="squad">Team</option><option value="hive">Hive</option></select>
-      <input id="test" class="slim" placeholder="Test command (optional)" title="A command that proves the result, run on a copy of the project without network. Empty: you decide.">
-      <span class="grow"></span>
+      <button id="modeBtn" class="tool" title="How the orchestrator works" aria-haspopup="menu" aria-expanded="false"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path id="modeIcon"/></svg><span id="modeText"></span></button>
+      <select id="mode" hidden><option value="hive">Hive</option><option value="squad">Team</option><option value="subagents">Delegation</option><option value="agent">Solo</option></select>
+      <span class="duo">
+        <select id="model" title="Orchestrator model"></select>
+        <select id="effort" title="Reasoning effort"><option>low</option><option>medium</option><option>high</option></select>
+      </span>
+      <span class="end">
       <button id="perm" class="tool" title="What the orchestrator and the agents may do" aria-haspopup="menu" aria-expanded="false"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l5 1.9v3.6c0 3.2-2.1 5.6-5 6.9c-2.9-1.3-5-3.7-5-6.9V3.7z"/></svg><span id="permText"></span></button>
-      <button id="pause" class="round" title="Pause: the mission stays open" aria-label="Pause" hidden><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2"/></svg></button>
       <button id="stop" class="round" title="Stop" aria-label="Stop"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5h7v7h-7z"/></svg></button>
       <button id="send" class="round" title="Send (Enter)" aria-label="Send"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button>
+      </span>
     </div>
   </div>
 </section>
-<section id="history"><div class="scroll">
-  <div class="head"><h3>History</h3><span class="grow"></span><label class="dim"><input type="checkbox" id="showArchived"> archived</label></div>
-  <div id="historyList"></div>
-</div></section>
 <section id="stats"><div class="scroll">
-  <div class="head"><h3>Mission</h3><span class="grow"></span><select id="detailMission" title="Mission"></select></div>
-  <div class="tabs" id="detailTabs"></div>
-  <div id="detail"></div>
+  <div id="summary"></div>
+  <div id="mix"></div>
+  <div id="activity"></div>
+  <div id="teams"></div>
+  <div id="projectStats"></div>
+  <div class="head"><h3>Quotas</h3><span class="dim sub">5 h · week, % used</span><span class="grow"></span><button id="refresh" class="ghost">Refresh</button></div>
+  <div id="quotas"></div>
 </div></section>
+<section id="forum">
+  <div id="threads" class="scroll"></div>
+  <div id="conversation" hidden>
+    <header><button id="back" class="ghost">←</button><div><b id="threadTitle"></b><div id="threadMembers" class="dim"></div></div><button id="wikiBtn" class="ghost" title="Tickets and spec of the team" hidden>Tickets</button><button id="openFile" class="ghost" title="Open the file">⧉</button></header>
+    <div id="bubbles" class="scroll"></div>
+    <div id="presence" aria-live="polite" hidden></div>
+    <div class="composer">
+      <textarea id="reply" rows="1" maxlength="600" placeholder="Join the discussion"></textarea>
+      <div class="bar"><span class="grow"></span><button id="replySend" class="round" title="Send (Enter)">↑</button></div>
+    </div>
+  </div>
+</section>
 <section id="wiki"><div class="scroll">
-  <div id="memory"></div>
+  <div class="head"><h3>Wiki</h3><span class="dim sub">of this conversation</span><span class="grow"></span><button id="wikiFile" class="ghost" hidden>Open the file</button><button id="wikiExport" class="ghost" title="All the pages as one PDF" hidden>Export PDF</button></div>
+  <div id="wikiList"></div>
+  <div id="wikiText"></div>
+</div></section>
+<section id="log"><div class="scroll">
+  <div class="head"><h3>Actions</h3><select id="logAgent" title="Agent"></select><span class="grow"></span><button id="logFile" class="ghost">Open the file</button><button id="logCopy" class="alt" title="Copy every logged action as a table (tab-separated)">Copy</button></div>
+  <div id="usageLog"></div>
 </div></section>
 <section id="settings"><div class="scroll">
-  <div id="settingsBody"></div>
+  <h3>Minimal code</h3>
+  <label><input type="checkbox" id="lean"> Write as little code as possible</label>
+  <p class="dim">Gives every agent that writes code the <a href="https://github.com/DietrichGebert/ponytail">Ponytail</a> rules: nothing that was not asked for, reuse before writing. A vague request then gets a smaller result. Applies to the next message.</p>
+  <h3>Instructions for the agents</h3>
+  <p class="dim">Read by the orchestrator only: routing, teams, frugality. The list of agents is added automatically. <span id="policySize"></span></p>
+  <textarea id="policy" rows="14" spellcheck="false"></textarea>
+  <div class="row"><button id="policySave">Save</button><button id="policyDefault" class="alt">Clear</button></div>
+  <p id="orchestrator" class="dim"></p>
+  <h3>Execution</h3>
+  <p class="dim">How the engine picks a model for each step, and what kind of access it may use. Never wider than the permission level of the chat.</p>
+  <div id="execution"></div>
+  <h3>Providers</h3>
+  <p class="dim">Accounts and servers that give access to models.</p>
+  <div id="providers"></div>
+  <div class="row"><button id="addProvider" class="alt">+ Provider</button></div>
+  <h3>Models</h3>
+  <p class="dim">Tick the models the orchestrator may build agents from (saved at once). The orchestrator’s own model is chosen in the chat, among all of them.</p>
+  <div id="models"></div>
+  <div class="row"><button id="save">Save</button></div>
+  <p class="dim">After adding an account: “Save”, then “Sign in”.</p>
+  <h3>Memory of this project</h3>
+  <div id="memory"></div>
+  <h3>Your skills</h3>
+  <p class="dim">Instructions the agents can follow, in addition to the included ones by Matt Pocock. A skill is a folder with a SKILL.md file; yours replaces an included one with the same name. Agents act on what it says: read it before adding it.</p>
+  <p id="skillCount"></p>
+  <div id="skills"></div>
+  <div class="row"><button id="addSkill" class="alt">+ Add a skill</button></div>
 </div></section>
 </main>
 <script nonce="{nonce}" src="{js}"></script>

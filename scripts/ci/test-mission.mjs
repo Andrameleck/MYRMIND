@@ -110,3 +110,31 @@ test('the agents choose their own check: the engine runs it confined and keeps w
   assert.ok(!existsSync(join(dir, 'escaped.txt')), 'the copy is discarded')
   assert.ok(!existsSync('/tmp/myrmind-escape-probe'), 'nothing is written outside the sandbox')
 })
+
+test('the plan of a team waits for the person when it is large or when they asked to be asked; approving lets it run; "never" asks nothing; a solo agent is never asked', async () => {
+  const many = () => [{ id: 'stand-in', backend: 'fake', model: 'none', answer: ({ schema }) => {
+    if (schema.properties.verdict) return { read: [], verdict: 'pass', reasons: 'ok' }
+    if (schema.properties.text) return { read: [], text: 'fine' }
+    if (!schema.properties.files) return { read: [], tasks: ['a', 'b', 'c'].map(t => ({ task: t, title: `part ${t}`, writeSet: ['./'], deps: [] })) }
+    return { ...empty, files: [{ path: 'x.txt', content: 'x\n' }], summary: 'done' }
+  } }]
+  const dir = project()
+  const asked = await runMission({ workspace: dir, mode: 'squad', objective: 'three parts', accesses: many() })
+  assert.match(asked.halted, /approval/)
+  assert.equal(asked.status, null)
+  assert.equal(asked.approval.state, 'waiting')
+  assert.equal(asked.approval.tasks.length, 3)
+  assert.ok(asked.measures && !asked.tasks.some(t => t.report), 'nothing ran before the answer')
+  assert.throws(() => decide(dir, 'nope', { action: 'approve' }), /nothing waits/)
+  // resumed without an answer: still waiting
+  assert.match((await runMission({ workspace: dir, mission: asked.mission, accesses: many() })).halted, /approval/)
+  decide(dir, asked.mission, { action: 'approve' })
+  const ran = await runMission({ workspace: dir, mission: asked.mission, accesses: many() })
+  assert.ok(!/approval/.test(String(ran.halted)), 'approved: it runs')
+  assert.ok(ran.tasks.some(t => t.report), 'its tasks ran')
+  const never = await runMission({ workspace: project(), mode: 'squad', objective: 'three parts', accesses: many(), approval: 'never' })
+  assert.ok(!/approval/.test(String(never.halted)))
+  const solo = await runMission({ workspace: project(), mode: 'agent', objective: 'make sum.sh add', accesses: fake([]), approval: 'always' })
+  assert.ok(!/approval/.test(String(solo.halted)))
+  await assert.rejects(runMission({ workspace: project(), mode: 'squad', objective: 'x', accesses: many(), approval: 'maybe' }), /approval/)
+})

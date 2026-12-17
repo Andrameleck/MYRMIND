@@ -51,7 +51,7 @@ An API is billed by use and has no gauge.
 
 ## Mission settings (VS Code settings, "MYRMIND")
 
-`curia.budget` (weighted tokens, model calls, activations, simultaneous calls), `curia.routing`, `curia.modality`,
+`curia.budget` (weighted tokens, model calls, activations, simultaneous calls), `curia.routing`, `curia.modality`, `curia.approval` (whether the plan of a team or hive is shown before it runs: costly, always, never),
 `curia.sessions`, `curia.cognition` (who decides the organisation: rules, adaptive, always), `curia.delegation`,
 `curia.node`, `curia.root`, and `curia.accesses` to declare accesses by hand instead of using the
 configuration. The earlier names `curia.experimental.*` are still read.

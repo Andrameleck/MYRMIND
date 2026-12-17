@@ -38,12 +38,19 @@ function create(context, { engine, memory }) {
   const storage = (action, args) => memory.action(folder(), action, args)
   const consent = () => memory.ensure(folder())
   // Technical details go to the log; what the person needs to act on goes to a native notification, never into the conversation.
-  const fail = error => { const text = String(error?.message ?? error); log.appendLine(text); vscode.window.showErrorMessage(`MYRMIND: ${text}`) }
+  const fail = error => { const text = String(error?.message ?? error); if (process.env.MYRMIND_DEBUG) console.error(error?.stack); log.appendLine(text); vscode.window.showErrorMessage(`MYRMIND: ${text}`) }
   const sure = (text, ...buttons) => vscode.window.showWarningMessage(text, { modal: true }, ...buttons)
 
   // ---- what the page is shown ----
   const clean = text => String(text ?? '').split('\n\nEarlier in this conversation:')[0].split('\n\nAttached by the user.')[0].trim()
   const modelName = (m, agent) => Object.keys(m.usage?.[agent] ?? {})[0] ?? m.agents.find(a => a.id === agent)?.model ?? null
+
+  /** The plan of a team or a hive, as a table and the one question the person is asked (the page turns the block into a dialog). */
+  const planText = a => {
+    const rows = a.agents.map(x => `| ${x.id} | ${x.post ?? ''} | ${x.model ?? 'chosen when it works'} |`)
+    const ask = [{ question: `Launch this ${a.mode === 'hive' ? 'hive' : 'team'}?`, options: ['Launch this team (recommended)', 'One agent only', 'Cancel'] }]
+    return `The plan: ${a.tasks.length} task(s)${a.agents.length ? `, ${a.agents.length} agent(s)` : ''}${a.maxModelCalls ? `, up to ${a.maxModelCalls} model calls` : ''}.\n\n${a.tasks.map(t => `- **${t.id}** — ${t.title}`).join('\n')}\n\n${rows.length ? `| Agent | Post | Model |\n|---|---|---|\n${rows.join('\n')}\n\n` : ''}\`\`\`ask\n${JSON.stringify(ask)}\n\`\`\``
+  }
 
   /** A conversation as the page shows it: what was said, what the agents did, and the requests with their consumption. */
   function sessionOf(c, missions) {
@@ -60,6 +67,7 @@ function create(context, { engine, memory }) {
       }
       for (const x of m.messages) messages.push({ who: 'agent', type: TYPES[x.intent] ?? 'INFO', author: name(x.from), to: x.to === 'user' ? 'you' : name(x.to), text: x.content, time: '', thread: x.thread })
       const lines = m.tasks.map(t => `- **${t.id}** — ${t.state}${t.report ? `: ${String(t.report).split('\n')[0].slice(0, 300)}` : ''}`)
+      if (m.approval?.state === 'waiting' && !m.status) messages.push({ who: 'orchestrator', text: planText(m.approval) })
       if (m.status || m.tasks.some(t => t.report)) messages.push({ who: 'orchestrator', text: `${m.status ? `**${m.status}**\n\n` : ''}${lines.join('\n')}` })
       if (!m.status) for (const t of m.tasks) {
         if (['review', 'parked'].includes(t.state)) pending.push({ mission: m.mission, task: t.id, kind: 'review', title: t.title, text: t.report ?? '' })
@@ -172,13 +180,11 @@ function create(context, { engine, memory }) {
     const overrides = accessesOf(setting(vscode, 'accesses'))
     // The model chosen in the picker comes first for the routing; "automatic" leaves the choice to the router. A manual choice
     // is a preference, not a fence: if its quota is used up another declared access may take over, unless the policy is "fixed".
-    const all = overrides.length ? overrides : cfg.accesses
-    const preferred = o.agent && all.find(a => a.id === o.agent)
-    const accesses = preferred ? [preferred, ...all.filter(a => a !== preferred)] : all
+    const preferred = o.agent && (overrides.length ? overrides : cfg.accesses).find(a => a.id === o.agent)
     const policy = o.routing ?? (preferred ? 'first' : undefined)
     const routing = policy === 'fixed' && preferred ? { policy, fixed: preferred.id } : policy ? { policy } : undefined
-    const given = { budget: setting(vscode, 'budget'), sessions: setting(vscode, 'sessions'), cognition: setting(vscode, 'cognition'), delegation: setting(vscode, 'delegation') }
-    const body = { op: 'run', workspace: folder(), mode: o.mode ?? 'agent', accesses, ...(routing ? { routing } : {}), modality: o.modality ?? setting(vscode, 'modality') ?? 'auto',
+    const given = { budget: setting(vscode, 'budget'), sessions: setting(vscode, 'sessions'), cognition: setting(vscode, 'cognition'), approval: setting(vscode, 'approval'), delegation: setting(vscode, 'delegation') }
+    const body = { op: 'run', workspace: folder(), mode: o.mode ?? 'agent', ...(overrides.length ? { accesses: overrides } : {}), ...(preferred ? { preferred: preferred.id } : {}), ...(routing ? { routing } : {}), modality: o.modality ?? setting(vscode, 'modality') ?? 'auto',
       ...Object.fromEntries(Object.entries(given).filter(([, v]) => v && (typeof v !== 'object' || Object.keys(v).length))), ...request }
     running = call(node(), engine(), body, event => {
       if (event.type === 'started') { selected = event.conversation; runningMission = event.mission; refresh() }
@@ -190,6 +196,14 @@ function create(context, { engine, memory }) {
       const result = await running.done
       if (result.halted && result.halted !== 'paused') vscode.window.showWarningMessage(`MYRMIND: ${result.halted}`)
     } finally { running = null; runningMission = null; await refresh() }
+  }
+
+  /** The mission of the conversation on screen that waits for the approval of its plan, if any. */
+  async function awaiting() {
+    const conv = await ask({ op: 'conversations.get', id: selected }).catch(() => null)
+    const last = conv?.missions?.at(-1)
+    const m = last ? await ask({ op: 'show', mission: last }).catch(() => null) : null
+    return m?.approval?.state === 'waiting' && !m.status ? m : null
   }
 
   const attached = async files => post({ type: 'attached', files: (await ask({ op: 'attachments.save', files })).map(f => f.name) })
@@ -214,7 +228,19 @@ function create(context, { engine, memory }) {
     ready: async () => { await refresh(); await migrate(); await refresh() },
     selectFolder: m => { if (roots().includes(m.folder)) { picked = m.folder; selected = null } return refresh() },
     reset: () => { selected = null; return refresh() },
-    send: m => run({ objective: m.text, ...(selected ? { conversation: selected } : {}), ...(m.files?.length ? { attach: m.files } : {}) }).catch(fail),
+    send: async m => {
+      // A plan waits for the person: the answer to its question decides; anything else replaces it.
+      const waiting = selected && await awaiting()
+      if (waiting) {
+        // The page answers "n. question → option"; a message typed by hand is read the same way, by its last words.
+        const say = String(m.text).split('→').pop().trim()
+        if (/^Launch/i.test(say)) { await ask({ op: 'decide', mission: waiting.mission, decision: { action: 'approve' } }); return run({ mission: waiting.mission, conversation: selected }).catch(fail) }
+        await ask({ op: 'decide', mission: waiting.mission, decision: { action: 'stop' } })
+        if (/^Cancel$/i.test(say)) return refresh()
+        if (/^One agent only$/i.test(say)) return run({ mode: 'agent', objective: clean(waiting.objective), conversation: selected }).catch(fail)
+      }
+      return run({ objective: m.text, ...(selected ? { conversation: selected } : {}), ...(m.files?.length ? { attach: m.files } : {}) }).catch(fail)
+    },
     steer: async m => { if (runningMission) await ask({ op: 'steer', mission: runningMission, text: m.text }) },
     stop: () => running?.stop(),
     pause: () => running?.pause(),

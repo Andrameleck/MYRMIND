@@ -48,3 +48,19 @@ Rien n'est supprimé ni réinitialisé : historiques (importés en lecture seule
 - L'ancien flux d'approbation de propositions de l'orchestrateur d'équipe n'est pas repris ; les décisions passent par les messages du moteur.
 - L'onglet « Forum » historique n'a plus de source propre : il est dérivé des messages du moteur.
 - Les outils d'usage historiques (`actions.jsonl`) sont remplacés par le registre par appel.
+
+## 7. Corrections après validation (0.3.68)
+
+**Protocoles des API.** Les quatre protocoles historiques sont de nouveau offerts, dans l'adaptateur `adapters/backends/openai.mjs` (une table de protocoles, sans retour à l'ancienne architecture) : `openai-completions`, `openai-responses` (niveau de raisonnement transmis, `store: false`), `anthropic-messages` (clé en en-tête, version de l'API envoyée) et `google-generative-ai` (clé en en-tête, jamais dans l'adresse ; les « pensées » ne font pas partie de la réponse). Les jetons (entrée, cache, sortie, raisonnement) sont mesurés pour chacun ; un refus ne cite jamais la requête ; la limite de débit (429) déclenche le repli contrôlé. Tests : `scripts/ci/test-protocols.mjs` (serveurs de substitution, aucun appel réel). Les préréglages OpenAI, Anthropic et Gemini sont donc de nouveau utilisables.
+
+**Ce que l'ancien flux d'approbation apportait.** L'orchestrateur historique devait, pour toute équipe ou ruche, montrer l'équipe complète (agents, modèles, raisons des agents payants) et attendre « Lancer cette équipe / Une équipe plus petite / Un seul agent ». Le contrôle perdu était donc : voir l'organisation et son coût avant qu'elle ne s'exécute, et pouvoir la refuser ou la réduire.
+
+**Ce qui est repris, sans approbation systématique.** Dans le nouveau moteur, l'organisation est décidée par les stratégies ; le point de contrôle est placé avant l'exécution :
+- Équipe et Ruche : si le plan compte au moins trois agents ou tâches, il est affiché (tâches, agents, postes, modèles, plafond d'appels) avec la question historique, rendue par le même dialogue : « Launch this team (recommended) / One agent only / Cancel ». Un plan plus petit s'exécute sans rien demander. Solo et Délégation ne demandent rien.
+- Réglage `curia.approval` : `costly` (défaut), `always` ou `never`.
+- Répondre autre chose que « Launch » remplace le plan : « One agent only » relance la demande en Solo, « Cancel » ferme la mission, un message libre annule le plan et lance ce message.
+- Le plan en attente est conservé : fermer la fenêtre ne perd rien, et une reprise sans réponse reste en attente.
+
+**Correction de régression trouvée en chemin.** Le choix manuel d'un modèle dans le sélecteur transmettait au moteur un résumé d'accès (sans adresse), ce qui faisait échouer la mission. Le moteur reçoit maintenant le modèle préféré (`preferred`) et reconstruit lui-même les accès ; l'ordre est respecté et le repli reste possible sauf politique « fixed ».
+
+**Forum.** Alimenté par les messages du moteur (inchangé).

@@ -24,7 +24,9 @@ function told(e) {
 /** A mission, with what the person added to it: the conversation it follows, the files attached. The accesses come from the
  *  user's configuration unless the caller names them. */
 async function run(request) {
-  const accesses = request.accesses?.length ? request.accesses : accessesOf(loadConfig() ?? { providers: [], models: [], permissions: 'project' }).accesses
+  const declared = request.accesses?.length ? request.accesses : accessesOf(loadConfig() ?? { providers: [], models: [], permissions: 'project' }).accesses
+  // The model chosen by hand is tried first: a preference, not a fence (the routing policy decides what happens when it is used up).
+  const accesses = request.preferred && declared.some(a => a.id === request.preferred) ? [declared.find(a => a.id === request.preferred), ...declared.filter(a => a.id !== request.preferred)] : declared
   const { workspace, conversation, attach } = request
   let objective = request.objective
   if (request.mission === undefined) {
@@ -58,6 +60,7 @@ try {
             : await operate(op, request)
   say({ type: 'result', result })
 } catch (error) {
+  if (process.env.MYRMIND_DEBUG) console.error(/** @type {any} */ (error).stack)
   say({ type: 'error', message: String(/** @type {any} */ (error).message ?? error) })
   process.exitCode = 1
 }

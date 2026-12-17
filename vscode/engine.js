@@ -38,7 +38,7 @@ function call(node, engine, request, onEvent = () => {}) {
         if (m.type === 'result') { answered = true; resolve(m.result) } else if (m.type === 'error') { answered = true; reject(new Error(m.message)) } else onEvent(m)
       }
     })
-    child.stderr.on('data', d => { errors = (errors + d).slice(-2000) })
+    child.stderr.on('data', d => { if (process.env.MYRMIND_DEBUG) process.stderr.write(d); errors = (errors + d).slice(-2000) })
     child.on('error', reject)
     child.on('close', () => { if (!answered) reject(new Error(errors.trim() || 'the mission process ended without an answer')) })
   })

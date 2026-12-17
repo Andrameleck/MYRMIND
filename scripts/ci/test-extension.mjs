@@ -67,7 +67,8 @@ test('the view: the extension activates, the page asks, and the engine answers (
   const answers = ['Autoriser']
   const warnings = []
   const errors = []
-  const config = (section) => ({ get: (k) => k === 'root' ? root : undefined, inspect: () => undefined })
+  let approvalChoice = null
+  const config = (section) => ({ get: (k) => k === 'root' ? root : undefined, inspect: k => k === 'approval' && approvalChoice ? { globalValue: approvalChoice } : undefined })
   const webview = { options: {}, cspSource: 'csp', asWebviewUri: u => u, postMessage: m => { posted.push(m); return Promise.resolve(true) }, onDidReceiveMessage: f => { handlers.message = f }, set html(v) { handlers.html = v } }
   const Uri = { file: p => ({ fsPath: p, toString: () => p }), joinPath: (b, ...p) => ({ fsPath: join(b.fsPath ?? b, ...p), toString: () => join(b.fsPath ?? b, ...p) }), parse: s => ({ fsPath: s }) }
   let provider
@@ -138,6 +139,17 @@ test('the view: the extension activates, the page asks, and the engine answers (
       assert.equal(session.messages[0].who, 'user'); assert.equal(session.messages[0].text, 'write note.txt')
       assert.ok(session.messages.some(m => m.who === 'orchestrator'), 'the orchestrator answers')
       assert.equal(session.requests[0].mode, 'agent')
+      // the plan of a team waits for the person's answer, as the question the page has always shown
+      approvalChoice = 'always'
+      await send({ type: 'reset' })
+      await send({ type: 'orchestrator', agent: '', effort: 'low', mode: 'squad' })
+      await send({ type: 'send', text: 'a team please' })
+      await running(() => !last('state').busy && last('state').session?.messages.some(m => /```ask/.test(m.text ?? '')))
+      assert.match(last('state').session.messages.at(-1).text, /Launch this team \(recommended\)[\s\S]*One agent only[\s\S]*Cancel/)
+      await send({ type: 'send', text: '1. Launch this team? → Cancel' })
+      await running(() => !last('state').busy)
+      assert.ok(!last('state').session.messages.at(-1).text.includes('```ask'), 'cancelled: nothing waits any more')
+      approvalChoice = null
     } finally { srv.close() }
     await send({ type: 'reset' })
     await send({ type: 'ready' })

@@ -54,6 +54,8 @@ export function registryOf(accesses) {
 }
 
 /** The data folder of the project, where the user authorised it; nothing is created without that consent. */
+/** A team or a hive of at least this many agents or tasks is shown to the person before it runs (unless they chose otherwise). */
+const LARGE_PLAN = 3
 export const stateDir = workspace => ensureStore(workspace).dir
 /** The data of a project is migrated, after a consistent backup, before it is opened; a newer schema is never touched. */
 export function open(workspace) {
@@ -63,6 +65,13 @@ export function open(workspace) {
 }
 
 const user = (engine, mission) => (type, payload) => engine.execute({ key: `${mission}:user:${type}:${engine.lastSeq()}`, type, mission, author: 'user', payload })
+
+/** The organisation a team or a hive planned, shown before it starts, when it is large enough to cost something. The person
+ *  decides: launch it, run it as one agent, or cancel. Nothing is asked for a small plan, and `approval: 'never'` asks for nothing. */
+const approvalFile = (workspace, mission) => join(stateDir(workspace), 'runs', mission, 'approval.json')
+function approvalOf(workspace, mission) {
+  try { return JSON.parse(readFileSync(approvalFile(workspace, mission), 'utf8')) } catch { return null }
+}
 
 /** What a person needs to see of a mission, from the engine alone. */
 export function describe(workspace, mission, engine = open(workspace)) {
@@ -80,6 +89,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
       id: c.id, kind: c.kind, scope: c.scope, status: c.status, text: c.text,
       evidence: engine.db.prepare('SELECT id, type, ref, author, judged FROM evidence WHERE claim = ? AND revision = ? ORDER BY id').all(c.id, c.revision).map(e => ({ ...e, extent: extentOf(e) })) })),
     measures: report(events),
+    approval: approvalOf(workspace, mission),
   }
 }
 
@@ -133,10 +143,10 @@ export const missions = (workspace, engine = null) => locate(workspace) || engin
 
 /**
  * Starts a mission, or takes an existing one up again. Returns when it ends or needs the user.
- * @param {{workspace: string, mission?: string, mode?: string, objective?: string, accesses: Access[], test?: string|null,
+ * @param {{workspace: string, mission?: string, mode?: string, approval?: string, objective?: string, accesses: Access[], test?: string|null,
  *          routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
  */
-export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, modality = 'auto', budget = {}, onEvent = () => {}, signal }) {
+export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, modality = 'auto', approval, budget = {}, onEvent = () => {}, signal }) {
   if (!accesses?.length) throw new Error('no access to a model is declared')
   // The configuration of the project (shareable, never a credential) sits under what the caller asks for explicitly.
   const project = readConfig(stateDir(workspace))
@@ -145,6 +155,8 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
   delegation = { ...project.delegation, ...delegation }
   routing = routing?.policy ? routing : project.routing
   sessions = sessions ?? project.sessions ?? 'hybrid'
+  approval = String(approval ?? /** @type {any} */ (project).approval ?? 'costly')
+  if (!['costly', 'always', 'never'].includes(approval)) throw new Error('approval: costly, always or never')
   if (modality === 'auto' && project.modality) modality = project.modality
   // A modality chosen by hand keeps only the accesses that offer it; 'auto' leaves the router to choose among them.
   if (modality !== 'auto') {
@@ -222,6 +234,15 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
         if (!view().tasks.length && !adapter.state.halted) watched.execute({ key: `${mission}:goal`, type: 'task.propose', mission, author: 'engine', payload: { task: 'goal', title: view().objective, writeSet: ['./'] } })
       }
     }
+    // The plan of a team or a hive is shown before it runs when it is large (or always, or never, as the person chose).
+    const agents = view().agents.filter(a => a.role !== 'orchestrator')
+    const large = Math.max(agents.length, view().tasks.length) >= LARGE_PLAN
+    if (['squad', 'hive'].includes(view().mode) && view().tasks.length && !adapter.state.halted && !signal?.aborted && !view().status
+      && (approval === 'always' || (approval === 'costly' && large)) && approvalOf(workspace, mission)?.state !== 'approved') {
+      record('approval.json', JSON.stringify({ state: 'waiting', mode: view().mode, tasks: view().tasks.map(t => ({ id: t.id, title: t.title })),
+        agents: agents.map(a => ({ id: a.id, post: a.profile?.position ?? a.role, model: a.profile?.model ?? null })), budget: view().budget.limit ?? null, maxModelCalls: view().budget.maxModelCalls ?? null }))
+      return { ...describe(workspace, mission, engine), status: null, halted: 'waiting for your approval of the plan' }
+    }
     const result = view().tasks.length ? await runtime.drive() : { status: 'FAILED' }
     observeFiles(engine, workspace, mission)
     // A pause leaves the mission open, to be taken up again; a stop closes it.
@@ -259,6 +280,14 @@ export function observeFiles(engine, workspace, mission) {
 
 /** The user's decisions. After one of them, runMission takes the mission up again. */
 export function decide(workspace, mission, { action, task, note = '' }) {
+  // Approving the plan of a team or a hive lets it run; refusing it is a stop.
+  if (action === 'approve') {
+    const waiting = approvalOf(workspace, mission)
+    if (!waiting) throw new Error('nothing waits for approval')
+    writeFileSync(approvalFile(workspace, mission), JSON.stringify({ ...waiting, state: 'approved' }))
+    const engine = open(workspace)
+    try { return describe(workspace, mission, engine) } finally { engine.close() }
+  }
   const engine = open(workspace)
   try {
     const run = user(engine, mission)

@@ -83,8 +83,7 @@ export function accessesOf(config) {
     if (m.disabled || m.worker === false) { skipped.push({ id: m.id, why: m.disabled ? 'disabled' : 'turned off' }); continue }
     const common = { id: m.id, model: m.model, ...(m.contextWindow ? { contextWindow: Number(m.contextWindow) } : {}), ...(m.parallel ? { maxParallel: Number(m.parallel) } : {}) }
     if (p.type === 'openai') {
-      if (p.api && p.api !== 'openai-completions') { skipped.push({ id: m.id, why: `protocol ${p.api} is not supported yet by the single core (chat/completions only)` }); continue }
-      accesses.push({ ...common, backend: 'openai', baseURL: p.baseURL, ...(p.apiKeyEnv ? { apiKeyEnv: p.apiKeyEnv } : {}), kind: m.cost === 'free' ? 'local' : 'private', dataLeaves: !isLocal(p.baseURL), modalities: ['managed'] })
+      accesses.push({ ...common, backend: 'openai', baseURL: p.baseURL, ...(p.api && p.api !== 'openai-completions' ? { api: p.api } : {}), ...(p.api === 'openai-responses' && p.reasoning === 'yes' && ['low', 'medium', 'high'].includes(effort) ? { effort } : {}), ...(p.apiKeyEnv ? { apiKeyEnv: p.apiKeyEnv } : {}), kind: m.cost === 'free' ? 'local' : 'private', dataLeaves: !isLocal(p.baseURL), modalities: ['managed'] })
       continue
     }
     const dir = expand(p.configDir)
@@ -127,7 +126,6 @@ export function fromLegacy(file) {
   const config = { version: VERSION, orchestrator: old.orchestrator ?? {}, permissions: old.permissions ?? (old.claudeCommands ? 'auto' : 'project'), providers: old.providers ?? [], models: old.models ?? [], migratedFrom: file }
   if (old.permissions === undefined) notes.push(`permissions: none was set, so '${config.permissions}' (the original default)`)
   for (const p of config.providers) if (p.type !== 'openai' && everyday(expand(p.configDir))) notes.push(`provider ${p.id}: ${p.configDir} is your everyday login; it is kept in the configuration and not offered until you allow it`)
-  for (const p of config.providers) if (p.type === 'openai' && p.api && p.api !== 'openai-completions') notes.push(`provider ${p.id}: protocol ${p.api} is not supported yet; kept, not offered`)
   return { config, notes }
 }
 

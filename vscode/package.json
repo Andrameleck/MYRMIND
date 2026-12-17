@@ -7,7 +7,7 @@
     "AI",
     "Other"
   ],
-  "version": "0.3.67",
+  "version": "0.3.68",
   "publisher": "Andrameleck",
   "preview": true,
   "license": "AGPL-3.0-only",
@@ -166,6 +166,16 @@
           "default": "",
           "scope": "machine",
           "description": "Path of Node.js 22.13 or later, if the one on the PATH is older."
+        },
+        "curia.approval": {
+          "type": "string",
+          "enum": [
+            "costly",
+            "always",
+            "never"
+          ],
+          "default": "costly",
+          "markdownDescription": "When a team or a hive plans an organisation of three agents or tasks or more, MYRMIND shows the plan and asks before it runs (`costly`). `always` asks for every team and hive; `never` asks for none. A single agent or a delegation is never asked."
         }
       }
     }

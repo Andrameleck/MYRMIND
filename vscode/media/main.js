@@ -195,7 +195,9 @@ function renderDetail() {
     box.append(el('p', `Model calls: ${b.calls}${b.maxModelCalls ? ` of ${b.maxModelCalls}` : ''} · running: ${b.running} of ${b.maxConcurrent} at once`), bar(b.calls, b.maxModelCalls ?? 0))
     box.append(el('p', `Measured by source: ${Object.entries(m.measures.sources).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}. Missing values stay unknown, nothing is estimated silently.`, { className: 'dim' }))
     for (const [enc, t] of Object.entries(m.measures.tokens)) box.append(el('p', `${enc}: input ${num(t.input?.value ?? t.input?.known)} · output ${num(t.output?.value ?? t.output?.known)}`))
-    box.append(table(['Call', 'Agent', 'Action', 'Task', 'Configuration', 'State', 'Charged', 'ms'], m.activations.map(a => [a.id, a.agent, a.action, a.task, a.resource, a.state, a.charged === null ? '—' : `${num(a.charged)}${a.measured ? '' : ' (est.)'}`, num(a.ms)])))
+    const head = ['Time', 'Call', 'Agent', 'Action', 'Task', 'Configuration', 'State', 'In', 'Cached', 'Out', 'Charged', 'ms']
+    const rows = m.activations.map(a => [a.at ? a.at.slice(11, 19) : '—', a.id, a.agent, a.action, a.task, a.resource, a.state, num(a.input), num(a.cached), num(a.output), a.charged === null ? '—' : `${num(a.charged)}${a.measured ? '' : ' (est.)'}`, num(a.ms)])
+    box.append(table(head, rows), button('Copy the table', () => navigator.clipboard?.writeText([head, ...rows].map(r => r.join('\t')).join('\n')), true))
   }
 }
 

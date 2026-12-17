@@ -17,10 +17,11 @@ const MAX_IDLE = 40
 
 /**
  * @param {{engine: any, adapter: any, policy: any, mission: string, capabilities?: any,
- *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean, fingerprint?: ((path: string) => string | null) | null}} options
+ *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean, fingerprint?: ((path: string) => string | null) | null, unavailable?: () => Set<string>}} options
+ * unavailable: accesses that have used up their quota during this run; routing treats them as exhausted (never under a fixed policy, which has no fallback).
  * interactive: a person is there. A mission waiting for them is left open instead of being closed.
  */
-export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000, interactive = false, fingerprint = null }) {
+export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000, interactive = false, fingerprint = null, unavailable = () => new Set() }) {
   const run = (type, author, payload, key) => engine.execute({ key: key ?? `${mission}:${type}:${engine.lastSeq()}`, type, mission, author, payload })
   const view = () => engine.view(mission)
   /** The fingerprint of a cited file is what the engine reads, not what a model writes: a file it cannot read is not cited. */
@@ -163,7 +164,9 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
         const access = accessOf(view(), x.model)
         busy[access] = (busy[access] ?? 0) + 1
       }
-      routing = decide(engine.db, view(), { task: request.task, agent: request.agent, estimate: request.estimate, busy })
+      const out = unavailable()
+      const seen = out.size ? { ...view(), params: { ...view().params, resources: view().params.resources.map(r => out.has(r.group ?? r.id) ? { ...r, quotaUsed: 1 } : r) } } : view()
+      routing = decide(engine.db, /** @type {any} */ (seen), { task: request.task, agent: request.agent, estimate: request.estimate, busy })
       if (!routing.resource) {
         if (token !== null) run('task.release', 'engine', { task: request.task, token })
         return `resource: ${routing.reason}`

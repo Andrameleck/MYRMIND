@@ -105,6 +105,7 @@ function monitor(engine, view, events) {
     messages: db.prepare('SELECT id, thread, sender, recipient, intent, content, task, expired FROM messages WHERE mission = ? ORDER BY seq DESC LIMIT 80').all(mission).reverse()
       .map(m => ({ id: m.id, thread: m.thread, from: m.sender, to: m.recipient, intent: m.intent, content: m.content, task: m.task, expired: !!m.expired })),
     activations: view.activations.slice(-60).map(a => ({ id: a.id, agent: a.agent, task: a.task, action: a.action, resource: a.model, state: a.state, charged: a.charged, measured: !!a.measured,
+      at: Number.isFinite(a.started) ? new Date(a.started).toISOString() : null, input: a.usage?.input ?? null, cached: a.usage?.cacheRead ?? null, output: a.usage?.output ?? null,
       ms: a.ended ? Number(a.ended) - Number(a.started) : null, routed: routed.get(a.id) ? { policy: routed.get(a.id).policy, reason: String(routed.get(a.id).reason ?? '').slice(0, 160) } : null })),
     budget: { limit, spent, reserved, calls: view.activations.filter(a => a.kind !== 'deterministic').length, maxModelCalls: view.budget.maxModelCalls ?? null, maxConcurrent: view.budget.maxConcurrent, running: now.length },
     organisation: view.mode === 'squad' ? { kind: 'team', decisions, notes, members: view.agents.filter(a => a.role === 'member').length }
@@ -165,7 +166,7 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
     const sessionFile = join(stateDir(workspace), 'sessions.json')
     const sessions_ = new Map(existsSync(sessionFile) ? Object.entries(JSON.parse(readFileSync(sessionFile, 'utf8'))) : [])
     const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), record, onEvent,
-      skills, profiles, sessions: sessions_, saveSessions: () => writeFileSync(sessionFile, JSON.stringify(Object.fromEntries(sessions_))) })
+      skills, profiles, fallback: accesses.length > 1 && (routing?.policy ?? 'first') !== 'fixed', sessions: sessions_, saveSessions: () => writeFileSync(sessionFile, JSON.stringify(Object.fromEntries(sessions_))) })
     // Calls left in flight by a previous run have no process any more.
     for (const a of view().inFlight()) must('engine', 'activation.finish', { activation: a.id, outcome: 'ended', usage: null })
 
@@ -185,7 +186,7 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
       if (r.ok) for (const e of r.events ?? []) onEvent({ type: 'journal', event: e.type, payload: e.payload })
       return r
     } }
-    const runtime = createRuntime({ engine: watched, adapter, mission, policy, capabilities: adapter.capabilities(), interactive: true, deadlineMs: 900000, fingerprint: path => { try { return snapshot(workspace).get(path) ?? null } catch { return null } } })
+    const runtime = createRuntime({ engine: watched, adapter, mission, policy, capabilities: adapter.capabilities(), unavailable: () => adapter.state.exhausted, interactive: true, deadlineMs: 900000, fingerprint: path => { try { return snapshot(workspace).get(path) ?? null } catch { return null } } })
     signal?.addEventListener('abort', () => {
       adapter.state.halted = signal.reason === 'pause' ? 'paused' : 'stopped by the user'
       adapter.cancelAll()

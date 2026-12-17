@@ -66,7 +66,7 @@ test('the view: the extension activates, the page asks, and the engine answers (
   const handlers = {}
   const answers = ['Autoriser']
   const warnings = []
-  const config = (section) => ({ get: (k) => undefined, inspect: () => undefined })
+  const config = (section) => ({ get: (k) => k === 'root' ? root : undefined, inspect: () => undefined })
   const webview = { options: {}, cspSource: 'csp', asWebviewUri: u => u, postMessage: m => { posted.push(m); return Promise.resolve(true) }, onDidReceiveMessage: f => { handlers.message = f }, set html(v) { handlers.html = v } }
   const Uri = { file: p => ({ fsPath: p, toString: () => p }), joinPath: (b, ...p) => ({ fsPath: join(b.fsPath ?? b, ...p), toString: () => join(b.fsPath ?? b, ...p) }), parse: s => ({ fsPath: s }) }
   let provider

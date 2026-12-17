@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 OUT="${MYRMIND_OUT:-$ROOT/dist}"
-cleanup() { rm -rf vscode/engine vscode/LICENSE; }
+cleanup() { rm -rf "$ROOT/vscode/engine" "$ROOT/vscode/LICENSE"; }
 trap cleanup EXIT
 cleanup
 rm -f vscode/root.txt   # points to this machine: must not be shipped (install-extension.sh writes it again)

@@ -67,3 +67,23 @@ test('nothing is written outside the task, nor in files that may hold secrets', 
   assert.equal(refused(dir, 'new/file.js', ['./']), null)
   assert.deepEqual(listing(dir), ['sum.sh'])
 })
+
+test('a quota used up: another declared access takes over when the policy allows it; a fixed policy, or a single access, stops with the reason', async () => {
+  const out = () => { throw Object.assign(new Error('You have hit your usage limit'), { limit: true }) }
+  const asked = { a: 0, b: 0 }
+  const two = [{ id: 'a', backend: 'fake', model: 'none', answer: () => { asked.a++; return out() } }, { id: 'b', backend: 'fake', model: 'none', answer: o => { asked.b++; return answer([])(o) } }]
+  const dir = project()
+  const done = await runMission({ workspace: dir, mode: 'agent', objective: 'make sum.sh add', accesses: two })
+  assert.equal(asked.a, 1, 'the exhausted access is asked once, then no more')
+  assert.ok(asked.b >= 1, `the other took over: ${done.halted}`)
+  assert.equal(done.halted, null)
+  assert.match(readFileSync(join(dir, 'sum.sh'), 'utf8'), /\+/)
+  // fixed policy: no silent substitute
+  asked.a = asked.b = 0
+  const fixed = await runMission({ workspace: project(), mode: 'agent', objective: 'make sum.sh add', accesses: two, routing: { policy: 'fixed', fixed: 'a' } })
+  assert.match(String(fixed.halted), /usage limit/); assert.equal(asked.b, 0)
+  // a single access: nothing to take over
+  asked.a = 0
+  const single = await runMission({ workspace: project(), mode: 'agent', objective: 'make sum.sh add', accesses: [two[0]] })
+  assert.match(String(single.halted), /usage limit/); assert.equal(asked.a, 1)
+})

@@ -86,14 +86,17 @@ const ASK = {
   reply: 'Answer the request in your messages, briefly and concretely.', consolidate: 'Summarise what has been established, briefly, without adding anything.',
 }
 
+/** What the earlier orchestration policy asked of every agent, kept short because it is paid for in every call. */
+const RULES = 'Write in the language of the user\'s request. Stop when the objective is met: no extra polishing, no second check of what was already checked. Never ask for a fact you can find in the project; for a clear task state your assumptions in one line and go on.'
 const LOST = /no conversation found|no rollout found|session .*(not found|expired|does not exist)|could not (?:resume|find) (?:the )?(?:session|conversation)/i
 
 /**
  * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string,
- *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null}} options
+ *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(query?: string): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null, fallback?: boolean}} options
+ *  fallback: when an access has used up its quota, the others (the ones the user declared and the routing policy allows) may take over; else the mission stops.
  *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
  */
-export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null }) {
+export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null, fallback = false }) {
   const running = new Map()
   const ended = new Set()
   const finished = []
@@ -102,7 +105,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
   /** @type {Map<string, string[]>} task → files it delivered */
   const touched = new Map()
   let wake = () => {}
-  const state = { halted: /** @type {string|null} */ (null) }
+  const state = { halted: /** @type {string|null} */ (null), exhausted: /** @type {Set<string>} */ (new Set()) }
 
   async function tests(label) {
     const copy = mkdtempSync(join(tmpdir(), 'myrmind-tests-'))
@@ -163,7 +166,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "tasks": sub-problems that need their own task, usually none.` : '',
       refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : '',
       delivered.length ? `Files delivered: ${delivered.join(', ')}` : '',
-      skills?.catalogue() ?? '',
+      kind === 'verify' ? '' : RULES,
+      skills?.catalogue(`${call.prompt ?? ''} ${call.brief ?? ''}`) ?? '',
       kind === 'plan' || kind === 'planDirected' || kind === 'direct' ? profiles?.sheet() ?? '' : '',
       kind === 'work' ? profiles?.workRules?.() ?? '' : '',
       `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, shown.text].filter(Boolean).join('\n\n')
@@ -279,7 +283,12 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
         .then(done => {
           const { why, ...result } = /** @type {any} */ (done)
           // After a failure of the access nothing more is asked: repeating it would spend calls for the same answer.
-          if (why) { state.halted = why; onEvent({ type: 'failure', activation: call.activation, why }) }
+          const access = String(call.configuration?.group ?? call.model)
+          if (why && /** @type {any} */ (done).status === 'limit' && fallback && Object.keys(backends).some(id => id !== access && !state.exhausted.has(id))) {
+            // A quota used up is not a failure of the others: they may be asked, by the routing policy, and the journal says so.
+            state.exhausted.add(access)
+            onEvent({ type: 'fallback', activation: call.activation, from: access, why })
+          } else if (why) { state.halted = why; onEvent({ type: 'failure', activation: call.activation, why }) }
           running.delete(call.activation)
           ended.add(call.activation)
           finished.push({ activation: call.activation, ...result })

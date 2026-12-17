@@ -83,3 +83,11 @@ modale à chaque fois** (testé) ; jamais d'élargissement silencieux. Divergenc
   comptes des clients (le texte passe par le prompt). Protocoles API autres que chat/completions : conservés, non proposés.
 - `cyber-breaker/` (jeu d'un ancien essai) et `experiments/` sont laissés tels quels, hors périmètre.
 - `scripts/package-marketplace.sh` modifié (moteur réduit, sortie `MYRMIND_OUT`) mais **non exécuté**.
+
+## 9. Vérifications demandées après validation (0.3.66)
+
+1. **Journal** : l'onglet Resources donne par appel l'heure, l'agent, l'action, l'entrée, le cache, la sortie, le coût pondéré et la durée, avec un bouton de copie ; le journal d'événements du cœur est complet et rejouable.
+2. **Compétences** : injectées seulement si leur nom ou leur objet recoupe la demande (6 au plus, les vôtres avec leur description) ; sans recoupement, zéro octet ajouté. Le texte reste lisible à la demande.
+3. **Repli** : une limite atteinte marque l'accès comme épuisé ; le routage peut en choisir un autre déjà déclaré et admissible, jamais sous la politique `fixed`, jamais hors de vos accès ni de vos permissions ; sinon arrêt avec la raison. Journalisé et testé.
+4. **Politique d'orchestration** : règles utiles reprises dans les prompts (voir la matrice) ; la proposition d'équipe soumise à approbation n'est pas reprise.
+5. **Packaging** : `scripts/package-marketplace.sh` exécuté (sortie en dossier de travail, rien publié) : paquet de 213 fichiers / 601 Ko, vérifié par `test-package.mjs`, aucune référence à l'ancien moteur. Défaut trouvé et corrigé : le nettoyage final ne retirait pas `vscode/engine` (chemin relatif après `cd`).

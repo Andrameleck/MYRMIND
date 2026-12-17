@@ -37,14 +37,24 @@ export function sources() {
 
 export const count = () => { const total = sources().size; const custom = list().length; return { total, included: total - custom, custom } }
 
-/** What every agent is told, kept short because it is paid for in every call: the user's own skills with what each is for, the
- *  included ones by name only. The text of any of them is one "read" away. */
-export function catalogue() {
+const STOP = new Set(['about', 'after', 'agent', 'before', 'build', 'change', 'check', 'class', 'code', 'create', 'every', 'files', 'first', 'which', 'their', 'there', 'these', 'those', 'using', 'where', 'while', 'with', 'would', 'should', 'users', 'wants', 'write', 'task', 'tasks', 'work', 'project', 'needs', 'make', 'when', 'that', 'this', 'from', 'into', 'have', 'user', 'does', 'the', 'and', 'for', 'are', 'any', 'you', 'not', 'its', 'one', 'all', 'can', 'use', 'run', 'new', 'but', 'has', 'was', 'how', 'who'])
+const words = text => new Set(String(text).toLowerCase().match(/[a-z][a-z]{2,}/g)?.filter(w => !STOP.has(w)).map(w => w.replace(/s$/, '').slice(0, 6)) ?? [])
+
+/** What an agent is told, only when it bears on what it is asked, because it is paid for in every call: the skills whose name
+ *  or purpose shares words with the request (yours with what each is for, the included ones by name), six at most. Nothing
+ *  else is mentioned; the text of any skill is one "read" away. */
+export function catalogue(query = '') {
+  const asked = words(query)
+  if (!asked.size) return ''
   const mine = new Set(list().map(s => s.name))
-  const rows = [...sources()].filter(([name]) => mine.has(name)).slice(0, MAX_LISTED).map(([name, dir]) => { try { return `- ${name}: ${describe(dir).slice(0, 100) || '(no description)'}` } catch { return `- ${name}` } })
-  const included = [...sources().keys()].filter(n => !mine.has(n)).slice(0, MAX_LISTED)
-  if (!rows.length && !included.length) return ''
-  return `Skills (to read one, put "skill:<name>" in "read"):${rows.length ? `\n${rows.join('\n')}` : ''}${included.length ? `\nIncluded: ${included.join(', ')}` : ''}`
+  const scored = [...sources()].map(([name, dir]) => {
+    let what = ''
+    try { what = describe(dir) } catch {}
+    const own = words(`${name.replace(/-/g, ' ')} ${what}`)
+    return { name, what, own: mine.has(name), score: [...own].filter(w => asked.has(w)).length }
+  }).filter(s => s.score > 0).sort((x, y) => y.score - x.score || Number(y.own) - Number(x.own)).slice(0, 6)
+  if (!scored.length) return ''
+  return `Skills that may help (to read one, put "skill:<name>" in "read"):\n${scored.map(s => `- ${s.name}${s.own && s.what ? `: ${s.what.slice(0, 100)}` : ''}`).join('\n')}`
 }
 
 /** The text of a skill, for an agent that asks for it. Only a name of the catalogue opens something. */

@@ -180,7 +180,7 @@ test('skills: the catalogue reaches every mode, an agent asks for a skill like a
   mkdirSync(join(src, 'Bad Name')); writeFileSync(join(src, 'Bad Name', 'SKILL.md'), 'x')
   assert.throws(() => skills.add(join(src, 'Bad Name')), /invalid skill folder name/)
   assert.deepEqual(skills.list(), [{ name: 'tidy-notes', description: 'Keeps notes short' }])
-  assert.match(skills.catalogue(), /- tidy-notes: Keeps notes short/)
+  assert.match(skills.catalogue('tidy the notes'), /- tidy-notes: Keeps notes short/)
   assert.match(skills.text('tidy-notes') ?? '', /one line per fact/)
   for (const hostile of ['../x', '/etc/passwd', 'tidy-notes/../../x', '', 'Tidy', null]) assert.equal(skills.text(hostile), null, String(hostile))
   // the adapter: every call carries the catalogue, whatever the mode, and 'read' accepts skill:<name>
@@ -191,16 +191,20 @@ test('skills: the catalogue reaches every mode, an agent asks for a skill like a
   const answers = [{ ...empty, read: ['skill:tidy-notes', 'skill:nope', 'skill:../x'] }, empty]
   const adapter = createAgentAdapter({ workspace: dir, backends: { x: fakeBackend({ answer: o => { prompts.push(o.prompt); return answers.shift() } }) }, skills })
   for (const action of ['produce', 'explore']) {
-    adapter.start({ activation: `act-${action}`, agent: 'a', task: 't', action, kind: 'cognitive', model: 'x', prompt: 'p', writeSet: ['./'], revision: 1, configuration: { group: 'x', modality: 'managed' } })
+    adapter.start({ activation: `act-${action}`, agent: 'a', task: 't', action, kind: 'cognitive', model: 'x', prompt: 'please tidy the notes', writeSet: ['./'], revision: 1, configuration: { group: 'x', modality: 'managed' } })
     let done = null
     while (!done) done = await adapter.next(Date.now() + 1000)
     if (action === 'produce') answers.push(empty)
   }
-  assert.match(prompts[0], /Skills \(to read one[\s\S]*- tidy-notes: Keeps notes short/, 'the catalogue is in the first prompt')
+  assert.match(prompts[0], /Skills that may help[\s\S]*- tidy-notes: Keeps notes short/, 'the catalogue is in the first prompt')
   assert.match(prompts[1], /--- skill:tidy-notes\n[\s\S]*one line per fact/, 'asked like a file')
   assert.match(prompts[1], /--- skill:nope\n\(no such skill\)/)
   assert.match(prompts[1], /--- skill:\.\.\/x\n\(no such skill\)/)
-  assert.ok(prompts.every(p => p.includes('tidy-notes')), 'every mode and action sees it')
+  assert.ok(prompts.every(p => p.includes('tidy-notes')), 'every mode and action sees it when it bears on the request')
+  // selective: an unrelated request carries nothing about skills, and at most six are ever listed
+  assert.equal(skills.catalogue('rename the database column'), '')
+  assert.equal(skills.catalogue(''), '')
+  assert.ok(skills.catalogue('tidy notes').split('\n').length <= 7)
   skills.remove('tidy-notes')
   assert.deepEqual(skills.list(), [])
   // links: only links to our folders are ever replaced or removed

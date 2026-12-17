@@ -1,5 +1,8 @@
 # The four modes
 
+> **Historical.** This document describes the original implementation (dsh, forum server). The four modes now run on one engine: see [conception-modes.md](conception-modes.md) and [architecture.md](architecture.md).
+
+
 MYRMIND runs one orchestrator model in one of four organisations, chosen under the message box
 (`orchestrator.mode`: `agent`, `subagents`, `squad`, `hive`; `hive` when unset, `lib/config.js:27-32`). The default says
 nothing about performance: no benchmark has compared the modes ([benchmark.md](benchmark.md)).

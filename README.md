@@ -2,7 +2,7 @@
 <h1 align="center">MYRMIND</h1>
 <p align="center"><i>Exploring how AI agents work better together.</i></p>
 
-MYRMIND is an open-source, experimental **multi-agent orchestration framework** for VS Code. It runs and compares four
+MYRMIND is an open-source **multi-agent orchestration extension** for VS Code. It runs and compares four
 organisations of AI agents (Solo, Delegation, Team, Hive) built from the models you declare: subscriptions, paid or free
 APIs, local servers. The organisation of the agents, their communication and the allocation of resources are treated as
 variables to study, not as settled good practice.
@@ -27,65 +27,41 @@ The objective is to investigate which organisational structures provide the best
 
 ## The four modes
 
-You choose the mode under the message box. **Hive is the default setting**, which says nothing about its performance.
+You choose the mode under the message box. All four run on **one engine**: a deterministic core (events, proofs, budget,
+journal) and four strategies that only decide who does what.
 
 | | **Solo** | **Delegation** | **Team** | **Hive** |
 |---|---|---|---|---|
-| In short | one agent does the work | independent tasks run in parallel | members with roles talk on a forum | agents pull tasks from a shared graph and check each other |
-| Allocation | none | orchestrator splits and picks models | orchestrator assigns roles and files | server hands out ready tasks by model tier |
-| Communication | none | orchestrator ↔ agent | direct forum messages | traces in a shared state, short talks |
-| Shared memory | none | none | thread, spec, tickets, lessons | state, traces, spec, tickets, lessons |
-| Independent check | none | orchestrator (asked) | asked | different declared agent name (enforced) |
+| In short | one agent does the work | independent tasks run in parallel | members with posts, assigned and arbitrated | peers that organise themselves by signals |
+| Allocation | none | an orchestrator splits and picks models | an orchestrator assigns posts and files | the core hands out ready tasks |
+| Communication | none | orchestrator ↔ agent | typed messages, threads with limits | traces in a shared state |
+| Independent check | a test, or you | the orchestrator | asked | a different agent (enforced) |
 
-How each mode works, with diagrams and the source line of each rule: [docs/modes.md](docs/modes.md). Which rules the code
-enforces and which it only asks of the models: [docs/architecture.md](docs/architecture.md#enforced-or-asked).
-
-## MYRMIND and dsh
-
-MYRMIND is a layer on [dsh (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness), an MIT-licensed agent
-runtime that runs models, edits files, sandboxes commands, launches sub-agents and offers agent teams. dsh does not need
-MYRMIND; if you are happy to configure dsh and need none of the following, use dsh directly.
-
-| MYRMIND adds | Status |
-|---|---|
-| Choice of organisation per mission | code (four modes) |
-| Model chosen per task from declared profiles | prompt for Delegation and Team, code for Hive tiers |
-| Typed messages, debate limits, mixed-provider rule | code (forum server) |
-| Spec, tickets and lessons handed from one team to the next | code writes the files, prompt asks agents to use them |
-| A different declared agent name checks every delivery | code, Hive only |
-| Tokens per agent and subscription quotas in VS Code | code |
-| Setup as a VS Code extension | code |
+The rules of each mode: [docs/conception-modes.md](docs/conception-modes.md). The engine, its proofs and its journal:
+[docs/architecture.md](docs/architecture.md).
 
 ## Installation
 
-Marketplace: install [Node.js](https://nodejs.org) ≥ 20 and dsh (`npm install -g @deepseek-ai/dsh@0.2.2-rc.5`), then
-install **MYRMIND** from the Extensions view. From the repository:
+Install **MYRMIND** from the Extensions view, with [Node.js](https://nodejs.org) 22.13 or later on your machine (the
+extension looks for it and never installs it). From the repository:
 
 ```bash
-node lib/starter.js               # empty configuration: add providers in the ⚙ tab
-npm install
-scripts/setup-profile.sh          # dsh profiles and runtimes
-scripts/install-agent-tools.sh    # skills and forum server, per account
 scripts/install-extension.sh      # packages and installs the extension, then reload VS Code
 ```
 
-Details and requirements: [docs/installation.md](docs/installation.md). Providers and models:
-[docs/configuration.md](docs/configuration.md).
+Then open the view, **Settings**, and declare a provider and a model (a subscription client signed in with a login of
+MYRMIND's own, or an API). Details: [docs/installation.md](docs/installation.md), [docs/configuration.md](docs/configuration.md).
 
 ## Usage
 
-Open a project folder, then click the **MYRMIND** icon or run "MYRMIND: Open". Tabs: **Chat** (orchestrator and agents),
-**Team** (agents, tokens, quotas), **⚙** (policy, providers, models, skills). Conversations are kept in a history and
-can be resumed; a resumed conversation gets its messages back, not its agents. You can write while agents work: the
-comment is read before the orchestrator's next step, and a comment sent after the last step is lost. From the command
-line, run `scripts/dsh.sh` in your project.
+Open a project folder, then click the **MYRMIND** icon or run "MYRMIND: Open". The first time, you are asked where the
+memory of the project lives (in the project, or outside it); nothing is created before your answer. Write what should be
+done, pick a mode, attach files if useful, and send. While a mission runs you can write to it (steering), pause it or stop
+it; the details (agents, tasks, communications, knowledge, resources) are one click away, and every conversation is kept in
+the history. Your decisions (accept, refuse, answer, reopen) are buttons on the tasks that wait for you.
 
-Before a substantial task with open decisions, the orchestrator is instructed to ask up to five numbered questions with a
-recommended answer; in Hive and Team mode it is also instructed to show its plan or team for approval. These are
-instructions, not code ([architecture.md](docs/architecture.md#enforced-or-asked)).
-
-The agents follow [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT; 27 bundled, not affiliated), plus yours
-([configuration.md](docs/configuration.md#your-own-skills)).
+The agents can follow [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT; 27 bundled, not affiliated), plus
+yours ([configuration.md](docs/configuration.md#your-own-skills)).
 
 ## Documentation
 
@@ -103,28 +79,26 @@ The agents follow [Matt Pocock's skills](https://github.com/mattpocock/skills) (
 
 | Path | Contents |
 |---|---|
-| `config/providers.json` | single source: providers, models, orchestrator (local, not in git) |
-| `lib/` | configuration generation, presets, quotas, health, keys, skills |
-| `dsh/` | orchestrator policies and dsh patches (some files generated) |
-| `forum/` | forum MCP server (`server.mjs`), Hive (`hive.mjs`), roles |
-| `plugins/` | orchestrator adapter, token metering, mid-turn comments, test model |
-| `vscode/` | the extension (interface, session, first-launch setup) |
-| `scripts/` | installation, launch, packaging, tests |
+| `core/` | the deterministic core: commands, events, proofs, budget, journal (SQLite, `node:sqlite`) |
+| `strategies/` | Solo, Delegation, Team and Hive: policies only |
+| `adapters/` | what runs the models: managed, native and hybrid modalities, backends (Codex, Claude, OpenAI-compatible) |
+| `app/` | services: missions, storage and memory, configuration, keys, quotas, skills, profiles, conversations, attachments |
+| `sim/` | the simulator |
+| `vscode/` | the extension (view, consent, door to the engine) |
+| `scripts/` | installation, packaging, tests |
 
 ## Known limits
 
 - No measured benefit, on quality or tokens.
-- Much of the organisation is prompt, not code ([architecture.md](docs/architecture.md#enforced-or-asked)).
-- Agents share one working folder; file ownership is checked when a team is created, not when files are written.
-- Only Solo has an automated test (one mission against a fake model, on three systems); Delegation, Team and Hive are not covered.
-- A subscription orchestrator resends its whole history at every step (no token streaming, no images).
-- Tested on Linux; macOS and Windows support is recent.
-- Credentials of subscriptions are never extracted or copied; API keys stay outside the repository (`~/.config/curia/keys.env`).
+- Native clients (Codex, Claude) work in a private copy of the project; what they changed is compared with the original and only what a task may write is kept.
+- The OpenAI-compatible backend speaks chat/completions only; providers declared with another protocol are kept in the configuration but not offered.
+- Credentials of subscriptions are never extracted or copied; API keys stay outside the repository and the project (`~/.config/curia/keys.env`).
+- The view has been exercised against a stand-in for VS Code and two real runs of the adapter; it is young.
 
 ## Licence
 
 Copyright (C) 2026 Andrameleck. MYRMIND is free software under the **GNU AGPL v3**: see [LICENSE](LICENSE). If you modify it
 and make it available to users, including over a network, you must give them the modified source under the same licence.
 
-Third-party components: [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh) (MIT); [Matt Pocock's skills](https://github.com/mattpocock/skills)
+Third-party components: [Matt Pocock's skills](https://github.com/mattpocock/skills)
 (MIT); the Share Tech Mono and Source Serif 4 fonts under the SIL OFL (`vscode/media/fonts/OFL.txt`).

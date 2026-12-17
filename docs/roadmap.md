@@ -1,5 +1,8 @@
 # Unimplemented options
 
+> **Historical.** Written for the original implementation; the options below are not implemented and some no longer apply to the single engine.
+
+
 These are proposals, not available settings or commitments. Current behaviour is documented in [modes](modes.md) and [architecture](architecture.md); the [benchmark protocol](benchmark.md) states what can be studied now. No organisational change is justified by a MYRMIND performance result yet.
 
 | Option | Purpose | Dependency, limit or trade-off |

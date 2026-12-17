@@ -1,6 +1,0 @@
-# Test-only overlay: route the main agent to the scripted model of
-# plugins/dsh-llm-script, so '/call <tool>: <prompt>' lines become tool calls.
-- id: agent-default-model
-  config:
-    provider: script
-    model: script

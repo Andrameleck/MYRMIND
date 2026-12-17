@@ -196,7 +196,7 @@ test('skills: the catalogue reaches every mode, an agent asks for a skill like a
     while (!done) done = await adapter.next(Date.now() + 1000)
     if (action === 'produce') answers.push(empty)
   }
-  assert.match(prompts[0], /Skills you can use[\s\S]*- tidy-notes: Keeps notes short/, 'the catalogue is in the first prompt')
+  assert.match(prompts[0], /Skills \(to read one[\s\S]*- tidy-notes: Keeps notes short/, 'the catalogue is in the first prompt')
   assert.match(prompts[1], /--- skill:tidy-notes\n[\s\S]*one line per fact/, 'asked like a file')
   assert.match(prompts[1], /--- skill:nope\n\(no such skill\)/)
   assert.match(prompts[1], /--- skill:\.\.\/x\n\(no such skill\)/)

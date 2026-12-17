@@ -20,7 +20,7 @@ let editing = null
 
 const PERMISSIONS = {
   project: ['Project only', 'The agents work in a copy of the project; MYRMIND applies the changes. Nothing else is reachable.'],
-  auto: ['Auto', 'As “project only”, and the clients of your subscriptions may read the project with their own tools (hybrid).'],
+  auto: ['Approve for me', 'As “project only”, and the clients of your subscriptions may read the project with their own tools (hybrid).'],
   full: ['Full access', 'The clients act with their own tools in a private copy (native). The widest level: pick it only for projects you trust.'],
 }
 const NOTES = { agent: 'One agent decides and does; you validate, or a test does.', subagents: 'An orchestrator does small things itself and hands over parallel work.', squad: 'An orchestrator creates posts, assigns, reinforces and arbitrates.', hive: 'No orchestrator: peers perceive, choose and organise themselves.' }
@@ -310,6 +310,7 @@ function renderQuotas(box) {
 // ---- messages from the extension ----
 function render() {
   running(state.running)
+  $('problem').hidden = !state.problem; $('problem').textContent = state.problem ?? ''
   const p = state.config?.config?.permissions ?? 'project'
   $('permText').textContent = PERMISSIONS[p]?.[0] ?? p
   $('perm').title = `${PERMISSIONS[p]?.[1] ?? ''} Click to change.`

@@ -34,7 +34,8 @@ function activate(context) {
   // The memory of the project changes under the view when an agent or the person edits it outside.
   for (const pattern of ['**/.myrmind/**/*.md']) {
     const watcher = vscode.workspace.createFileSystemWatcher(pattern)
-    const push = () => panel.refresh().catch(() => {})
+    let timer
+    const push = () => { clearTimeout(timer); timer = setTimeout(() => panel.refresh().catch(() => {}), 1500) }
     context.subscriptions.push(watcher, watcher.onDidCreate(push), watcher.onDidChange(push), watcher.onDidDelete(push))
   }
 }

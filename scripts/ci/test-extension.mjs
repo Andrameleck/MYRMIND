@@ -13,7 +13,7 @@ const root = resolve(import.meta.dirname, '..', '..')
 const require = createRequire(import.meta.url)
 const load = Module._load
 Module._load = (request, ...rest) => request === 'vscode' ? {} : load(request, ...rest)
-const experimental = require(join(root, 'vscode', 'engine.js'))
+const engineDoor = require(join(root, 'vscode', 'engine.js'))
 
 const server = http.createServer((req, res) => {
   let body = ''
@@ -31,9 +31,9 @@ test('a mission runs in its own process, waits for the decision and ends on it',
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   const workspace = mkdtempSync(join(tmpdir(), 'myrmind-x-'))
   writeFileSync(join(workspace, 'README'), 'x\n')
-  const node = experimental.findNode()
+  const node = engineDoor.findNode()
   const events = []
-  const ask = request => experimental.call(node, root, { workspace, ...request }, e => events.push(e)).done
+  const ask = request => engineDoor.call(node, root, { workspace, ...request }, e => events.push(e)).done
   const accesses = [{ id: 'local', backend: 'openai', model: 'tiny', baseURL: `http://127.0.0.1:${server.address().port}/v1` }]
   // Without a recorded consent, nothing is created in the project.
   await assert.rejects(ask({ op: 'run', mode: 'agent', objective: 'write note.txt', accesses }), /no location for the data of this project is authorised/)
@@ -53,7 +53,7 @@ test('a mission runs in its own process, waits for the decision and ends on it',
 })
 
 test('logins of subscription accesses default to directories of MYRMIND, never the everyday ones', () => {
-  const [codex, api] = experimental.accessesOf([{ id: 'a', backend: 'codex', model: 'm' }, { id: 'b', backend: 'openai', model: 'm' }])
+  const [codex, api] = engineDoor.accessesOf([{ id: 'a', backend: 'codex', model: 'm' }, { id: 'b', backend: 'openai', model: 'm' }])
   assert.match(codex.loginDir, /myrmind/)
   assert.equal(api.loginDir, undefined)
 })
@@ -65,13 +65,14 @@ test('the view: the extension activates, the page asks, and the engine answers (
   const posted = []
   const handlers = {}
   const answers = ['Autoriser']
+  const warnings = []
   const config = (section) => ({ get: (k) => undefined, inspect: () => undefined })
   const webview = { options: {}, cspSource: 'csp', asWebviewUri: u => u, postMessage: m => { posted.push(m); return Promise.resolve(true) }, onDidReceiveMessage: f => { handlers.message = f }, set html(v) { handlers.html = v } }
   const Uri = { file: p => ({ fsPath: p, toString: () => p }), joinPath: (b, ...p) => ({ fsPath: join(b.fsPath ?? b, ...p), toString: () => join(b.fsPath ?? b, ...p) }), parse: s => ({ fsPath: s }) }
   let provider
   const fakeVscode = {
     Uri, ViewColumn: { One: 1 }, ConfigurationTarget: { Global: 1 },
-    window: { showInformationMessage: async () => answers.shift(), showWarningMessage: async () => undefined, registerWebviewViewProvider: (id, p) => { provider = p; return { dispose() {} } }, createWebviewPanel: () => ({ webview, reveal() {}, onDidDispose() {} }), activeTextEditor: null },
+    window: { showInformationMessage: async () => answers.shift(), showWarningMessage: async () => warnings.shift(), registerWebviewViewProvider: (id, p) => { provider = p; return { dispose() {} } }, createWebviewPanel: () => ({ webview, reveal() {}, onDidDispose() {} }), activeTextEditor: null },
     workspace: { workspaceFolders: [{ uri: { fsPath: project } }], isTrusted: true, getConfiguration: config, getWorkspaceFolder: () => null, createFileSystemWatcher: () => ({ dispose() {}, onDidCreate: () => ({ dispose() {} }), onDidChange: () => ({ dispose() {} }), onDidDelete: () => ({ dispose() {} }) }) },
     commands: { registerCommand: () => ({ dispose() {} }) }, env: { clipboard: {}, openExternal() {} },
   }
@@ -95,6 +96,12 @@ test('the view: the extension activates, the page asks, and the engine answers (
     assert.equal(last('state').config.config.permissions, 'project')
     // nothing is created in the project, and nothing is imported, before the person answered about the memory
     assert.ok(!existsSync(join(project, '.myrmind')))
+    const wider = { version: 1, orchestrator: {}, permissions: 'auto', providers: [{ id: 'local', type: 'openai', baseURL: 'http://localhost:1/v1', apiKeyEnv: 'LOCAL_KEY' }], models: [{ id: 'm1', provider: 'local', model: 'q' }] }
+    warnings.push(undefined)
+    await send({ type: 'saveConfig', config: wider })
+    assert.equal(last('state').config.config.permissions, 'project', 'a wider level is not taken without the confirmation')
+    assert.match(last('error').message, /not changed/)
+    warnings.push('Allow')
     await send({ type: 'saveConfig', config: { version: 1, orchestrator: {}, permissions: 'auto', providers: [{ id: 'local', type: 'openai', baseURL: 'http://localhost:1/v1', apiKeyEnv: 'LOCAL_KEY' }], models: [{ id: 'm1', provider: 'local', model: 'q' }] } })
     assert.equal(last('state').config.config.permissions, 'auto')
     assert.deepEqual(last('state').config.accesses.map(a => a.id), ['m1'])
@@ -114,4 +121,39 @@ test('the view: the extension activates, the page asks, and the engine answers (
     await send({ type: 'forget', id: last('state').conversations[0].id })
     await send({ type: 'unknown-message' })
   } finally { Module._load = load; delete process.env.MYRMIND_CONFIG_HOME; delete process.env.MYRMIND_HOME }
+})
+
+test('a follow-up carries a reminder of the conversation, an attachment reaches the model as data, and steering is refused once the mission is over', async () => {
+  const prompts = []
+  const srv = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', d => { body += d })
+    req.on('end', () => {
+      const prompt = JSON.parse(body).messages[0].content; prompts.push(prompt)
+      const work = { read: [], files: [{ path: 'note.txt', content: 'done\n' }], summary: 'wrote the note', lesson: '', blocked: '', tasks: [] }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(prompt.includes('To change files') ? work : { read: [], text: 'ok' }) } }], usage: { prompt_tokens: 100, completion_tokens: 20 } }))
+    })
+  })
+  await new Promise(done => srv.listen(0, '127.0.0.1', done))
+  const workspace = mkdtempSync(join(tmpdir(), 'myrmind-fu-'))
+  writeFileSync(join(workspace, 'README'), 'x\n')
+  const node = engineDoor.findNode()
+  const ask = request => engineDoor.call(node, root, { workspace, ...request }).done
+  const accesses = [{ id: 'local', backend: 'openai', model: 'tiny', baseURL: `http://127.0.0.1:${srv.address().port}/v1` }]
+  await ask({ op: 'storage', action: 'authorise', args: { choice: 'project' } })
+  const [att] = await ask({ op: 'attachments.save', files: [{ name: 'spec.txt', data: Buffer.from('The note must say done.').toString('base64') }] })
+  const one = await ask({ op: 'run', mode: 'agent', objective: 'write note.txt', accesses, attach: [att.name] })
+  assert.ok(prompts.some(p => p.includes('Attached by the user') && p.includes('The note must say done.')), 'the attachment is in the prompt, as data')
+  const [conversation] = await ask({ op: 'conversations.list' })
+  assert.deepEqual(conversation.missions, [one.mission])
+  assert.equal(conversation.title, 'write note.txt')
+  prompts.length = 0
+  const two = await ask({ op: 'run', mode: 'agent', objective: 'now append a line', accesses, conversation: conversation.id })
+  assert.ok(prompts.some(p => p.includes('Earlier in this conversation') && p.includes('write note.txt')), 'the follow-up knows the earlier request')
+  assert.deepEqual((await ask({ op: 'conversations.list' }))[0].missions, [one.mission, two.mission])
+  await ask({ op: 'decide', mission: two.mission, decision: { action: 'stop' } })
+  await assert.rejects(ask({ op: 'steer', mission: two.mission, text: 'too late' }), /over/)
+  await assert.rejects(ask({ op: 'run', mode: 'agent', objective: 'x', accesses, attach: ['../../etc/passwd'] }), /unknown attachment/)
+  srv.close()
 })

@@ -1,4 +1,4 @@
-# Builds the Marketplace package, then installs it and runs a mission on each system.
+# Builds the Marketplace package, then checks it on each system, and tests the engine.
 name: test
 on:
   push:
@@ -43,13 +43,8 @@ jobs:
           else python -m zipfile -e dist/*.vsix unzipped
           fi
         shell: bash
-      # the user installs dsh; the extension only looks for it
-      - run: npm install -g @deepseek-ai/dsh@0.2.2-rc.5
-      - run: node scripts/ci/test-hive.mjs
-      - run: node scripts/ci/test-limits.mjs
-      - run: node scripts/ci/test-solo.mjs
-      - run: node scripts/ci/test-extension.js unzipped/extension
-  # The new core (no model, not yet in the package): types, invariants, simulator. Needs Node.js 22.13 or later.
+      - run: node scripts/ci/test-package.mjs unzipped/extension
+  # The single engine (no model): types, invariants, simulator, services, extension. Needs Node.js 22.13 or later.
   core:
     runs-on: ubuntu-latest
     timeout-minutes: 15

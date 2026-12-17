@@ -1,22 +1,16 @@
 {
   "name": "curia",
   "version": "0.1.0",
-  "description": "MYRMIND — experimental framework to compare organisations of AI agents across providers",
+  "description": "MYRMIND — orchestrate AI agents on your project: Solo, Delegation, Team and Hive on one engine",
   "scripts": {
-    "config": "node lib/config.js",
-    "smoke": "bash scripts/smoke-test.sh"
+    "typecheck": "npm run --prefix tools/typecheck check",
+    "test": "node --test scripts/ci/"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "keywords": [],
   "author": "Andrameleck",
   "license": "AGPL-3.0-only",
-  "private": true,
-  "dependencies": {
-    "@deepseek-ai/dsh": "^0.2.2-rc.5"
-  },
-  "devDependencies": {
-    "pnpm": "^12.26.0"
-  }
+  "private": true
 }

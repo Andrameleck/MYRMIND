@@ -55,6 +55,9 @@ function create(context, { engine, memory }) {
 
   async function snapshot(extra = {}) {
     const dir = folder()
+    // Node.js is the user's: it is looked for, never installed. Without it the engine can not start.
+    try { node() } catch (e) { return { type: 'state', version: context.extension.packageJSON.version, folder: dir ?? null, folders: roots(), running: false, missions: [], conversations: [], archived: [], current: [], config: null, storage: null,
+      problem: `${e.message} Install it from https://nodejs.org (or with your package manager), then reopen this view.`, ...extra } }
     const base = { type: 'state', version: context.extension.packageJSON.version, folder: dir ?? null, folders: roots(), running: !!running, runningMission, test: setting(vscode, 'testCommand') ?? '',
       settings: configuration(), overrides: setting(vscode, 'accesses') ?? [], ...extra }
     let known = null
@@ -125,7 +128,17 @@ function create(context, { engine, memory }) {
     attachData: m => attached(m.files),
     attachUris: m => attached(m.uris.map(u => ({ path: vscode.Uri.parse(u, true).fsPath }))),
     // Configuration: providers and models, permissions, keys, quotas, skills, profiles.
-    saveConfig: async m => { await ask({ op: 'config.save', config: m.config }); post({ type: 'saved' }); return refresh() },
+    // A wider level of permission is never taken silently: the person confirms it, each time it is raised.
+    saveConfig: async m => {
+      const RANK = { project: 0, auto: 1, full: 2 }
+      const before = (await ask({ op: 'config.get' })).config.permissions ?? 'project'
+      const after = m.config?.permissions ?? before
+      if ((RANK[after] ?? 0) > (RANK[before] ?? 0)) {
+        const what = after === 'full' ? 'Let the clients of your subscriptions act with their own tools in a private copy of the project?' : 'Let the clients of your subscriptions read the project with their own tools?'
+        if (await sure(`${what} Changes still go through MYRMIND's checks. You can lower this level at any time.`, 'Allow') !== 'Allow') { post({ type: 'error', message: 'The permission level was not changed.' }); return refresh() }
+      }
+      await ask({ op: 'config.save', config: m.config }); post({ type: 'saved' }); return refresh()
+    },
     saveKey: async m => { await ask({ op: 'keys.save', name: m.name, value: m.value }); return refresh() },
     deleteKey: async m => { await ask({ op: 'keys.delete', name: m.name }); return refresh() },
     quotas: async () => post({ type: 'quotas', quotas: await ask({ op: 'quotas' }) }),

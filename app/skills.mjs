@@ -37,10 +37,14 @@ export function sources() {
 
 export const count = () => { const total = sources().size; const custom = list().length; return { total, included: total - custom, custom } }
 
-/** What every agent is told: the names and what each is for, never more than a short list. */
+/** What every agent is told, kept short because it is paid for in every call: the user's own skills with what each is for, the
+ *  included ones by name only. The text of any of them is one "read" away. */
 export function catalogue() {
-  const rows = [...sources()].slice(0, MAX_LISTED).map(([name, dir]) => { try { return `- ${name}: ${describe(dir) || '(no description)'}` } catch { return `- ${name}` } })
-  return rows.length ? `Skills you can use (to read one, put "skill:<name>" in "read"):\n${rows.join('\n')}` : ''
+  const mine = new Set(list().map(s => s.name))
+  const rows = [...sources()].filter(([name]) => mine.has(name)).slice(0, MAX_LISTED).map(([name, dir]) => { try { return `- ${name}: ${describe(dir).slice(0, 100) || '(no description)'}` } catch { return `- ${name}` } })
+  const included = [...sources().keys()].filter(n => !mine.has(n)).slice(0, MAX_LISTED)
+  if (!rows.length && !included.length) return ''
+  return `Skills (to read one, put "skill:<name>" in "read"):${rows.length ? `\n${rows.join('\n')}` : ''}${included.length ? `\nIncluded: ${included.join(', ')}` : ''}`
 }
 
 /** The text of a skill, for an agent that asks for it. Only a name of the catalogue opens something. */

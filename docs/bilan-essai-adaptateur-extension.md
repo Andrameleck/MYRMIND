@@ -25,6 +25,10 @@ Correction produite : `export const sum = (a, b) => a + b`. Mission `SUCCESS`, t
 - Journal (20 types d'événements) : `routing.decided`, `context.built`, `session.used`, 2 × `changes.recorded`, `task.delivered`, `task.accepted`, `claim.asserted` + `evidence.attached` (preuve `verdict`, force 3) + `claim.reviewed` (`executable_test`), `claim.status`, `claim.promoted` (portée projet), `mission.closed`.
 - Rapport complet : `trial-report.json` dans le projet jetable (`/tmp/myrmind-trial-pFBHVT`, dossier temporaire).
 
+## Écart de tokens : 9 984 + 105 = 10 089, comptés 10 509
+
+Les 420 tokens d'écart sont la **pondération** du budget, pas une erreur de mesure : `core/resources.mjs` pèse les tokens `entrée × 1 + cache lu × 0,1 + cache écrit × 1 + sortie × 5` (une sortie coûte plus cher qu'une entrée). Ici : 9 984 + 5 × 105 = **10 509** ; l'écart est 4 × 105 = 420 (les 105 tokens de sortie comptés 5 fois au lieu d'une, soit 4 de plus chacun). Vérifié sur le journal par `vscode-trial.mjs collect` (`checkCharged`). Le budget de 40 000 est donc exprimé en tokens pondérés, pas en tokens bruts ; l'interface doit afficher les deux.
+
 ## Défauts rencontrés et corrections
 
 1. **Contrôle préalable faux positif** (corrigé, commité) : il affichait « Ready » sans connexion (il testait l'existence du dossier, et « logged in » dans « Not logged in »).

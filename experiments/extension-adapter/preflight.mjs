@@ -1,7 +1,7 @@
 // Verifies, without any call to a model, that the adapter the extension uses is ready for its first real validation.
 // It reads the state of the machine and the project; it creates nothing and calls nothing.
 // Run: NODE_NO_WARNINGS=1 node experiments/extension-adapter/preflight.mjs <project> [codex|claude]
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ import { VERIFIED } from '../../adapters/backends/codex.mjs'
 
 const [project, client = 'codex'] = process.argv.slice(2)
 if (!project) { console.error('usage: preflight.mjs <project> [codex|claude]'); process.exit(2) }
-const run = (cmd, args, env = {}) => { try { return execFileSync(cmd, args, { encoding: 'utf8', env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000 }).trim() } catch (e) { return `ERROR ${String(/** @type {any} */ (e).stderr ?? e).trim().slice(0, 120)}` } }
+const run = (cmd, args, env = {}) => { const r = spawnSync(cmd, args, { encoding: 'utf8', env: { ...process.env, ...env }, timeout: 15000 }); return r.error || r.status !== 0 ? `ERROR ${String(r.error ?? r.stderr ?? '').trim().slice(0, 120)}` : `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() }
 const login = join(homedir(), '.local', 'share', 'myrmind', client === 'codex' ? 'codex-home' : 'claude-config')
 const checks = [
   ['sandbox (bubblewrap) works', confined()],

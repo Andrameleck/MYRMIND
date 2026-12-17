@@ -4,7 +4,12 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import * as attachments from './attachments.mjs'
 import * as conversations from './conversations.mjs'
+import { describe, open } from './mission.mjs'
 import * as keys from './keys.mjs'
+import { listModels } from './models.mjs'
+import { readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import * as profiles from './profiles.mjs'
 import * as quota from './quota.mjs'
 import * as skills from './skills.mjs'
@@ -24,16 +29,29 @@ export async function operate(op, a = {}) {
     }
     case 'config.save': userconfig.save(a.config); return operate('config.get')
     case 'config.migrate': return userconfig.migrate(Array.isArray(a.sources) ? a.sources.map(String) : [])
+    case 'presets': return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'presets.json'), 'utf8'))
+    case 'models.list': return listModels(a.address, a.apiKeyEnv, a.api)
     case 'keys.save': keys.saveKey(String(a.name), String(a.value)); return { keys: keys.listKeys().map(k => k.name) }
     case 'keys.delete': keys.deleteKey(String(a.name)); return { keys: keys.listKeys().map(k => k.name) }
     case 'quotas': return quota.quotas((userconfig.load() ?? EMPTY).providers)
-    case 'skills.list': return { skills: [...skills.sources()].map(([name, dir]) => ({ name, custom: dir.startsWith(skills.customDir()) })), count: skills.count() }
+    case 'skills.list': return { skills: [...skills.sources()].map(([name, dir]) => ({ name, custom: dir.startsWith(skills.customDir()) })), mine: skills.list(), count: skills.count() }
     case 'skills.add': return { added: skills.add(String(a.folder)), count: skills.count() }
     case 'skills.remove': skills.remove(String(a.name)); return { count: skills.count() }
     case 'profiles.list': return { roles: profiles.roles(), skipped: profiles.userProfiles().skipped, own: profiles.userProfiles().roles.map(r => r.id) }
     case 'profiles.save': profiles.save(a.role); return operate('profiles.list')
     case 'profiles.remove': profiles.remove(String(a.id)); return operate('profiles.list')
-    case 'conversations.list': return conversations.list(workspace, { archived: !!a.archived })
+    case 'conversations.list': {
+      const list = conversations.list(workspace, { archived: !!a.archived })
+      if (!a.summary || !list.length) return list
+      // For the history: what each cost and which organisations it used.
+      const engine = open(workspace)
+      try {
+        return list.map(c => {
+          const seen = c.missions.map(m => { try { return describe(workspace, m, engine) } catch { return null } }).filter(Boolean)
+          return { ...c, tokens: seen.reduce((n, m) => n + Number(m?.budget?.spent ?? 0), 0), modes: [...new Set(seen.map(m => m?.mode))] }
+        })
+      } finally { engine.close() }
+    }
     case 'conversations.get': return conversations.get(workspace, String(a.id))
     case 'conversations.rename': conversations.rename(workspace, String(a.id), a.title); return conversations.list(workspace)
     case 'conversations.archive': conversations.archive(workspace, String(a.id), a.value !== false); return conversations.list(workspace)

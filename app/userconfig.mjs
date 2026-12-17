@@ -31,6 +31,8 @@ export function validate(config) {
   const o = config.orchestrator ?? {}
   if (o.effort !== undefined && !EFFORTS.includes(o.effort)) throw new Error(`effort: ${EFFORTS.join(', ')}`)
   if (o.mode !== undefined && !MODES.includes(o.mode)) throw new Error('mode: agent, subagents, squad or hive')
+  if (o.routing !== undefined && !['adaptive', 'first', 'multi', 'fixed'].includes(o.routing)) throw new Error('routing: adaptive, first, multi or fixed')
+  if (o.modality !== undefined && !['auto', 'managed', 'hybrid', 'native'].includes(o.modality)) throw new Error('modality: auto, managed, hybrid or native')
   if (o.lean !== undefined && typeof o.lean !== 'boolean') throw new Error('lean: true or false')
   if (o.policy !== undefined && (typeof o.policy !== 'string' || o.policy.length > 6000)) throw new Error('policy: a text of at most 6000 characters')
   if (config.permissions !== undefined && !PERMISSIONS.includes(config.permissions)) throw new Error(`permissions: ${PERMISSIONS.join(', ')}`)
@@ -78,7 +80,7 @@ export function accessesOf(config) {
   for (const m of config.models ?? []) {
     const p = (config.providers ?? []).find(x => x.id === m.provider)
     if (!p) continue
-    if (m.disabled) { skipped.push({ id: m.id, why: 'disabled' }); continue }
+    if (m.disabled || m.worker === false) { skipped.push({ id: m.id, why: m.disabled ? 'disabled' : 'turned off' }); continue }
     const common = { id: m.id, model: m.model, ...(m.contextWindow ? { contextWindow: Number(m.contextWindow) } : {}), ...(m.parallel ? { maxParallel: Number(m.parallel) } : {}) }
     if (p.type === 'openai') {
       if (p.api && p.api !== 'openai-completions') { skipped.push({ id: m.id, why: `protocol ${p.api} is not supported yet by the single core (chat/completions only)` }); continue }

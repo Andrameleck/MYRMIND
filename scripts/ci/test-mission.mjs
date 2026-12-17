@@ -87,3 +87,26 @@ test('a quota used up: another declared access takes over when the policy allows
   const single = await runMission({ workspace: project(), mode: 'agent', objective: 'make sum.sh add', accesses: [two[0]] })
   assert.match(String(single.halted), /usage limit/); assert.equal(asked.a, 1)
 })
+
+test('the agents choose their own check: the engine runs it confined and keeps what it measured; no check for text; the user needs no test field', { skip: !confined() }, async () => {
+  const run = async check => {
+    const events = []
+    const dir = project()
+    const out = await runMission({ workspace: dir, mode: 'agent', objective: 'make sum.sh add', onEvent: e => events.push(e), accesses: [{ id: 's', backend: 'fake', model: 'none',
+      answer: o => o.schema.properties.files ? { ...empty, files: [{ path: 'sum.sh', content: 'echo $(( $1 + $2 ))\n' }], summary: 'adds', check } : answer([])(o) }] })
+    return { events: events.filter(e => e.type === 'tests'), out }
+  }
+  const good = await run('[ "$(sh sum.sh 2 3)" = 5 ]')
+  assert.equal(good.events.length, 1); assert.equal(good.events[0].pass, true); assert.match(good.events[0].command, /sum\.sh/)
+  assert.match(JSON.stringify(good.out.tasks), /Check run by the engine/)
+  const bad = await run('[ "$(sh sum.sh 2 3)" = 6 ]')
+  assert.equal(bad.events[0].pass, false)
+  const none = await run('')
+  assert.equal(none.events.length, 0, 'no check proposed, none imposed')
+  // a command that tries to leave its copy changes nothing outside it
+  const dir = project()
+  await runMission({ workspace: dir, mode: 'agent', objective: 'make sum.sh add', accesses: [{ id: 's', backend: 'fake', model: 'none',
+    answer: o => o.schema.properties.files ? { ...empty, files: [{ path: 'sum.sh', content: 'echo $(( $1 + $2 ))\n' }], summary: 'adds', check: 'echo x > escaped.txt; echo y > /tmp/myrmind-escape-probe; curl -m 2 http://example.com' } : answer([])(o) }] })
+  assert.ok(!existsSync(join(dir, 'escaped.txt')), 'the copy is discarded')
+  assert.ok(!existsSync('/tmp/myrmind-escape-probe'), 'nothing is written outside the sandbox')
+})

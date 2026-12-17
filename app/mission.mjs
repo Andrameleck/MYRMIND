@@ -104,6 +104,19 @@ function monitor(engine, view, events) {
       calls: view.activations.filter(x => x.agent === a.id && x.kind !== 'deterministic').length })),
     messages: db.prepare('SELECT id, thread, sender, recipient, intent, content, task, expired FROM messages WHERE mission = ? ORDER BY seq DESC LIMIT 80').all(mission).reverse()
       .map(m => ({ id: m.id, thread: m.thread, from: m.sender, to: m.recipient, intent: m.intent, content: m.content, task: m.task, expired: !!m.expired })),
+    // What each agent used, by resource, over the whole mission (the table below shows only the last calls).
+    usage: (() => {
+      /** @type {Record<string, Record<string, {in: number, cached: number, out: number, calls: number, started: number | null, ended: number | null}>>} */
+      const by = {}
+      for (const a of view.activations) {
+        if (a.kind === 'deterministic') continue
+        const row = ((by[a.agent] ??= {})[a.model] ??= { in: 0, cached: 0, out: 0, calls: 0, started: null, ended: null })
+        row.in += Number(a.usage?.input ?? 0); row.cached += Number(a.usage?.cacheRead ?? 0); row.out += Number(a.usage?.output ?? 0); row.calls++
+        if (Number.isFinite(a.started)) row.started = Math.min(row.started ?? a.started, a.started)
+        if (a.ended) row.ended = Math.max(row.ended ?? 0, Number(a.ended))
+      }
+      return by
+    })(),
     activations: view.activations.slice(-60).map(a => ({ id: a.id, agent: a.agent, task: a.task, action: a.action, resource: a.model, state: a.state, charged: a.charged, measured: !!a.measured,
       at: Number.isFinite(a.started) ? new Date(a.started).toISOString() : null, input: a.usage?.input ?? null, cached: a.usage?.cacheRead ?? null, output: a.usage?.output ?? null,
       ms: a.ended ? Number(a.ended) - Number(a.started) : null, routed: routed.get(a.id) ? { policy: routed.get(a.id).policy, reason: String(routed.get(a.id).reason ?? '').slice(0, 160) } : null })),

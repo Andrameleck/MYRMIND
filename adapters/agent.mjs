@@ -26,7 +26,7 @@ const clean = list => (Array.isArray(list) ? list : []).slice(0, 12).map(d => Ob
 export const SCHEMAS = {
   direct: object({ read: strings, summary: str, directives: { type: 'array', items: DIRECTIVE } }),
   planDirected: object({ read: strings, tasks: { type: 'array', items: TASK }, directives: { type: 'array', items: DIRECTIVE } }),
-  work: object({ read: strings, files: { type: 'array', items: object({ path: str, content: str }) }, summary: str, lesson: str, blocked: str, tasks: { type: 'array', items: TASK } }),
+  work: object({ read: strings, files: { type: 'array', items: object({ path: str, content: str }) }, summary: str, lesson: str, blocked: str, check: str, tasks: { type: 'array', items: TASK } }),
   verify: object({ read: strings, verdict: { type: 'string', enum: ['pass', 'fail'] }, reasons: str }),
   plan: object({ read: strings, tasks: { type: 'array', items: TASK } }),
   say: object({ read: strings, text: str }),
@@ -102,16 +102,19 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
   const finished = []
   const written = new Map()
   const refusals = new Map() // task → why the last check failed
+  /** What the agents' own checks measured, by task: the command, whether it passed, what it said. */
+  const measured = /** @type {Map<string, {command: string, pass: boolean, code: number | null, output: string}>} */ (new Map())
   /** @type {Map<string, string[]>} task → files it delivered */
   const touched = new Map()
   let wake = () => {}
   const state = { halted: /** @type {string|null} */ (null), exhausted: /** @type {Set<string>} */ (new Set()) }
 
-  async function tests(label) {
+  /** Runs a command on a copy of the project, in the sandbox, without network. */
+  async function tests(label, command = String(test)) {
     const copy = mkdtempSync(join(tmpdir(), 'myrmind-tests-'))
     try {
       cpSync(workspace, copy, { recursive: true, verbatimSymlinks: true, filter: from => !['.git', '.myrmind'].includes(from.split('/').at(-1) ?? '') && !PRIVATE.test(from.slice(workspace.length + 1)) })
-      const done = await run(testsArgs(copy, ['/usr/bin/bash', '-c', String(test)]), { timeoutMs: 300000, onStart: kill => running.set(label, { abort: kill }) })
+      const done = await run(testsArgs(copy, ['/usr/bin/bash', '-c', command]), { timeoutMs: 300000, onStart: kill => running.set(label, { abort: kill }) })
       const output = `${done.stdout}${done.stderr}`.slice(-4000)
       record(`${label}-tests.txt`, output)
       return { pass: done.code === 0 && !done.timedOut, output, code: done.code }
@@ -163,9 +166,10 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const shown = show(workspace, [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])], MAX_SHOWN)
     const head = [call.prompt, call.brief, call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize, call.vocabulary,
       'You have no tool and can not run anything. To see files, put their paths in "read" and leave the rest empty: they will be given to you.',
-      kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "tasks": sub-problems that need their own task, usually none.` : '',
+      kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "check": only when the change is software that the project's own tools can test, the one command that proves it (it runs on a copy, in a sandbox, without network); empty for a conversation, an analysis, a search or a text, and whenever no software check applies. Do what the user asked for in validation. "tasks": sub-problems that need their own task, usually none.` : '',
       refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : '',
       delivered.length ? `Files delivered: ${delivered.join(', ')}` : '',
+      call.action === 'verify' && measured.has(String(call.task)) ? `A check run by the engine on a copy (not by the author): \`${measured.get(String(call.task))?.command}\` ${measured.get(String(call.task))?.pass ? 'passed' : `failed (exit ${measured.get(String(call.task))?.code})`}. It shows only what that command covers.\n${measured.get(String(call.task))?.output.slice(-1200)}` : '',
       kind === 'verify' ? '' : RULES,
       skills?.catalogue(`${call.prompt ?? ''} ${call.brief ?? ''}`) ?? '',
       kind === 'plan' || kind === 'planDirected' || kind === 'direct' ? profiles?.sheet() ?? '' : '',
@@ -253,7 +257,19 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     if (delivery.length) onEvent({ type: 'files', task: call.task, ...done.changes })
     const prints = snapshot(workspace, IGNORED)
     const artifacts = delivery.map(p => `${p}@${prints.get(p)?.slice(0, 16)}`)
-    const report = String(answer.summary ?? '').slice(0, 2000)
+    let report = String(answer.summary ?? '').slice(0, 2000)
+    // The author proposes how to check its work; the engine runs it, confined, and keeps what it measured. A command that
+    // the sandbox can not run, or none, leaves the work to the other ways of checking.
+    const wanted = String(answer.check ?? '').trim().slice(0, 300)
+    if (!test && wanted && delivery.length && call.task && confined() && !abort.signal.aborted) {
+      const done = await tests(`${call.activation}-check`, wanted).catch(() => null)
+      if (done) {
+        measured.set(call.task, { command: wanted, pass: done.pass, code: done.code, output: done.output })
+        if (done.pass) refusals.delete(call.task); else refusals.set(call.task, done.output)
+        onEvent({ type: 'tests', activation: call.activation, task: call.task, pass: done.pass, output: done.output.slice(-800), command: wanted })
+        report = `${report}\n[Check run by the engine: \`${wanted}\` ${done.pass ? 'passed' : `failed (exit ${done.code})`}.]`.slice(0, 2400)
+      }
+    }
     return { status: 'ok', usage, output: { artifacts: artifacts.length ? artifacts : [`report:${call.activation}`], fingerprint: JSON.stringify(artifacts.length ? artifacts : report), report,
       ...(answer.blocked ? { blocked: String(answer.blocked).slice(0, 500) } : {}),
       claims: answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : [], discovered: planned } }

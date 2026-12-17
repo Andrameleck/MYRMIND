@@ -134,3 +134,36 @@ test('hostile configurations are refused with a clear message', () => {
   assert.throws(() => uc.validate(null), /an object/)
   assert.ok(!existsSync(join(tmpdir(), 'nonexistent-myrmind')))
 })
+
+test('quotas are read from the clients themselves, without any model call and without exposing a login', async () => {
+  const { chmodSync } = await import('node:fs')
+  const { quotas, clientStatus } = await import('../../app/quota.mjs')
+  const bin = mkdtempSync(join(tmpdir(), 'myrmind-bin-'))
+  const log = join(bin, 'calls.log')
+  // stand-ins of the two clients: a Codex app server and a Claude `-p /usage`
+  writeFileSync(join(bin, 'codex'), `#!/usr/bin/env node
+const fs = require('fs'); fs.appendFileSync(${JSON.stringify(log)}, 'codex ' + process.argv.slice(2).join(' ') + ' home=' + process.env.CODEX_HOME + '\\n')
+require('readline').createInterface({ input: process.stdin }).on('line', l => { const m = JSON.parse(l)
+  if (m.method === 'initialize') console.log(JSON.stringify({ id: 1, result: {} }))
+  if (m.method === 'account/rateLimits/read') console.log(JSON.stringify({ id: 2, result: { rateLimits: { planType: 'plus', primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 1800000000 }, secondary: { usedPercent: 83, windowDurationMins: 10080, resetsAt: 1800500000 } } } })) })`)
+  writeFileSync(join(bin, 'claude'), `#!/usr/bin/env node
+const fs = require('fs'); fs.appendFileSync(${JSON.stringify(log)}, 'claude ' + process.argv.slice(2).join(' ') + '\\n')
+console.log(JSON.stringify({ type: 'result', result: 'Current session: 40% used · resets 5pm\\nCurrent week (all models): 91% used · 3 days elapsed · resets Mon' }))`)
+  chmodSync(join(bin, 'codex'), 0o755); chmodSync(join(bin, 'claude'), 0o755)
+  const saved = process.env.PATH
+  process.env.PATH = `${bin}:${saved}`
+  try {
+    const login = mkdtempSync(join(tmpdir(), 'myrmind-login-'))
+    const out = await quotas([{ id: 'c', type: 'codex', configDir: login }, { id: 'k', type: 'claude', configDir: login }, { id: 'api', type: 'openai', baseURL: 'http://x/v1' }, { id: 'gone', type: 'codex', configDir: join(login, 'nope') }])
+    assert.deepEqual(out[0].windows.map(w => [w.label, w.used]), [['5 h', 12], ['week', 83]])
+    assert.equal(out[0].plan, 'plus')
+    assert.deepEqual(out[1].windows.map(w => [w.label, w.used]), [['5 h', 40], ['week', 91]])
+    assert.deepEqual(out[2], { id: 'api', api: true, local: 'http://x/v1' })
+    assert.equal(out[3].signedOut, true)
+    assert.ok(!existsSync(join(login, 'nope')), 'a missing login folder is not created')
+    const calls = readFileSync(log, 'utf8')
+    assert.ok(!/exec|chat|run|-p (?!\/usage)/.test(calls.replace('app-server', '')), 'only the limits were asked')
+    assert.ok(clientStatus().codex.found && clientStatus().claude.found)
+    assert.ok(!JSON.stringify(out).includes(login), 'no path of a login in the answer')
+  } finally { process.env.PATH = saved }
+})

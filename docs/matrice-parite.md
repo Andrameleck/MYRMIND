@@ -15,7 +15,7 @@
 | 7 | Historique des conversations (liste, reprise, suppression) | `workspaceState.history` | registre des conversations dans la mémoire du projet (liste, reprise, archivage, suppression de l'index, pas de la connaissance) ; import de l'ancien historique | ◻ |
 | 8 | Fournisseurs et modèles en interface | `config/providers.json`, `lib/config.js` | `app/userconfig.mjs` (fichier utilisateur) → accès du socle ; panneau Configuration | ◐ service, validation, migration et tests ; formulaire du panneau à raccorder |
 | 9 | Clés API sécurisées | `~/.config/curia/keys.env` (0600) | `app/keys.mjs` : même fichier, jamais dans un projet, jamais renvoyées à l'interface | ◐ service + tests (`test-userconfig`) ; saisie dans le panneau à raccorder |
-| 10 | Quotas d'abonnement | `lib/quota.js`, `config/quotas.json` | `app/quota.mjs` (Codex, Claude), sans appel cognitif | ◻ |
+| 10 | Quotas d'abonnement | `lib/quota.js`, `config/quotas.json` | `app/quota.mjs` (Codex, Claude), sans appel cognitif | ◐ service et tests (clients de substitution, aucun chemin de connexion renvoyé) ; affichage à raccorder |
 | 11 | Profils d'agents (rôles, grades, efforts, forces/faiblesses de modèle) | `forum/roles.json`, `models[].strengths…` | `app/profiles.mjs` : profils utilisateur + rôles par défaut, lus par les stratégies | ◻ |
 | 12 | Niveaux de permissions (`project`, `auto`, `full`) | `lib/config.js` PERMISSIONS | correspondance restrictive vers les modalités (voir ci-dessous) | ◐ correspondance et tests (`modalitiesOf`, connexion habituelle jamais offerte sans accord) ; sélecteur à raccorder |
 | 13 | Export PDF/HTML du wiki | `vscode/wikiexport.js` | conservé, branché sur le wiki de la mémoire (en dernier) | ◻ |

@@ -64,6 +64,19 @@ Six onglets, les mêmes pour les quatre organisations ; seul le cadre « organis
 - Les fichiers qui ressemblent à des secrets (`.env`, clés, `auth.json`) ne sont ni montrés ni écrits.
 - Les clients Codex et Claude gardent leurs sessions dans le projet et les reprennent par leur identifiant quand la politique `sessions` le demande.
 
+## La mémoire du projet
+
+La mémoire cumulative (connaissances, journaux, agents, reprise, métriques) **appartient au projet**, pas à l'installation de l'extension. Rien n'est créé dans votre projet sans votre accord.
+
+- **Premier usage** : une notification demande « Créer .myrmind/ dans votre projet ? » avec *Autoriser*, *Refuser*, *Plus tard*. Le choix est retenu par projet (et par racine dans un espace de travail à plusieurs projets). *Refuser* n'est pas redemandé ; *Plus tard* l'est une fois par session.
+- **Autoriser** : données dans `<projet>/.myrmind/`. **Refuser ou plus tard** : données dans `~/.local/share/myrmind/projects/<identité>/` (hors dépôt, hors répertoire de l'extension). L'identité est le premier commit Git du projet (elle survit au déplacement et à la copie) ou, hors Git, un hachage du dossier (après un déplacement, le panneau/`relink` rattache la mémoire).
+- **Contenu** : `core.sqlite` (base du Knowledge Engine, journal, agents, états de reprise, métriques), `knowledge/` (wiki Markdown), `config.json` (configuration du projet, jamais un identifiant), `store.json` (format et identité, sans chemin), `backups/` (copies cohérentes), `runs/`, `backup/`. Les homes des clients Codex/Claude, qui peuvent contenir une connexion, sont **hors du projet**.
+- **Git** : MYRMIND ne modifie jamais le `.gitignore` du projet. Une règle propre au dossier `.myrmind/.gitignore` suit la politique choisie : *rien partagé* (défaut), *partager connaissances et configuration* (la base, les journaux, les sessions, les caches restent privés), ou *aucune règle* (déconseillé, avec avertissement si des données privées pourraient être commitées).
+- **Pérennité** : le schéma de la base a sa propre version (6). Une base plus ancienne est migrée après une copie cohérente, en une transaction vérifiée ; un échec laisse la base intacte. Une version plus ancienne de MYRMIND ne touche jamais une base plus récente. Rien n'est réinitialisé à cause d'une version.
+- **Sauvegarde, restauration, export, import** (onglet Configuration, « Memory of this project ») : une restauration garde d'abord ce qu'elle remplace ; l'export Markdown garde la provenance (auteur, mission, conditions, preuves, liens) ; l'import n'accepte rien comme validé : tout arrive en `candidate`, avec l'origine en rapport.
+- **Protection** : les agents n'écrivent jamais dans `.myrmind/` (chemin refusé, absent de la copie privée des clients à outils) ; wiki, preuves, journaux, budgets passent par les services du socle.
+- **Preuves par référence** : un fichier ou une source cités ne soutiennent une assertion que lorsqu'un autre que leur auteur (un autre agent, ou vous) a jugé qu'ils sont pertinents (onglet Knowledge : *Relevant* / *Not relevant*). Les anciennes références cesseront de soutenir leur assertion à la prochaine mise à jour de ses statuts.
+
 ## Limites connues
 
 - **Écriture directe dans le projet.** Travaillez sous Git ; la restauration depuis `backup/` est manuelle.
@@ -73,9 +86,6 @@ Six onglets, les mêmes pour les quatre organisations ; seul le cadre « organis
 - **Client Codex** : seule la version 0.172.0 est acceptée, celle dont le confinement a été vérifié.
 - **Arrêt de VS Code** pendant une mission : les appels en cours sont perdus, la mission se reprend avec « Resume ».
 - **Plafonds** : un appel parti peut dépasser le budget de tokens.
-- **Preuves par référence.** Une assertion qui cite un fichier ou une source devient `supported` sans que le moteur vérifie que la référence existe ni qu'elle démontre quoi que ce soit. Correction prévue :
-  1. exiger pour un fichier son empreinte et les lignes citées, vérifiées par le moteur (existence, et `stale` au changement) ;
-  2. laisser l'assertion `candidate` tant que la pertinence n'a pas été jugée par un autre agent, un test ou vous.
-  Les agents réels ne citent aujourd'hui que des rapports, donc leurs leçons restent `candidate`.
+- **Anciens modes** : ils écrivent encore leur wiki dans `.myrmind/wiki/` sans demander (inchangés, comme convenu) ; le consentement ne concerne que le nouveau socle.
 - **Jamais essayé avec un vrai fournisseur** : les modalités native et hybrid, la reprise de session réelle, les décisions d'organisation par un vrai modèle, le client Claude. Tout est testé avec des modèles de substitution et un faux fournisseur local ; voir le [bilan](bilan-version-experimentale.md).
 - **Panneau** : vérifié dans un navigateur avec les données simulées (rendu, onglets, messages envoyés) ; son aspect avec les thèmes de VS Code et son comportement dans l'extension installée restent à constater par vous.

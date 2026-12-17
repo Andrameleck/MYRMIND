@@ -15,9 +15,10 @@ import { clientArgs, run, confined } from '../../adapters/sandbox.mjs'
 import { fake } from '../../adapters/provider.mjs'
 import { expand } from '../../core/registry.mjs'
 import { route } from '../../core/router.mjs'
+import { authorise } from './core/home.mjs'
 import { runMission } from '../../app/mission.mjs'
 
-const project = () => { const dir = mkdtempSync(join(tmpdir(), 'myrmind-m-')); writeFileSync(join(dir, 'sum.sh'), 'echo $(( $1 - $2 ))\n'); return dir }
+const project = () => { const dir = mkdtempSync(join(tmpdir(), 'myrmind-m-')); writeFileSync(join(dir, 'sum.sh'), 'echo $(( $1 - $2 ))\n'); authorise(dir); return dir }
 const empty = { read: [], files: [], summary: 'done', lesson: '', blocked: '', tasks: [] }
 const call = (extra = {}) => ({ activation: 'act-1', agent: 'solo', task: 't', action: 'produce', kind: 'cognitive', model: 'x', prompt: 'p', writeSet: ['sum.sh'], revision: 1, configuration: { group: 'x', modality: 'native' }, ...extra })
 async function once(adapter, c) {

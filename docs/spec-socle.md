@@ -764,3 +764,17 @@ Vérifié avec des agents fictifs seulement. Là où cette section diffère du �
 **Panneau.** Le service (`describe`) expose agents, messages, appels, budget, routage et la vue propre à l'organisation ; l'extension ajoute pause (signal), arrêt, réglages persistés.
 
 **Ce qui n'est pas fait.** Calibration des seuils, du coût de mise en contexte et du seuil d'ambiguïté ; adaptation des seuils individuels de la ruche ; assistance entre agents déclenchée autrement que par refus ou ordre ; contrôle de la pertinence des preuves par référence.
+
+## 25. Mémoire du projet (v1.3)
+
+**Propriété.** La mémoire appartient au projet. `app/storage.mjs` résout son emplacement : `<projet>/.myrmind/` (consentement « project ») ou `~/.local/share/myrmind/projects/<id>/` (« external » ou « later »). Le consentement est consigné par projet dans `~/.local/share/myrmind/projects.json` ; un dossier `.myrmind/` portant `store.json` vaut consentement (un projet déplacé le garde). `ensureStore` ne crée rien sans consentement. Identité = premier commit Git, sinon hachage du dossier ; aucune donnée ne contient de chemin du projet. Les homes des clients sont sous `~/.local/share/myrmind/clients/<id>/`, jamais dans le projet.
+
+**Schéma.** `SCHEMA_VERSION` (6) est indépendant de la version de MYRMIND ; `store.json` porte un `format`. `core/db.mjs` lit la version avant d'écrire : plus récente, il s'arrête sans rien changer ; plus ancienne, il exige la migration. `core/migrate.mjs` : copie cohérente (`VACUUM INTO`), puis toutes les étapes dans une transaction, vérifiées (comptes par table, intégrité) avant `COMMIT`, sinon annulation ; l'étape 5→6 ajoute `evidence.judged`. Restauration : copie vérifiée, ancienne base conservée, schéma plus récent refusé.
+
+**Preuves par référence.** Une preuve `file` ou `source` ne compte dans `strength()` que si `judged = 'relevant'`. `evidence.judge` : l'utilisateur, ou un agent qui n'est auteur ni de la référence ni de l'assertion (jamais en solo, jamais dans un lot). Un rapport n'est jamais jugé. Une nouvelle révision repart de zéro.
+
+**Wiki Markdown.** `app/wiki.mjs` : un fichier par assertion consolidée (`---` métadonnées JSON `---` texte), empreinte du texte et des conditions ; secret détecté : non écrit. Import : tout en `candidate`, portée projet, auteur « user », origine et preuves d'origine en `report` (ne soutiennent rien) ; fichier modifié après export : refusé ; idempotent.
+
+**Git.** `.myrmind/.gitignore` selon la politique (`private`, `share`, `none`), jamais écrasé s'il n'est pas de MYRMIND ; le `.gitignore` du projet n'est jamais modifié ; `gitExposure` signale ce qui serait commité. `config.json` refuse tout nom de champ ou toute valeur ressemblant à un identifiant.
+
+**Protection.** `refused()` écarte tout chemin contenant un segment `.myrmind` ; les copies privées des clients à outils l'excluent ; un changement qu'un client y ferait n'est pas vu ni appliqué.

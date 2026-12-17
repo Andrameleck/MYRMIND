@@ -4,7 +4,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import Module, { createRequire } from 'node:module'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import './core/home.mjs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -34,6 +35,11 @@ test('a mission runs in its own process, waits for the decision and ends on it',
   const events = []
   const ask = request => experimental.call(node, root, { workspace, ...request }, e => events.push(e)).done
   const accesses = [{ id: 'local', backend: 'openai', model: 'tiny', baseURL: `http://127.0.0.1:${server.address().port}/v1` }]
+  // Without a recorded consent, nothing is created in the project.
+  await assert.rejects(ask({ op: 'run', mode: 'agent', objective: 'write note.txt', accesses }), /no location for the data of this project is authorised/)
+  assert.ok(!existsSync(join(workspace, '.myrmind')))
+  assert.deepEqual(await ask({ op: 'list' }), [])
+  assert.equal((await ask({ op: 'storage', action: 'authorise', args: { choice: 'project' } })).location.mode, 'project')
   const first = await ask({ op: 'run', mode: 'agent', objective: 'write note.txt', accesses })
   assert.equal(first.status, 'WAITING_USER', first.halted)
   assert.equal(readFileSync(join(workspace, 'note.txt'), 'utf8'), 'done\n')

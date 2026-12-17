@@ -150,6 +150,22 @@ export const knowledgeCommands = {
       strength: strengthOf(type, ctx.author, claim.author) } }]
   },
 
+  /** Whether a reference bears on its assertion is judged, never assumed: by the user, or by an agent who wrote neither. */
+  'evidence.judge'(ctx) {
+    const row = ctx.db.prepare('SELECT * FROM evidence WHERE id = ?').get(ctx.payload.evidence)
+    need(row, `evidence: unknown: ${ctx.payload.evidence}`)
+    const claim = seen(ctx, String(row.claim))
+    need(['file', 'source'].includes(String(row.type)), 'evidence: only a reference to a file or a source is judged')
+    need(['relevant', 'irrelevant'].includes(ctx.payload.verdict), 'judgement: relevant or irrelevant')
+    need(Number(row.revision) === claim.revision, 'evidence: it belongs to an older revision')
+    if (ctx.author !== 'user') {
+      need(ctx.state.agent(ctx.author) && ctx.state.mode !== 'agent', 'judgement: only the user judges here, an agent has no other to ask')
+      need(ctx.author !== row.author && ctx.author !== claim.author, 'judgement: not by the author of the reference or of the assertion')
+      need(!isolated(ctx), 'judgement: a sub-agent in a batch judges nothing')
+    }
+    return [{ type: 'evidence.judged', version: claim.revision, payload: { evidence: String(row.id), verdict: ctx.payload.verdict, judge: ctx.author } }]
+  },
+
   'claim.link'(ctx) {
     const from = seen(ctx, ctx.payload.from)
     const to = seen(ctx, ctx.payload.to)
@@ -220,10 +236,12 @@ export const knowledgeCommands = {
 }
 
 /** The strength of what supports the current revision: 0 none, 1 a file or source its author cites, 2 cited by another,
- *  3 a test, a verdict or the user. What anyone merely reports is kept and supports nothing. A citation is identifiable;
- *  the engine does not judge whether it is relevant. */
+ *  3 a test, a verdict or the user. What anyone merely reports is kept and supports nothing. A reference to a file or a
+ *  source is only identifiable: the engine can not tell that it proves the assertion, so it supports nothing until a
+ *  judge other than its author (another agent, a test, the user) has said it is relevant. */
 export function strength(db, claim) {
-  const row = db.prepare("SELECT COALESCE(MAX(strength), 0) AS s FROM evidence WHERE claim = ? AND revision = ? AND type <> 'report'").get(claim.id, claim.revision)
+  // A file or a source counts once someone other than its author has judged that it bears on the assertion.
+  const row = db.prepare("SELECT COALESCE(MAX(strength), 0) AS s FROM evidence WHERE claim = ? AND revision = ? AND type <> 'report' AND (type NOT IN ('file', 'source') OR judged = 'relevant')").get(claim.id, claim.revision)
   return Math.max(Number(row?.s), claim.review?.strength ?? 0)
 }
 

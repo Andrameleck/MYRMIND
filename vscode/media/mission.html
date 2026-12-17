@@ -162,7 +162,17 @@ function knowledge(m) {
   const box = $('tab-knowledge'); box.replaceChildren()
   if (!m) return void box.append(el('p', 'No mission selected.', { className: 'muted' }))
   box.append(el('p', 'A claim stays a candidate until a proof supports it; only proofs and the rules of validation raise it.', { className: 'muted' }))
-  box.append(table(['Status', 'Kind', 'Scope', 'Claim'], m.claims.map(c => [c.status, c.kind, c.scope, c.text])))
+  box.append(el('p', 'A reference to a file or a source supports a claim only once someone other than its author has judged it relevant.', { className: 'muted' }))
+  for (const c of m.claims) {
+    const card = el('div', null, { className: 'card' })
+    card.append(chip(c.status), chip(c.kind), chip(c.scope), el('span', ` ${c.text}`))
+    for (const e of c.evidence ?? []) {
+      const line = el('div', `${e.type}: ${e.ref} — ${e.author}${e.judged ? ` — ${e.judged}` : ''}`, { className: 'muted' })
+      if (['file', 'source'].includes(e.type) && !e.judged) line.append(button('Relevant', () => send({ type: 'judge', mission: m.mission, evidence: e.id, verdict: 'relevant' })), button('Not relevant', () => send({ type: 'judge', mission: m.mission, evidence: e.id, verdict: 'irrelevant' }), true))
+      card.append(line)
+    }
+    box.append(card)
+  }
 }
 
 function resources(m) {
@@ -205,6 +215,37 @@ function config() {
   box.append(el('h3', 'Budget and limits of a mission'))
   for (const [k, label] of [['tokens', 'weighted tokens'], ['maxModelCalls', 'model calls'], ['maxActivations', 'activations'], ['maxConcurrent', 'simultaneous calls']]) box.append(field(cfg.budget, k, { type: 'number', placeholder: label, title: label }))
   box.append(el('br'), button('Save', () => send({ type: 'save', values: cfg })), button('Revert', () => { cfg = null; config() }, true), el('span', '', { id: 'saved', className: 'ok' }))
+  memory(box)
+}
+
+/** Where the memory of this project is, and what can be done with it: kept short, one place. */
+function memory(box) {
+  const st = state.storage
+  box.append(el('h3', 'Memory of this project'))
+  if ((state.folders ?? []).length > 1) {
+    const pick = el('select'); for (const f of state.folders) pick.append(el('option', f, { value: f, selected: f === state.folder })); pick.onchange = () => send({ type: 'selectFolder', folder: pick.value })
+    box.append(el('p', 'Project: '), pick)
+  }
+  if (!st) return void box.append(el('p', 'Open a folder first.', { className: 'muted' }))
+  const act = (action, args) => send({ type: 'storage', action, args })
+  const where = st.location ? `${st.location.mode === 'project' ? 'in the project' : 'outside the project'}: ${st.location.dir}` : 'not decided yet — you will be asked at the first mission'
+  box.append(el('p', `Data ${where}`), el('p', 'Knowledge, history and resume are kept here, independent of MYRMIND\'s version, models and organisation modes. Nothing is created in the project without your authorisation.', { className: 'muted' }))
+  box.append(button('Keep in the project (.myrmind/)', () => st.location && st.location.mode === 'external' && st.health ? act('move', { to: 'project' }) : act('authorise', { choice: 'project' }), st.location?.mode === 'project'),
+    button('Keep outside the project', () => st.location && st.location.mode === 'project' && st.health ? act('move', { to: 'external' }) : act('authorise', { choice: 'external' }), st.location?.mode === 'external'),
+    button('Ask me again', () => act('forget'), true))
+  if (st.legacy && !st.choice) box.append(el('p', `An earlier data folder exists: ${st.legacy}`, { className: 'muted' }))
+  if (st.location) {
+    box.append(el('p', 'Git: '))
+    const git = el('select'); for (const [v, t] of [['private', 'share nothing'], ['share', 'share knowledge and configuration'], ['none', 'no rule (not recommended)']]) git.append(el('option', t, { value: v, selected: st.git === v })); git.onchange = () => act('git', { git: git.value })
+    box.append(git, el('span', ' (the project\'s own .gitignore is never edited)', { className: 'muted' }))
+    if (st.exposure?.exposed?.length) box.append(el('p', `Warning: Git could commit private data: ${st.exposure.exposed.join(', ')}.`, { className: 'error' }))
+    if (st.health) box.append(el('p', `Database: schema ${st.health.schema}, integrity ${st.health.integrity ?? st.health.error}, ${Object.values(st.health.counts ?? {}).reduce((a, b) => a + b, 0)} rows.`, { className: st.health.ok ? 'muted' : 'error' }))
+    box.append(button('Back up now', () => act('backup')), button('Export knowledge (Markdown)', () => act('export')), button('Import knowledge…', () => send({ type: 'importFrom' }), true))
+    if (st.backups.length) {
+      const list = el('select'); for (const b of st.backups) list.append(el('option', `${b.name} (${Math.round(b.bytes / 1024)} KB)`, { value: b.name }))
+      box.append(el('p', 'Restore a backup: '), list, button('Restore', () => act('restore', { name: list.value }), true))
+    }
+  }
 }
 
 function render() {
@@ -213,7 +254,7 @@ function render() {
   if (!$('test').value) $('test').value = state.test
   running(state.running)
   mission(m); agents(m); messages(m); knowledge(m); resources(m)
-  if (tab !== 'config' || !cfg) config()
+  config()
   $('missions').replaceChildren(...state.missions.map(x => el('a', `${x.status ?? 'open'} — ${x.mode} — ${x.objective.slice(0, 90)}`, { onclick: () => send({ type: 'show', mission: x.mission }), style: 'display:block' })))
 }
 

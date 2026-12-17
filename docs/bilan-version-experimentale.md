@@ -31,7 +31,7 @@
 1. **Aucun vrai modèle n'a piloté** une organisation : la qualité des ordres de l'orchestrateur et des décisions de ruche est inconnue. Seuils (ambiguïté 0,12 ; incertitude 0,7), poids de l'estimation de délégation, nombre de sollicitations : valeurs initiales, non calibrées.
 2. **Native et hybrid** : le confinement est celui de MYRMIND (bubblewrap) ; le client Codex y tourne avec ses protections désactivées par nécessité (pas de bac à sable imbriqué sur cette machine). La copie privée et la comparaison protègent le projet, pas la confidentialité de ce que le client lit dans la copie. Jamais essayé avec un vrai client.
 3. **Client Claude** jamais appelé pour de vrai. Reprise de session réelle de Codex non vérifiée au-delà du faux fournisseur.
-4. **Preuves par référence** : un fichier cité suffit encore à rendre une assertion `supported` ; la correction (empreinte, lignes, jugement de pertinence) est planifiée, pas faite.
+4. **Preuves par référence** : corrigé : un fichier ou une source ne soutient une assertion qu'une fois jugé pertinent par un autre que son auteur (voir « Mémoire du projet »). Pas de vérification automatique des lignes citées.
 5. **Panneau** : l'aspect avec les thèmes de VS Code et le comportement dans l'extension installée ne sont pas constatés. Pause : les appels en cours sont perdus.
 6. **Linux seulement** pour les tests et les abonnements (bubblewrap). Écriture directe dans le projet : travailler sous Git.
 7. **Hive** : les seuils individuels ne s'adaptent pas ; la population reste réglée par le moteur (le modèle ne peut que s'endormir).
@@ -50,3 +50,9 @@
 ## Vérification à faire avant d'élargir
 
 Un essai réel, court, de l'adaptateur de l'extension en managed (un seul accès, plafond d'appels bas), puis native, puis une organisation (Team ou Hive) : chacun nécessite votre validation du budget.
+
+## Addendum : mémoire du projet
+
+La mémoire est désormais celle du projet (`.myrmind/` avec votre accord, sinon un dossier de votre machine isolé par projet) : consentement par projet, schéma versionné et migré après copie, sauvegarde/restauration, export/import Markdown, politique Git, protection contre les agents. Voir `docs/missions-experimentales.md` (« La mémoire du projet ») et la spécification §25. 143 tests passent.
+
+**À constater de votre côté** : la notification de consentement et la section « Memory of this project » dans VS Code. **Décision laissée ouverte** : les quatre anciens modes écrivent encore `.myrmind/wiki/` et un `.gitignore` sans demander ; je les ai laissés inchangés (vous avez demandé de ne pas les casser). Dites-moi si le consentement doit aussi s'y appliquer.

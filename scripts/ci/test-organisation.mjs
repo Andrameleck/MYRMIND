@@ -16,6 +16,7 @@ import { expand } from '../../core/registry.mjs'
 import { profile } from '../../strategies/hive/profiles.mjs'
 import { post } from '../../strategies/team/posts.mjs'
 import { joinCheck } from '../../core/batches.mjs'
+import { authorise } from './core/home.mjs'
 import { runMission } from '../../app/mission.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
 
@@ -199,7 +200,7 @@ test('DELEGATION: a join refuses a result of the wrong shape, a conflict and a s
 })
 
 // --- whole missions with stand-ins for the models, through the adapter the extension uses ---
-const project = () => { const dir = mkdtempSync(join(tmpdir(), 'myrmind-o-')); writeFileSync(join(dir, 'sum.sh'), 'echo $(( $1 - $2 ))\n'); return dir }
+const project = () => { const dir = mkdtempSync(join(tmpdir(), 'myrmind-o-')); writeFileSync(join(dir, 'sum.sh'), 'echo $(( $1 - $2 ))\n'); authorise(dir); return dir }
 const base = { read: [], files: [], summary: '', lesson: '', blocked: '', tasks: [] }
 const fix = { task: 'fix', title: 'make sum.sh add its two arguments', writeSet: ['sum.sh'], deps: [] }
 const works = { ...base, files: [{ path: 'sum.sh', content: 'echo $(( $1 + $2 ))\n' }], summary: 'adds' }

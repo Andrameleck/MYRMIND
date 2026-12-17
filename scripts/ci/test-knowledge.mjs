@@ -18,7 +18,11 @@ import { MODES } from '../../strategies/rules.mjs'
 
 const status = (s, id) => getClaim(s.engine.db, id).status
 const assertClaim = (s, author, claim, text, extra = {}) => s.ok('claim.assert', author, { claim, kind: 'fact', text, ...extra })
-const prove = (s, author, claim, type = 'file', ref = 'log:1') => s.ok('evidence.attach', author, { claim, type, ref, revision: getClaim(s.engine.db, claim).revision })
+// A reference to a file or a source supports an assertion once its relevance has been judged (here, by the user).
+const prove = (s, author, claim, type = 'file', ref = 'log:1', judged = true) => {
+  s.ok('evidence.attach', author, { claim, type, ref, revision: getClaim(s.engine.db, claim).revision })
+  if (judged && ['file', 'source'].includes(type)) s.ok('evidence.judge', 'user', { evidence: String(s.engine.db.prepare('SELECT id FROM evidence ORDER BY rowid DESC LIMIT 1').get().id), verdict: 'relevant' })
+}
 const sameAfterReplay = s => assert.deepEqual(dump(replay(s.engine.events())), dump(s.engine.db))
 
 test('a model can not raise its own standing: statuses follow the evidence', () => {
@@ -295,6 +299,7 @@ test('knowledge survives from one mode to every other', () => {
     found.push(context.claims.length)
     run('claim.assert', `lead-${i}`, { claim: `k-${mode}`, kind: 'method', text: `water balance solver method found in ${mode}` })
     run('evidence.attach', `lead-${i}`, { claim: `k-${mode}`, type: 'file', ref: 'r', revision: 1 })
+    run('evidence.judge', 'user', { evidence: String(first.engine.db.prepare('SELECT id FROM evidence ORDER BY rowid DESC LIMIT 1').get().id), verdict: 'relevant' })
     run('claim.assert', `lead-${i}`, { claim: `raw-${mode}`, kind: 'hypothesis', text: `water balance solver guess ${mode}` })
     run('mission.close', 'engine', { status: 'FAILED' })
   }
@@ -302,4 +307,30 @@ test('knowledge survives from one mode to every other', () => {
   assert.ok(allClaims(first.engine.db).filter(c => c.kind === 'method').every(c => c.scope === 'project'))
   assert.ok(allClaims(first.engine.db).filter(c => c.kind === 'hypothesis').every(c => c.scope === 'mission'))
   sameAfterReplay(first)
+})
+
+test('a reference to a file or a source proves nothing until its relevance is judged by someone else', () => {
+  const s = setup({ mode: 'squad', agents: ['a', 'b'] })
+  s.ok('claim.assert', 'a', { claim: 'k', kind: 'fact', text: 'the solver converges' })
+  prove(s, 'a', 'k', 'file', 'src/solver.R', false)
+  assert.equal(getClaim(s.engine.db, 'k').status, 'candidate', 'cited, not judged')
+  const id = String(s.engine.db.prepare('SELECT id FROM evidence').get().id)
+  s.no(/not by the author/, 'evidence.judge', 'a', { evidence: id, verdict: 'relevant' })
+  s.no(/unknown/, 'evidence.judge', 'user', { evidence: 'nope', verdict: 'relevant' })
+  s.no(/relevant or irrelevant/, 'evidence.judge', 'user', { evidence: id, verdict: 'yes' })
+  s.ok('evidence.judge', 'b', { evidence: id, verdict: 'irrelevant' })
+  assert.equal(getClaim(s.engine.db, 'k').status, 'candidate', 'judged irrelevant')
+  s.ok('evidence.judge', 'user', { evidence: id, verdict: 'relevant' })
+  assert.equal(getClaim(s.engine.db, 'k').status, 'supported')
+  // A report is not a reference: it is never judged.
+  prove(s, 'a', 'k', 'report', 'my word', false)
+  s.no(/only a reference/, 'evidence.judge', 'user', { evidence: String(s.engine.db.prepare("SELECT id FROM evidence WHERE type = 'report'").get().id), verdict: 'relevant' })
+  // A new revision starts again from nothing.
+  s.ok('claim.revise', 'a', { claim: 'k', expected: 1, text: 'the solver converges on the test case' })
+  assert.equal(getClaim(s.engine.db, 'k').status, 'candidate')
+  // Solo has no one else to ask: only the user judges.
+  const solo = setup({ mode: 'agent', agents: ['a'] })
+  solo.ok('claim.assert', 'a', { claim: 'k', kind: 'fact', text: 'x holds' })
+  prove(solo, 'a', 'k', 'source', 'doc', false)
+  solo.no(/only the user/, 'evidence.judge', 'a', { evidence: String(solo.engine.db.prepare('SELECT id FROM evidence').get().id), verdict: 'relevant' })
 })

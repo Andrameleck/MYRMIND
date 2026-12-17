@@ -4,6 +4,7 @@
 //   {"op":"decide","workspace":…,"mission":…,"decision":{"action":"accept","task":…,"note":…}}
 //   {"op":"list"|"show","workspace":…,"mission":…}
 import { runMission, decide, describe, missions } from './mission.mjs'
+import { storageAction } from './service.mjs'
 
 const say = value => process.stdout.write(`${JSON.stringify(value)}\n`)
 
@@ -31,7 +32,8 @@ try {
     : op === 'decide' ? decide(workspace, request.mission, request.decision)
       : op === 'show' ? describe(workspace, request.mission)
         : op === 'list' ? missions(workspace).map(r => ({ ...r }))
-          : null
+          : op === 'storage' ? storageAction(workspace, request.action ?? 'status', request.args)
+            : null
   if (result === null && op !== 'show') throw new Error(`unknown request: ${op}`)
   say({ type: 'result', result })
 } catch (error) {

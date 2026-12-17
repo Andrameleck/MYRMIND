@@ -142,7 +142,8 @@ export const hive = params => ({
         // The deterministic rule decides when it is clear; a model is asked when it is not, or when it was asked to always be.
         const ranked = candidates.map(c => ({ c, u: utility(agent.profile, c) })).sort((x, y) => y.u - x.u)
         const unclear = cognition(view) === 'always' || (ranked.length > 1 && ranked[0].u - ranked[1].u < AMBIGUOUS) || ranked.some(r => r.c.signals.uncertainty >= 0.7)
-        const key = `decide-${agent.id}-${finished}`
+        // Once between two actions of this agent: a model that answers nothing usable does not hold it back for ever.
+        const key = `decide-${agent.id}-${view.activations.filter(x => x.agent === agent.id && x.action !== 'decide').length}`
         if (unclear && !db.prepare("SELECT 1 FROM activations WHERE mission = ? AND action = 'decide' AND follow LIKE ?").get(view.mission, `%"thread":"${key}"%`)) {
           const brief = [`You are ${agent.id}, profile ${agent.profile.baseline}; response thresholds ${JSON.stringify(agent.profile.thresholds)}.`,
             `Objective: ${view.objective}`, `Awake peers: ${awake.length - 1}. Budget left: ${Math.floor(limit - spent - reserved)}.`,

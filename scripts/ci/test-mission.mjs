@@ -5,12 +5,13 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { authorise } from './core/home.mjs'
 import { runMission, decide, missions } from '../../app/mission.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
 import { refused, listing } from '../../adapters/agent.mjs'
 
 const MODES = ['agent', 'subagents', 'squad', 'hive']
-const project = () => { const dir = mkdtempSync(join(tmpdir(), 'myrmind-p-')); writeFileSync(join(dir, 'sum.sh'), 'echo $(( $1 - $2 ))\n'); writeFileSync(join(dir, '.env'), 'SECRET_VALUE=abc\n'); return dir }
+const project = () => { const dir = mkdtempSync(join(tmpdir(), 'myrmind-p-')); writeFileSync(join(dir, 'sum.sh'), 'echo $(( $1 - $2 ))\n'); writeFileSync(join(dir, '.env'), 'SECRET_VALUE=abc\n'); authorise(dir); return dir }
 const empty = { read: [], files: [], summary: '', lesson: '', blocked: '', tasks: [] }
 /** Corrects sum.sh, reviews with a pass, plans one task. */
 const answer = seen => ({ schema, prompt }) => {

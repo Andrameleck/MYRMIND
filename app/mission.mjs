@@ -7,6 +7,9 @@ import { createRuntime } from '../core/runtime.mjs'
 import { report } from '../core/measures.mjs'
 import { expand } from '../core/registry.mjs'
 import { ledger } from '../core/resources.mjs'
+import { migrate } from '../core/migrate.mjs'
+import { ensureStore, clientsDir, projectId, locate } from './storage.mjs'
+import { readConfig } from './store.mjs'
 import { MODEL_KINDS } from '../core/state.mjs'
 import { MODES } from '../strategies/rules.mjs'
 import { POLICIES } from '../strategies/index.mjs'
@@ -46,11 +49,12 @@ export function registryOf(accesses) {
     security: { dataLeaves: a.dataLeaves ?? a.backend !== 'fake', sandboxed: confined() } })) }
 }
 
-export const stateDir = workspace => join(workspace, '.myrmind')
-function open(workspace) {
+/** The data folder of the project, where the user authorised it; nothing is created without that consent. */
+export const stateDir = workspace => ensureStore(workspace).dir
+/** The data of a project is migrated, after a consistent backup, before it is opened; a newer schema is never touched. */
+export function open(workspace) {
   const dir = stateDir(workspace)
-  mkdirSync(dir, { recursive: true })
-  if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n')
+  migrate(join(dir, 'core.sqlite'), { backups: join(dir, 'backups') })
   return createEngine({ path: join(dir, 'core.sqlite') })
 }
 
@@ -68,7 +72,9 @@ export function describe(workspace, mission, engine = open(workspace)) {
       report: t.result?.report ?? null, artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),
-    claims: engine.db.prepare('SELECT id, kind, scope, status, text FROM claims WHERE mission = ? OR scope = ? ORDER BY seq').all(mission, 'project'),
+    claims: engine.db.prepare('SELECT id, revision, kind, scope, status, text FROM claims WHERE mission = ? OR scope = ? ORDER BY seq').all(mission, 'project').map(c => ({
+      id: c.id, kind: c.kind, scope: c.scope, status: c.status, text: c.text,
+      evidence: engine.db.prepare('SELECT id, type, ref, author, judged FROM evidence WHERE claim = ? AND revision = ? ORDER BY id').all(c.id, c.revision).map(e => ({ ...e })) })),
     measures: report(events),
   }
 }
@@ -105,15 +111,23 @@ function monitor(engine, view, events) {
   }
 }
 
-export const missions = (workspace, engine = open(workspace)) => engine.db.prepare('SELECT mission, mode, objective, status FROM goals ORDER BY rowid DESC').all()
+export const missions = (workspace, engine = null) => locate(workspace) || engine ? (engine ?? open(workspace)).db.prepare('SELECT mission, mode, objective, status FROM goals ORDER BY rowid DESC').all() : []
 
 /**
  * Starts a mission, or takes an existing one up again. Returns when it ends or needs the user.
  * @param {{workspace: string, mission?: string, mode?: string, objective?: string, accesses: Access[], test?: string|null,
  *          routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
  */
-export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions = 'hybrid', cognition, delegation, modality = 'auto', budget = {}, onEvent = () => {}, signal }) {
+export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, modality = 'auto', budget = {}, onEvent = () => {}, signal }) {
   if (!accesses?.length) throw new Error('no access to a model is declared')
+  // The configuration of the project (shareable, never a credential) sits under what the caller asks for explicitly.
+  const project = readConfig(stateDir(workspace))
+  budget = { ...project.budget, ...budget }
+  cognition = { ...project.cognition, ...cognition }
+  delegation = { ...project.delegation, ...delegation }
+  routing = routing?.policy ? routing : project.routing
+  sessions = sessions ?? project.sessions ?? 'hybrid'
+  if (modality === 'auto' && project.modality) modality = project.modality
   // A modality chosen by hand keeps only the accesses that offer it; 'auto' leaves the router to choose among them.
   if (modality !== 'auto') {
     accesses = accesses.filter(a => (a.modalities ?? ['managed']).includes(modality)).map(a => ({ ...a, modalities: [modality] }))
@@ -123,7 +137,7 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
     const make = BACKENDS[a.backend]
     if (!make) throw new Error(`unknown backend: ${a.backend}`)
     // The clients that keep sessions keep them in the project, with the mission's other traces.
-    return [a.id, make(/** @type {any} */ ({ homeDir: join(stateDir(workspace), 'clients', a.id), ...a }))]
+    return [a.id, make(/** @type {any} */ ({ homeDir: join(clientsDir(projectId(workspace)), a.id), ...a }))]
   }))
   if (test && !confined()) throw new Error('tests run only inside the Linux sandbox (bubblewrap): remove the test command to validate yourself')
   const engine = open(workspace)
@@ -204,11 +218,12 @@ export function decide(workspace, mission, { action, task, note = '' }) {
   try {
     const run = user(engine, mission)
     const t = engine.view(mission)?.task(task)
-    if (action !== 'stop' && !t) throw new Error(`unknown task: ${task}`)
+    if (action !== 'stop' && action !== 'judge' && !t) throw new Error(`unknown task: ${task}`)
     const r = action === 'accept' || action === 'refuse'
       ? run('task.verdict', { task, revision: t?.revision, method: 'user', verdict: action === 'accept' ? 'pass' : 'fail', evidence: [note || `the user ${action}s`], artifacts: t?.result?.artifacts })
       : action === 'answer' ? run('task.answer', { task, content: note })
         : action === 'reopen' ? run('task.reopen', { task, resolution: 'arbitrated', evidence: [note], note })
+          : action === 'judge' ? run('evidence.judge', { evidence: task, verdict: note })
           : action === 'stop' ? run('mission.close', { status: 'CANCELLED' }) : null
     if (!r) throw new Error(`unknown decision: ${action}`)
     if (!r.ok) throw new Error(r.why)

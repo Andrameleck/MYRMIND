@@ -178,3 +178,18 @@ Chaque effet reste nul par défaut et coupable. Ces scénarios montrent ce que c
 | Trois modalités d'exécution, confinement (C) | **I** | **I** | **I** | **I** | faux fournisseur local ; native/hybrid jamais avec un vrai client |
 | Reprise de session du fournisseur (C) | **I** | **I** | **I** | **I** | faux fournisseur local |
 | Interface : choix du mode, des accès, du routage, de la modalité, budgets, agents, communications, wiki, consommation, pause/reprise/arrêt | **I** | **I** | **I** | **I** | panneau vérifié hors VS Code ; à constater dans VS Code |
+
+## 10. Mise à jour du 17 décembre 2026 : mémoire du projet
+
+| Exigence | So | De | Te | Hi | Statut |
+|---|---|---|---|---|---|
+| Mémoire propre au projet, partagée par les quatre modes, indépendante des modèles et modalités | **I** | **I** | **I** | **I** | test (modes agent et squad avec substitut) |
+| Aucun dossier créé sans consentement ; refus et report mémorisés par projet | **I** | **I** | **I** | **I** | test |
+| Stockage externe isolé par projet, hors extension | **I** | **I** | **I** | **I** | test |
+| Schéma versionné, migration sauvegardée et transactionnelle, jamais d'écrasement par une version plus ancienne | **I** | **I** | **I** | **I** | test (étape 5→6 réelle, échecs simulés) |
+| Sauvegarde, restauration, export et import Markdown avec provenance | **I** | **I** | **I** | **I** | test |
+| Git : règle propre, avertissement, `.gitignore` du projet intact, pas de secret partagé | **I** | **I** | **I** | **I** | test |
+| `.myrmind/` hors de portée des agents (managed, native, hybrid) | **I** | **I** | **I** | **I** | test avec client factice |
+| Référence à un fichier ou une source : jugement de pertinence requis pour `supported` | **I** | **I** | **I** | **I** | test |
+| Notification de consentement, panneau « Memory of this project » | **I** | **I** | **I** | **I** | non constaté dans VS Code |
+| Anciens modes : écrivent encore leur wiki dans `.myrmind/wiki/` sans demander | — | — | — | — | inchangé volontairement |

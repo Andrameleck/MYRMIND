@@ -1,0 +1,74 @@
+// The operations on a project's memory, for the extension and the command line: what is decided, where it is, and what can
+// be done with it. Every one of them acts only on an authorised location.
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { applyGitPolicy, choose, decision, ensureStore, externalDir, forget, gitExposure, legacy, locate, relink } from './storage.mjs'
+import { backupStore, listBackups, moveStore, readConfig, removeStore, restoreStore, verifyStore, writeConfig } from './store.mjs'
+import { exportKnowledge, importKnowledge } from './wiki.mjs'
+import { open } from './mission.mjs'
+
+/** What a person needs to know about the memory of this project. */
+export function storageStatus(workspace) {
+  const d = decision(workspace)
+  const loc = locate(workspace)
+  return {
+    id: d.id, choice: d.choice, git: d.git, location: loc ? { mode: loc.mode, dir: loc.dir } : null, legacy: legacy(workspace),
+    exposure: loc ? gitExposure(workspace) : null,
+    backups: loc && existsSync(join(loc.dir, 'core.sqlite')) ? listBackups(loc.dir) : [],
+    health: loc && existsSync(join(loc.dir, 'core.sqlite')) ? (() => { try { return verifyStore(loc.dir) } catch (e) { return { ok: false, error: String(/** @type {any} */ (e).message) } } })() : null,
+    config: loc ? readConfig(loc.dir) : null,
+  }
+}
+
+/** @param {string} workspace @param {string} op @param {any} [args] */
+export function storageAction(workspace, op, args = {}) {
+  switch (op) {
+    case 'status': return storageStatus(workspace)
+    case 'authorise': {
+      choose(workspace, args.choice, { git: args.git })
+      if (args.choice !== 'later' || true) ensureStore(workspace)
+      return storageStatus(workspace)
+    }
+    case 'forget': forget(workspace); return storageStatus(workspace)
+    case 'git': {
+      choose(workspace, decision(workspace).choice ?? 'external', { git: args.git })
+      applyGitPolicy(workspace)
+      return storageStatus(workspace)
+    }
+    case 'backup': { const loc = need(locate(workspace)); return { file: backupStore(loc.dir, args.label ?? 'manual'), status: storageStatus(workspace) } }
+    case 'restore': { const loc = need(locate(workspace)); return { health: restoreStore(loc.dir, args.name), status: storageStatus(workspace) } }
+    case 'export': {
+      const loc = need(locate(workspace))
+      const engine = open(workspace)
+      try { return exportKnowledge(engine.db, loc.dir, { all: args.all === true }) } finally { engine.close() }
+    }
+    case 'import': {
+      const loc = need(locate(workspace))
+      const engine = open(workspace)
+      try { return importKnowledge(engine, args.from ?? join(loc.dir, 'knowledge')) } finally { engine.close() }
+    }
+    case 'move': {
+      const from = need(locate(workspace))
+      need(['project', 'external'].includes(args.to), 'move: to project or external')
+      if (from.mode === args.to) throw new Error(`move: the data is already ${args.to}`)
+      const to = args.to === 'project' ? join(workspace, '.myrmind') : externalDir(from.id)
+      const copied = moveStore(from.dir, to)
+      choose(workspace, args.to)
+      ensureStore(workspace)
+      // The original goes only when the copy has been verified, and only if asked.
+      if (args.removeOld === true) removeStore(from.dir, to)
+      return { ...copied, removed: args.removeOld === true, status: storageStatus(workspace) }
+    }
+    case 'config': {
+      const loc = need(locate(workspace))
+      if (args.config !== undefined) writeConfig(loc.dir, args.config)
+      return readConfig(loc.dir)
+    }
+    case 'relink': return { id: relink(workspace, String(args.from)), status: storageStatus(workspace) }
+    default: throw new Error(`unknown storage operation: ${op}`)
+  }
+}
+function need(value, why = 'storage: no authorised location for the data of this project') {
+  if (!value) throw new Error(why)
+  return value
+}

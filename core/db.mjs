@@ -3,7 +3,9 @@ const [major, minor] = process.versions.node.split('.').map(Number)
 if (major < 22 || (major === 22 && minor < 13)) throw new Error(`The MYRMIND core needs Node.js 22.13 or later (node:sqlite); this is ${process.versions.node}`)
 const { DatabaseSync } = await import('node:sqlite')
 
-export const SCHEMA_VERSION = 5
+// The version of the database schema, independent of the version of MYRMIND. A newer schema is never written by an older
+// core; an older one is migrated (core/migrate.mjs) before it is opened.
+export const SCHEMA_VERSION = 6
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -49,7 +51,7 @@ CREATE TABLE IF NOT EXISTS claim_history (
   claim TEXT NOT NULL, revision INTEGER NOT NULL, seq INTEGER NOT NULL, text TEXT NOT NULL, conditions TEXT NOT NULL, PRIMARY KEY (claim, revision));
 CREATE TABLE IF NOT EXISTS evidence (
   id TEXT PRIMARY KEY, claim TEXT NOT NULL, revision INTEGER NOT NULL, type TEXT NOT NULL, ref TEXT NOT NULL,
-  author TEXT NOT NULL, strength INTEGER NOT NULL);
+  author TEXT NOT NULL, strength INTEGER NOT NULL, judged TEXT);
 CREATE TABLE IF NOT EXISTS links (source TEXT NOT NULL, type TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (source, type, target));
 CREATE TABLE IF NOT EXISTS batches (mission TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, opened INTEGER NOT NULL, PRIMARY KEY (mission, id));
 CREATE TABLE IF NOT EXISTS batch_tasks (mission TEXT NOT NULL, batch TEXT NOT NULL, task TEXT NOT NULL, PRIMARY KEY (mission, batch, task));
@@ -81,10 +83,12 @@ function retry(action) {
 export function openDb(path = ':memory:') {
   const db = new DatabaseSync(path)
   db.exec('PRAGMA busy_timeout = 10000')
+  // The version is read before anything is written: a database of another schema is left exactly as it was.
+  const found = Number(retry(() => db.prepare('PRAGMA user_version').get())?.user_version)
+  if (found > SCHEMA_VERSION) { db.close(); throw new Error(`this database has schema ${found}, made by a newer MYRMIND; this one reads schema ${SCHEMA_VERSION}. Update MYRMIND: nothing was changed.`) }
+  if (found && found < SCHEMA_VERSION) { db.close(); throw new Error(`this database has schema ${found}; it must be migrated to ${SCHEMA_VERSION} first (after a backup).`) }
   retry(() => db.exec('PRAGMA journal_mode = WAL'))
   db.exec('PRAGMA synchronous = FULL')
-  const found = Number(retry(() => db.prepare('PRAGMA user_version').get())?.user_version)
-  if (found && found !== SCHEMA_VERSION) throw new Error(`this database has schema ${found}; this core reads schema ${SCHEMA_VERSION}`)
   retry(() => db.exec(SCHEMA))
   retry(() => db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`))
   return db

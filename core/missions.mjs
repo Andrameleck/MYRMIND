@@ -24,6 +24,8 @@ export function met(state, criterion) {
   const tasks = state.tasks.filter(t => t.criteria.includes(criterion) && t.state !== 'cancelled')
   return tasks.length > 0 && tasks.every(t => t.state === 'done')
 }
+/** Mandatory checks that ran and failed: the objective may look met, the mission is not a success. */
+export const failedMandatory = state => state.tasks.filter(t => t.requirements?.mandatory === true && t.state === 'failed').map(t => t.id)
 export const unmet = state => state.criteria.filter(c => c.required && !met(state, c.id)).map(c => c.id)
 
 export const missionCommands = {
@@ -65,6 +67,7 @@ export const missionCommands = {
     if (status === 'SUCCESS') need(!state.batches.some(b => b.state === 'open'), 'mission: a batch is not integrated')
     if (status === 'SUCCESS') need(!state.tasks.some(t => ['ready', 'leased', 'running', 'review', 'waiting'].includes(t.state)), 'mission: tasks are still open')
     if (status === 'SUCCESS') need(!unmet(state).length, `mission: criteria not met: ${unmet(state).join(', ')}`)
+    if (status === 'SUCCESS') need(!failedMandatory(state).length, `mission: a mandatory check failed: ${failedMandatory(state).join(', ')}`)
     return [...promotions(db, mission), { type: 'mission.closed', version: 1, payload: { status, unmet: unmet(state) } }]
   },
 }

@@ -292,14 +292,34 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       claims: [...(answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : [])], discovered: planned } }
   }
 
+  /** The commands the engine itself can run to check a delivery, without any model. A command set by the person is the check of every task;
+   *  otherwise the checks the engine already ran on the author's proposal: that of the task, or, for a check of the whole project, all of them. */
+  function checkCommands(call) {
+    if (test) return [String(test)]
+    if (call.scope === 'mission') return [...new Set([...measured.values()].map(m => m.command))]
+    const own = call.task ? measured.get(String(call.task))?.command : null
+    return own ? [own] : []
+  }
+
   async function deterministic(call) {
     const started = Date.now()
+    const usage = { durationMs: 0, source: 'measured' }
+    // A deterministic task has nothing to author: the engine only checks it. Not a failure, and no model is asked.
+    if (call.action === 'produce') return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { artifacts: [`check:${call.activation}`], fingerprint: `check:${call.activation}`, report: 'nothing to produce: the engine checks the project', claims: [], discovered: [] } }
     if (!['verify', 'integrate'].includes(call.action)) throw new Error(`no deterministic action: ${call.action}`)
-    if (!test || !confined()) throw new Error('no test command, or no sandbox to run it in')
-    const done = await tests(call.activation)
-    if (call.task) done.pass ? refusals.delete(call.task) : refusals.set(call.task, done.output)
-    onEvent({ type: 'tests', activation: call.activation, task: call.task ?? null, pass: done.pass, output: done.output.slice(-800) })
-    return { status: 'ok', usage: { durationMs: Date.now() - started, source: 'measured' }, output: { verdict: done.pass ? 'pass' : 'fail', evidence: [`tests:${call.activation} exit ${done.code}`] } }
+    const commands = checkCommands(call)
+    // Nothing to run, or nowhere safe to run it: said, with the reason, instead of failing the whole mission or being asked again.
+    if (!commands.length) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no check to run: no test command was given and none was proposed and run for this work' } }
+    if (!confined()) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no sandbox to run the check in' } }
+    const ran = []
+    for (const command of commands) {
+      const done = await tests(`${call.activation}-${ran.length}`, command)
+      ran.push({ command, pass: !!done.pass, code: done.code ?? null, output: done.output })
+      onEvent({ type: 'tests', activation: call.activation, task: call.task ?? null, pass: done.pass, output: done.output.slice(-800), command })
+    }
+    const pass = ran.every(r => r.pass)
+    if (call.task) pass ? refusals.delete(call.task) : refusals.set(call.task, ran.filter(r => !r.pass).map(r => r.output).join('\n').slice(-2000))
+    return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { verdict: pass ? 'pass' : 'fail', evidence: ran.map(r => `tests:${call.activation} \`${r.command}\` exit ${r.code}`) } }
   }
 
   return {

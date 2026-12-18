@@ -10,10 +10,11 @@ import { report } from '../core/measures.mjs'
 function checksOf(result) {
   return Array.isArray(result?.checks) ? result.checks.filter(c => c && typeof c.command === 'string' && typeof c.pass === 'boolean') : []
 }
-/** 'passed' only when a check the engine ran exited successfully; 'failed' when one ran and none passed; else 'none'. */
-function validationOf(result) {
-  const checks = checksOf(result)
-  return !checks.length ? 'none' : checks.some(c => c.pass) ? 'passed' : 'failed'
+/** 'passed' only when a check the engine ran exited successfully on the current delivery; 'failed' when one ran and none passed; 'stale' when later changes overtook it; else 'none'. */
+function validationOf(task) {
+  const checks = checksOf(task.result)
+  // A check belongs to the revision it ran on: once the files it covered changed under the delivery, it proves nothing.
+  return !checks.length ? 'none' : task.overtaken ? 'stale' : checks.some(c => c.pass) ? 'passed' : 'failed'
 }
 import { expand } from '../core/registry.mjs'
 import { ledger } from '../core/resources.mjs'
@@ -95,7 +96,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
     // EXTERNAL evaluation (a bench, a reviewer) is never the engine's; and a person ACCEPTS or not. A delivered, internally checked task that awaits
     // the person is not unfinished work.
     tasks: view.tasks.map(t => ({ id: t.id, title: t.title, state: t.state, revision: t.revision, producer: t.producer, writeSet: t.writeSet,
-      delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: checksOf(t.result), internalValidation: validationOf(t.result), accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
+      delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: checksOf(t.result), internalValidation: validationOf(t), accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
       report: t.result?.report ?? null, artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),

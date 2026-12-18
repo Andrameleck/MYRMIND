@@ -316,6 +316,22 @@ export function failureClaim(db, { state, task, mission, author, method, evidenc
   ]
 }
 
+/** What a check the engine ran on a delivery establishes: a pass, that this revision passed this command; a failure, that it did not.
+ *  Never a positive claim from a failure, never from a model's word; tied to the files it covered, so a later change makes it stale. */
+export function checkClaim(db, { task, mission, activation, command, pass, code, files }) {
+  const name = `check-${mission}-${task.id}-${task.revision}`
+  if (getClaim(db, name)) return []
+  const conds = { mission, task: task.id, revision: task.revision, command }
+  return [
+    { type: 'claim.asserted', version: 1, payload: { claim: name, author: task.producer, scope: 'mission', kind: pass ? 'result' : 'failure',
+      text: pass ? `Passed: the check \`${command}\`, run by the engine, passed on revision ${task.revision} of task "${task.title}".`
+        : `Failed: the check \`${command}\`, run by the engine, failed (exit ${code}) on revision ${task.revision} of task "${task.title}".`,
+      conditions: conds, files: files.map(f => ({ path: text(f?.path, 'file.path'), hash: text(f?.hash, 'file.hash') })), batch: null, reviewAfter: null } },
+    { type: 'evidence.attached', version: 1, payload: { evidence: `evidence-${name}`, claim: name, revision: 1, type: 'verdict', ref: activation, author: 'engine', strength: 3 } },
+    ...pass ? [{ type: 'claim.reviewed', version: 1, payload: { claim: name, review: { method: 'executable_test', reviewer: 'engine', strength: 3 } } }] : [],
+  ]
+}
+
 /** What a passed test establishes, and nothing more: that this revision of the task passed it. */
 export function resultClaim(db, { state, task, mission, execution }) {
   const name = `result-${mission}-${task.id}-${task.revision}`

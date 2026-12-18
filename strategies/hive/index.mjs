@@ -41,7 +41,7 @@ export const hive = params => ({
     if (!view.agents.length) return { commands: [create('peer-1', 'generalist', view.seed)] }
     const met = view.criteria.every(c => !c.required || view.tasks.some(t => t.criteria.includes(c.id) && t.state === 'done') && view.tasks.every(t => !t.criteria.includes(c.id) || t.state === 'done'))
     if (met && !open.length && !view.task('final-check')) {
-      return { commands: [{ type: 'task.propose', author: 'engine', payload: { task: 'final-check', title: 'Validate the whole objective', criteria: [], requirements: { kind: 'deterministic', verifiability: 'test' } } }] }
+      return { commands: [{ type: 'task.propose', author: 'engine', payload: { task: 'final-check', title: 'Validate the whole objective', criteria: [], maxAttempts: 1, requirements: { kind: 'deterministic', verifiability: 'test', scope: 'mission', mandatory: true } } }] }
     }
 
     const awake = view.agents.filter(a => a.state !== 'dormant')

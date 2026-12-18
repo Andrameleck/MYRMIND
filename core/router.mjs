@@ -10,7 +10,7 @@ export const ACCESS = ['local', 'free_api', 'paid_api', 'subscription', 'private
 const LEVELS = ['low', 'normal', 'high']
 
 /**
- * @typedef {{competencies: Record<string, number>, strictCompetencies?: string[], validation?: string[], tradeoff?: any, need: 'explore'|'build', kind: string, operations?: string[], capabilities: string[], minContext: number, criticality: string, verifiability: 'test'|'review'|'none',
+ * @typedef {{competencies: Record<string, number>, strictCompetencies?: string[], validation?: string[], tradeoff?: any, need: 'explore'|'build', kind: string, operations?: string[], mandatory?: boolean, scope?: 'task'|'mission', capabilities: string[], minContext: number, criticality: string, verifiability: 'test'|'review'|'none',
  *            reversible: boolean, uncertainty: number, rights: string[], ceilingTokens: number|null}} ActionRequirements
  * @typedef {{id: string, model: string, version: string|null, provider: string, access: string, adapter: string,
  *            capabilities: string[], contextWindow: number, maxParallel: number, confinement?: import('./permissions.mjs').Capabilities}} Resource
@@ -24,6 +24,8 @@ export function requirements(r) {
   need(KINDS.includes(kind), `requirements: unknown kind: ${kind}`)
   need(LEVELS.includes(r.criticality ?? 'normal'), 'requirements: criticality is low, normal or high')
   need(['test', 'review', 'none'].includes(r.verifiability ?? 'review'), 'requirements: unknown verifiability')
+  need(['task', 'mission'].includes(r.scope ?? 'task'), 'requirements: scope is task or mission')
+  need(r.mandatory === undefined || typeof r.mandatory === 'boolean', 'requirements: mandatory is true or false')
   const uncertainty = number(r.uncertainty ?? 0.5, 'uncertainty', 0)
   need(uncertainty <= 1, 'uncertainty: at most 1')
   need(['explore', 'build'].includes(r.need ?? 'build'), 'requirements: need is explore or build')
@@ -39,6 +41,8 @@ export function requirements(r) {
   return {
     competencies, ...(strict.length ? { strictCompetencies: strict } : {}), ...(validation.length ? { validation } : {}), ...(r.tradeoff === undefined ? {} : { tradeoff: r.tradeoff }),
     need: r.need ?? 'build', kind, capabilities: list(r.capabilities, 'capabilities'), operations: list(r.operations, 'operations'), rights: list(r.rights, 'rights'),
+    // `mandatory`: when its check ran and failed, the mission can not end in success. `scope: 'mission'`: the check covers the whole project, not one task.
+    mandatory: r.mandatory === true, scope: r.scope ?? 'task',
     minContext: int(r.minContext ?? 0, 'minContext', 0), criticality: r.criticality ?? 'normal', verifiability: r.verifiability ?? 'review',
     reversible: r.reversible !== false, uncertainty, ceilingTokens: r.ceilingTokens === undefined || r.ceilingTokens === null ? null : int(r.ceilingTokens, 'ceilingTokens', 1),
   }

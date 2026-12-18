@@ -1,7 +1,7 @@
 // The loop: sweep, let the policy propose, start, wait for the next end, settle. Every intent is recorded before the
 // call leaves, so that a crash leaves activations that are reconciled, never silently run twice.
 import { LEASE_MS } from './tasks.mjs'
-import { unmet } from './missions.mjs'
+import { unmet, failedMandatory } from './missions.mjs'
 import { buildContext } from './context.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { WORK } from './activations.mjs'
@@ -80,7 +80,14 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       for (const [i, c] of (output.plan?.cancel ?? []).entries()) run('task.cancel', planner(), c, `cancel:${mission}:${a.id}:${i}`)
       for (const found of [...output.plan?.add ?? [], ...output.discovered ?? []]) run('task.propose', policy.proposer?.(view(), a) ?? a.agent, found, `discover:${mission}:${found.task}`)
       // A stale output is refused by the engine and stays in the journal.
-      run('task.deliver', a.agent, { task: a.task, revision: a.revision, token: held ?? 0, model: a.model, result: done.output ?? null }, `deliver:${mission}:${a.id}`)
+      const delivered = run('task.deliver', a.agent, { task: a.task, revision: a.revision, token: held ?? 0, model: a.model, result: done.output ?? null }, `deliver:${mission}:${a.id}`)
+      // What the engine itself ran on this delivery goes into knowledge, on this revision, tied to the files it covered.
+      if (delivered.ok) for (const [i, c] of (Array.isArray(output.checks) ? output.checks : []).entries()) {
+        run('check.record', 'engine', { task: a.task, revision: a.revision, activation: a.id, command: c.command, pass: c.pass, code: c.code ?? null, files: fingerprints((output.artifacts ?? []).map(x => String(x).split('@')[0]).filter(p => !/^(report|outside|check):/.test(p))) }, `check:${mission}:${a.id}:${i}`)
+      }
+    } else if (a.action === 'verify' && done.output?.unavailable) {
+      // A check that can not be run here is said once, with its reason, and not asked for again.
+      run('task.unverifiable', 'engine', { task: a.task, revision: a.revision, reason: String(done.output.unavailable) }, `unverifiable:${mission}:${a.id}`)
     } else if (a.action === 'verify' && done.output) {
       const test = !MODEL_KINDS.includes(a.kind)
       const author = test ? 'engine' : a.agent
@@ -185,7 +192,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     }
     if (routing) run('routing.record', 'engine', { activation, ...routing }, `routing:${mission}:${activation}`)
     // The adapter receives the whole configuration: model, access and effort, not a name to guess from.
-    const call = { activation, ...request, configuration: view().params.resources?.find(r => r.id === request.model) ?? null, revision: task?.revision ?? null, producer: task?.producer ?? null, result: task?.result ?? null, domain: task?.domain, difficulty: task?.difficulty, deadlineMs: request.deadlineMs ?? deadlineMs }
+    const call = { activation, ...request, configuration: view().params.resources?.find(r => r.id === request.model) ?? null, revision: task?.revision ?? null, scope: task?.requirements?.scope ?? 'task', producer: task?.producer ?? null, result: task?.result ?? null, domain: task?.domain, difficulty: task?.difficulty, deadlineMs: request.deadlineMs ?? deadlineMs }
     // Knowledge is looked up for every call to a model, in every mode, whether the model asks or not.
     if (MODEL_KINDS.includes(request.kind ?? 'cognitive') && view().params.wiki !== false) {
       const context = buildContext(engine.db, view(), { agent: request.agent, task: request.task })
@@ -209,7 +216,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
   }
 
   function outcome(state, refusals) {
-    if (!unmet(state).length) return 'SUCCESS'
+    if (!unmet(state).length && !failedMandatory(state).length) return 'SUCCESS'
     if (refusals.some(why => why.startsWith('budget') || why.startsWith('activations'))) return 'BUDGET_EXHAUSTED'
     if (state.tasks.some(t => t.state === 'done')) return 'PARTIAL'
     if (state.tasks.some(t => ['waiting', 'review', 'blocked'].includes(t.state))) return 'BLOCKED'

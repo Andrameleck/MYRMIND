@@ -5,6 +5,16 @@ import { join } from 'node:path'
 import { createEngine } from '../core/engine.mjs'
 import { createRuntime } from '../core/runtime.mjs'
 import { report } from '../core/measures.mjs'
+
+/** The checks the engine itself ran on a task's delivery: recorded by the adapter, never read from what an author wrote. */
+function checksOf(result) {
+  return Array.isArray(result?.checks) ? result.checks.filter(c => c && typeof c.command === 'string' && typeof c.pass === 'boolean') : []
+}
+/** 'passed' only when a check the engine ran exited successfully; 'failed' when one ran and none passed; else 'none'. */
+function validationOf(result) {
+  const checks = checksOf(result)
+  return !checks.length ? 'none' : checks.some(c => c.pass) ? 'passed' : 'failed'
+}
 import { expand } from '../core/registry.mjs'
 import { ledger } from '../core/resources.mjs'
 import { extentOf, allClaims } from '../core/knowledge.mjs'
@@ -85,7 +95,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
     // EXTERNAL evaluation (a bench, a reviewer) is never the engine's; and a person ACCEPTS or not. A delivered, internally checked task that awaits
     // the person is not unfinished work.
     tasks: view.tasks.map(t => ({ id: t.id, title: t.title, state: t.state, revision: t.revision, producer: t.producer, writeSet: t.writeSet,
-      delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: (t.result?.report ?? '').match(/\[Check run by the engine: [^\]]*\]/g) ?? [], accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
+      delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: checksOf(t.result), internalValidation: validationOf(t.result), accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
       report: t.result?.report ?? null, artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),

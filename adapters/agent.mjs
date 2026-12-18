@@ -269,23 +269,27 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     if (delivery.length) onEvent({ type: 'files', task: call.task, ...done.changes })
     const prints = snapshot(workspace, IGNORED)
     const artifacts = delivery.map(p => `${p}@${prints.get(p)?.slice(0, 16)}`)
-    let report = String(answer.summary ?? '').slice(0, 2000)
+    // What the engine ran is recorded in `checks`, never read back from the author's words: a line an author writes
+    // that imitates the engine's notice is removed.
+    let report = String(answer.summary ?? '').replace(/\[Check run by the engine[^\]]*\]?/gi, '').slice(0, 2000)
+    /** @type {{command: string, pass: boolean, code: number | null}[]} */
+    const checks = []
     // The author proposes how to check its work; the engine runs it, confined, and keeps what it measured. A command that
     // the sandbox can not run, or none, leaves the work to the other ways of checking.
     const wanted = String(answer.check ?? '').trim().slice(0, 300)
-    let checkClaim = null
     if (!test && wanted && delivery.length && call.task && confined() && !abort.signal.aborted) {
       const done = await tests(`${call.activation}-check`, wanted).catch(() => null)
       if (done) {
         measured.set(call.task, { command: wanted, pass: done.pass, code: done.code, output: done.output })
         if (done.pass) refusals.delete(call.task); else refusals.set(call.task, done.output)
         onEvent({ type: 'tests', activation: call.activation, task: call.task, pass: done.pass, output: done.output.slice(-800), command: wanted })
+        checks.push({ command: wanted, pass: !!done.pass, code: done.code ?? null })
         report = `${report}\n[Check run by the engine: \`${wanted}\` ${done.pass ? 'passed' : `failed (exit ${done.code})`}.]`.slice(0, 2400)
       }
     }
     return { status: 'ok', usage, output: { artifacts: artifacts.length ? artifacts : [`report:${call.activation}`], fingerprint: JSON.stringify(artifacts.length ? artifacts : report), report,
-      ...(answer.blocked ? { blocked: String(answer.blocked).slice(0, 500) } : {}),
-      claims: [...(answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : []), ...(checkClaim ? [checkClaim] : [])], discovered: planned } }
+      ...(answer.blocked ? { blocked: String(answer.blocked).slice(0, 500) } : {}), ...(checks.length ? { checks } : {}),
+      claims: [...(answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : [])], discovered: planned } }
   }
 
   async function deterministic(call) {

@@ -1,11 +1,12 @@
 // Task state machine: dependencies, write sets, leases with fencing tokens, proofs.
 import { HELD, MODEL_KINDS } from './state.mjs'
 import { requirements } from './router.mjs'
-import { failureClaim, resultClaim, checkClaim } from './knowledge.mjs'
+import { failureClaim, resultClaim, checkClaim, getClaim } from './knowledge.mjs'
 import { ineligibility, inScope } from './competency.mjs'
 import { allowed, proven, METHODS } from './validation.mjs'
 import { canonical } from './util.mjs'
 import { Reject, need, id, text, list, int, number } from './validate.mjs'
+import { KINDS as LOOP_KINDS, checkHistory } from './loop.mjs'
 
 export const LEASE_MS = 120000
 const MAX_ATTEMPTS = 3
@@ -166,7 +167,11 @@ export const taskCommands = {
     const task = knownTask(state, payload.task)
     need(task.revision === payload.revision && (task.state === 'review' || task.state === 'parked'), 'check: not the delivered revision')
     need(typeof payload.pass === 'boolean', 'check: pass is true or false')
-    return checkClaim(db, { task, mission, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true, code: payload.code ?? null, files: payload.files ?? [] })
+    const m = payload.measure && Number.isFinite(payload.measure.pass) && Number.isFinite(payload.measure.fail) ? { pass: payload.measure.pass, fail: payload.measure.fail } : null
+    const recorded = { type: 'check.recorded', version: task.revision, payload: { task: task.id, revision: task.revision, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true,
+      code: payload.code ?? null, origin: typeof payload.origin === 'string' ? payload.origin : null, certainty: typeof payload.certainty === 'string' ? payload.certainty : null, signals: Array.isArray(payload.signals) ? payload.signals.slice(0, 8).map(s => String(s).slice(0, 40)) : [],
+      signature: typeof payload.signature === 'string' ? payload.signature.slice(0, 40) : null, measure: m, ms: Number.isFinite(payload.ms) ? payload.ms : null } }
+    return [recorded, ...checkClaim(db, { task, mission, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true, code: payload.code ?? null, files: payload.files ?? [] })]
   },
 
   'task.unblock'({ state, payload }) {
@@ -206,6 +211,42 @@ export const taskCommands = {
     /** @type {import('./validate.mjs').Change[]} */
     const out = [{ type: 'task.delivered', version: task.revision, payload: { task: task.id, agent: author, model, result: payload.result ?? null, park } }]
     if (park) out.push({ type: 'user.notified', version: task.revision, payload: { task: task.id, reason: 'This task needs a review by another agent. Solo recruits none: its criteria stay unmet. Its files are released.' } })
+    return out
+  },
+
+  /** What the loop decided for a delivery, from what the engine measured: repair (the delivery is refused with the check as evidence), accept (the check passed:
+   *  an internal validation, not the acceptance of a person), or stop (said, with its kind and reason). Engine only; every decision is journaled. */
+  'loop.decide'({ state, payload, author, db, mission }) {
+    need(author === 'engine', 'loop: only the engine decides the loop')
+    const task = knownTask(state, payload.task)
+    const d = payload.decision
+    need(d && ['repair', 'accept', 'stop'].includes(d.action) && LOOP_KINDS.includes(d.kind), 'loop: a decision is repair, accept or stop, with a known kind')
+    need(Number.isInteger(payload.revision) && payload.revision <= task.revision, 'loop: the revision decided on is not one of this task')
+    need(['review', 'ready'].includes(task.state), `loop: a ${task.state} task is not decided on`)
+    const reason = text(d.reason, 'reason').slice(0, 300)
+    const decided = { type: 'loop.decided', version: task.revision, payload: { task: task.id, revision: payload.revision, action: d.action, kind: d.kind, reason, certainty: d.certainty === 'uncertain' ? 'uncertain' : 'established',
+      repairs: Number.isInteger(d.repairs) ? d.repairs : 0, regressed: d.regressed === true, changeApproach: d.changeApproach === true, origin: typeof d.origin === 'string' ? d.origin : null, signature: typeof d.signature === 'string' ? d.signature.slice(0, 40) : null } }
+    /** @type {import('./validate.mjs').Change[]} */
+    const out = [decided]
+    if (d.action === 'repair' && task.state === 'review') {
+      // the engine's own failed check is the refusal; the author is told by the next activation, with the real output
+      const evidence = [`engine check failed on revision ${payload.revision}: ${reason}`]
+      out.push({ type: 'task.refused', version: task.revision, payload: { task: task.id, attempts: task.attempts + 1, revision: task.revision + 1, state: 'ready', reviewer: 'engine', method: 'test', evidence } },
+        ...failureClaim(db, { state, task, mission, author: 'engine', method: 'test', evidence }))
+    }
+    if (d.action === 'stop') {
+      // a task that was already refused is held, with a reason, until a person looks: it is not asked again
+      if (task.state === 'ready') out.push({ type: 'task.stalled', version: task.revision, payload: { task: task.id, fingerprint: null } })
+      out.push({ type: 'user.notified', version: task.revision, payload: { task: task.id, reason: `Stopped (${d.kind}): ${reason}` } })
+    }
+    if (d.action === 'accept' && Number(d.repairs) > 0) {
+      const name = `fix-${mission}-${task.id}-${payload.revision}`
+      const failed = checkHistory(db, mission, task.id).filter(c => !c.pass && !c.trivial)
+      if (!getClaim(db, name) && failed.length) out.push(
+        { type: 'claim.asserted', version: 1, payload: { claim: name, author: task.producer, scope: 'mission', kind: 'method', conditions: { mission, task: task.id, revision: payload.revision }, files: [], batch: null, reviewAfter: null,
+          text: `A check that failed (${[...new Set(failed.map(c => c.signature).filter(Boolean))].slice(0, 3).join(', ') || 'no fingerprint'}) was repaired in ${d.repairs} attempt(s): task "${task.title}" passes \`${failed.at(-1)?.command ?? ''}\` as of revision ${payload.revision}.` } },
+        { type: 'evidence.attached', version: 1, payload: { evidence: `evidence-${name}`, claim: name, revision: 1, type: 'verdict', ref: `engine check on revision ${payload.revision}`, author: 'engine', strength: 3 } })
+    }
     return out
   },
 

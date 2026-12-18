@@ -103,7 +103,9 @@ test('the agents choose their own check: the engine runs it confined and keeps w
   assert.equal(dv(good).internalValidation, 'passed'); assert.equal(dv(good).internalChecks.length, 1); assert.equal(dv(good).internalChecks[0].pass, true)
   const bad = await run('[ "$(sh sum.sh 2 3)" = 6 ]')
   assert.equal(bad.events[0].pass, false)
-  assert.equal(dv(bad).internalValidation, 'failed', 'a check that ran and failed is not a validation')
+  // the loop repairs a failed check; the author handing in the same files again is stopped by the engine (no progress), never accepted
+  assert.notEqual(bad.out.status, 'SUCCESS'); assert.ok(bad.out.tasks.every(t => !t.delivery.accepted), 'a check that ran and failed is not a validation')
+  assert.ok(bad.events.every(e => !e.pass), 'every run of the check failed')
   const none = await run('')
   assert.equal(none.events.length, 0, 'no check proposed, none imposed')
   assert.equal(dv(none).internalValidation, 'none', 'files and even tests an agent wrote are not a check the engine ran')

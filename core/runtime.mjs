@@ -28,6 +28,9 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
   /** The fingerprint of a cited file is what the engine reads, not what a model writes: a file it cannot read is not cited. */
   const fingerprints = list => (Array.isArray(list) ? list : []).flatMap(f => { const path = typeof f === 'string' ? f : f?.path; const hash = typeof path === 'string' && fingerprint ? fingerprint(path) : null; return hash ? [{ path, hash }] : [] })
 
+  /** What a check measured, beyond pass or fail: where the fault seems to be, a fingerprint of the failure, the counts of tests. Kept in the journal so that a loop can decide without a model. */
+  const detail = c => ({ origin: c.origin ?? null, certainty: c.certainty ?? null, signals: Array.isArray(c.signals) ? c.signals.slice(0, 8) : [], signature: c.signature ?? null, measure: c.measure ?? null, ms: c.ms ?? null })
+
   /** What the call changed goes in first: a change out of bounds quarantines the task, whatever the outcome. */
   function observe(a) {
     const changes = view().params.workspace && a.task ? adapter.observe?.(a.id) : null
@@ -83,13 +86,17 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       const delivered = run('task.deliver', a.agent, { task: a.task, revision: a.revision, token: held ?? 0, model: a.model, result: done.output ?? null }, `deliver:${mission}:${a.id}`)
       // What the engine itself ran on this delivery goes into knowledge, on this revision, tied to the files it covered.
       if (delivered.ok) for (const [i, c] of (Array.isArray(output.checks) ? output.checks : []).entries()) {
-        run('check.record', 'engine', { task: a.task, revision: a.revision, activation: a.id, command: c.command, pass: c.pass, trivial: c.trivial === true, code: c.code ?? null, files: fingerprints((output.artifacts ?? []).map(x => String(x).split('@')[0]).filter(p => !/^(report|outside|check):/.test(p))) }, `check:${mission}:${a.id}:${i}`)
+        run('check.record', 'engine', { ...detail(c), task: a.task, revision: a.revision, activation: a.id, command: c.command, pass: c.pass, trivial: c.trivial === true, code: c.code ?? null, files: fingerprints((output.artifacts ?? []).map(x => String(x).split('@')[0]).filter(p => !/^(report|outside|check):/.test(p))) }, `check:${mission}:${a.id}:${i}`)
       }
     } else if (a.action === 'verify' && done.output?.unavailable) {
       // A check that can not be run here is said once, with its reason, and not asked for again.
       run('task.unverifiable', 'engine', { task: a.task, revision: a.revision, reason: String(done.output.unavailable) }, `unverifiable:${mission}:${a.id}`)
     } else if (a.action === 'verify' && done.output) {
       const test = !MODEL_KINDS.includes(a.kind)
+      // What the engine ran for this verification is recorded as checks of the delivered revision (the journal keeps their measures).
+      if (test) for (const [i, c] of (Array.isArray(done.output.checks) ? done.output.checks : []).entries()) {
+        run('check.record', 'engine', { ...detail(c), task: a.task, revision: a.revision, activation: a.id, command: c.command, pass: c.pass, trivial: false, code: c.code ?? null, files: fingerprints((task.result?.artifacts ?? []).map((/** @type {any} */ x) => String(x).split('@')[0]).filter((/** @type {string} */ p) => !/^(report|outside|check):/.test(p))) }, `vcheck:${mission}:${a.id}:${i}`)
+      }
       const author = test ? 'engine' : a.agent
       const method = test ? 'test' : a.agent === task.producer ? 'self' : 'independent_review'
       run('task.verdict', author, { task: a.task, revision: a.revision, method, execution: a.id, verdict: done.output.verdict,

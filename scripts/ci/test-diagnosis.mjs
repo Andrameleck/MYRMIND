@@ -16,9 +16,12 @@ test('name resolution failures are the environment, with the code and what it me
   }
 })
 test('an ordinary assertion failure is the product', () => assert.equal(diagnose({ code: 1, output: 'AssertionError: expected 3 to equal 4' })?.origin, 'product'))
-test('a refused connection is read as the product and explains IPv4 against IPv6', () => {
+test('a failure with no positive sign of either side is unknown, never a guess', () => { const d = diagnose({ code: 1, output: 'something went wrong' }); assert.equal(d?.origin, 'unknown'); assert.equal(d.certainty, 'uncertain'); assert.match(describeFailure({ command: 'x', code: 1, output: 'something went wrong' }).text, /NOT established/) })
+test('permission errors are told apart', () => assert.equal(diagnose({ code: 1, output: 'Error: EACCES: permission denied, open \'/etc/x\'' })?.origin, 'permission'))
+test('a refused connection alone is unknown (a failing test beside it makes it the product); it explains IPv4 against IPv6', () => {
   const d = diagnose({ code: 1, output: 'Error: connect ECONNREFUSED ::1:3000' })
-  assert.equal(d?.origin, 'product'); assert.match(d.signals[0].meaning, /IPv4 against IPv6/)
+  assert.equal(d?.origin, 'unknown', 'a refused connection alone does not show who is at fault'); assert.match(d.signals[0].meaning, /IPv4 against IPv6/)
+  assert.equal(diagnose({ code: 1, output: 'not ok 3 - serves\nError: connect ECONNREFUSED 127.0.0.1:3000' })?.origin, 'product')
 })
 test('a timeout is told apart', () => assert.equal(diagnose({ code: null, output: '', timedOut: true })?.origin, 'timeout'))
 test('what the agent is told carries the command, the exit code, the diagnosis and the output', () => {

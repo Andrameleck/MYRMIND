@@ -116,6 +116,8 @@ const appliers = {
   // Journalled, no projection.
   'command.rejected': () => {},
   'user.notified': () => {},
+  'check.recorded': () => {},
+  'loop.decided': () => {},
 }
 
 const setTask = (db, e, task, state) => db.prepare('UPDATE tasks SET state = ? WHERE mission = ? AND id = ?').run(state, e.mission, task)

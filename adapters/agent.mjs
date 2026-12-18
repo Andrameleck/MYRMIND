@@ -9,6 +9,7 @@ import { join, posix } from 'node:path'
 import { snapshot, changes, touched as paths } from '../core/perimeter.mjs'
 import { MODEL_KINDS } from '../core/state.mjs'
 import { testsArgs, run, confined } from './sandbox.mjs'
+import { describeFailure } from '../core/diagnosis.mjs'
 
 export const IGNORED = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__', 'dist', 'build', 'target']
 // Never shown to a model, never written by one.
@@ -108,7 +109,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
   const written = new Map()
   const refusals = new Map() // task → why the last check failed
   /** What the agents' own checks measured, by task: the command, whether it passed, what it said. */
-  const measured = /** @type {Map<string, {command: string, pass: boolean, code: number | null, output: string}>} */ (new Map())
+  const measured = /** @type {Map<string, {command: string, pass: boolean, code: number | null, output: string, told?: string}>} */ (new Map())
   /** @type {Map<string, string[]>} task → files it delivered */
   const touched = new Map()
   let wake = () => {}
@@ -117,12 +118,16 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
   /** Runs a command on a copy of the project, in the sandbox, without network. */
   async function tests(label, command = String(test)) {
     const copy = mkdtempSync(join(tmpdir(), 'myrmind-tests-'))
+    const startedAt = Date.now()
     try {
       cpSync(workspace, copy, { recursive: true, verbatimSymlinks: true, filter: from => !['.git', '.myrmind'].includes(from.split('/').at(-1) ?? '') && !PRIVATE.test(from.slice(workspace.length + 1)) })
       const done = await run(testsArgs(copy, ['/usr/bin/bash', '-c', command]), { timeoutMs: 300000, onStart: kill => running.set(label, { abort: kill }) })
       const output = `${done.stdout}${done.stderr}`.slice(-4000)
       record(`${label}-tests.txt`, output)
-      return { pass: done.code === 0 && !done.timedOut, output, code: done.code }
+      const pass = done.code === 0 && !done.timedOut
+      // what the repairing agent is told: the real output and its context, and where the fault seems to be (environment or product)
+      const failure = pass ? null : describeFailure({ command, code: done.code, output, timedOut: done.timedOut, ms: Date.now() - startedAt })
+      return { pass, output, code: done.code, origin: failure?.d?.origin ?? null, signals: failure?.d?.signals.map(x => x.code) ?? [], told: failure?.text ?? '' }
     } finally { rmSync(copy, { recursive: true, force: true }) }
   }
 
@@ -175,7 +180,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "check": only when the change is software that the project's own tools can test, the one command that proves it (it runs on a copy, in a sandbox, without network); empty for a conversation, an analysis, a search or a text, and whenever no software check applies. Do what the user asked for in validation. "tasks": sub-problems that need their own task, usually none.` : '',
       refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : '',
       delivered.length ? `Files delivered: ${delivered.join(', ')}` : '',
-      call.action === 'verify' && measured.has(String(call.task)) ? `A check run by the engine on a copy (not by the author): \`${measured.get(String(call.task))?.command}\` ${measured.get(String(call.task))?.pass ? 'passed' : `failed (exit ${measured.get(String(call.task))?.code})`}. It shows only what that command covers.\n${measured.get(String(call.task))?.output.slice(-1200)}` : '',
+      call.action === 'verify' && measured.has(String(call.task)) ? `A check run by the engine on a copy (not by the author): \`${measured.get(String(call.task))?.command}\` ${measured.get(String(call.task))?.pass ? 'passed' : `failed (exit ${measured.get(String(call.task))?.code})`}. It shows only what that command covers.\n${measured.get(String(call.task))?.pass ? measured.get(String(call.task))?.output.slice(-1200) : (measured.get(String(call.task))?.told || measured.get(String(call.task))?.output || '').slice(-1800)}` : '',
       kind === 'verify' ? '' : RULES,
       skills?.catalogue(`${call.prompt ?? ''} ${call.brief ?? ''}`) ?? '',
       kind === 'plan' || kind === 'planDirected' || kind === 'direct' ? profiles?.sheet() ?? '' : '',
@@ -273,7 +278,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     // What the engine ran is recorded in `checks`, never read back from the author's words: a line an author writes
     // that imitates the engine's notice is removed.
     let report = String(answer.summary ?? '').replace(/\[Check run by the engine[^\]]*\]?/gi, '').slice(0, 2000)
-    /** @type {{command: string, pass: boolean, code: number | null, trivial?: boolean}[]} */
+    /** @type {{command: string, pass: boolean, code: number | null, trivial?: boolean, origin?: string, signals?: string[]}[]} */
     const checks = []
     // The author proposes how to check its work; the engine runs it, confined, and keeps what it measured. A command that
     // the sandbox can not run, or none, leaves the work to the other ways of checking.
@@ -281,11 +286,11 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     if (!test && wanted && delivery.length && call.task && confined() && !abort.signal.aborted) {
       const done = await tests(`${call.activation}-check`, wanted).catch(() => null)
       if (done) {
-        measured.set(call.task, { command: wanted, pass: done.pass, code: done.code, output: done.output })
-        if (done.pass) refusals.delete(call.task); else refusals.set(call.task, done.output)
-        onEvent({ type: 'tests', activation: call.activation, task: call.task, pass: done.pass, output: done.output.slice(-800), command: wanted })
-        checks.push({ command: wanted, pass: !!done.pass, code: done.code ?? null, trivial: trivialCheck(wanted, exists) })
-        report = `${report}\n[Check run by the engine: \`${wanted}\` ${done.pass ? 'passed' : `failed (exit ${done.code})`}.]`.slice(0, 2400)
+        measured.set(call.task, { command: wanted, pass: done.pass, code: done.code, output: done.output, told: done.told })
+        if (done.pass) refusals.delete(call.task); else refusals.set(call.task, done.told || done.output)
+        onEvent({ type: 'tests', activation: call.activation, task: call.task, pass: done.pass, output: done.output.slice(-800), command: wanted, origin: done.origin ?? null, signals: done.signals ?? [] })
+        checks.push({ command: wanted, pass: !!done.pass, code: done.code ?? null, trivial: trivialCheck(wanted, exists), ...(done.origin ? { origin: done.origin, signals: done.signals } : {}) })
+        report = `${report}\n[Check run by the engine: \`${wanted}\` ${done.pass ? 'passed' : `failed (exit ${done.code}${done.origin === 'environment' ? '; looks like an environment limit' : ''})`}.]`.slice(0, 2400)
       }
     }
     return { status: 'ok', usage, output: { artifacts: artifacts.length ? artifacts : [`report:${call.activation}`], fingerprint: JSON.stringify(artifacts.length ? artifacts : report), report,
@@ -319,11 +324,11 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const ran = []
     for (const command of commands) {
       const done = await tests(`${call.activation}-${ran.length}`, command)
-      ran.push({ command, pass: !!done.pass, code: done.code ?? null, output: done.output })
+      ran.push({ command, pass: !!done.pass, code: done.code ?? null, output: done.output, told: done.told })
       onEvent({ type: 'tests', activation: call.activation, task: call.task ?? null, pass: done.pass, output: done.output.slice(-800), command })
     }
     const pass = ran.every(r => r.pass)
-    if (call.task) pass ? refusals.delete(call.task) : refusals.set(call.task, ran.filter(r => !r.pass).map(r => r.output).join('\n').slice(-2000))
+    if (call.task) pass ? refusals.delete(call.task) : refusals.set(call.task, ran.filter(r => !r.pass).map(r => r.told || r.output).join('\n').slice(-3500))
     return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { verdict: pass ? 'pass' : 'fail', evidence: ran.map(r => `tests:${call.activation} \`${r.command}\` exit ${r.code}`) } }
   }
 

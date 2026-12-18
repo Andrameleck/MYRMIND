@@ -2,7 +2,9 @@
 // visible but the system directories, read-only, and what is bound here by name. No network at all: a client reaches its
 // provider through one unix socket, whose other end only accepts the hosts it is given.
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync, chmodSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const base = ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv', '--ro-bind', '/usr', '/usr',
   '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
@@ -10,8 +12,21 @@ const base = ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv
 
 export const confined = () => process.platform === 'linux' && existsSync('/usr/bin/bwrap')
 
-/** Runs a command on a throwaway copy of the project: no secret, no network, no home, and the project is not touched. */
-export const testsArgs = (copy, command) => [...base, '--bind', copy, '/sandbox/ws', '--chdir', '/sandbox/ws',
+/** A project's tests reach their own server by the name `localhost`. In an empty sandbox that name does not resolve (the resolver queries a DNS that
+ *  is not there: EAI_AGAIN), which is a fault of the sandbox, not of the project. Two read-only files give it the answer a machine gives, and nothing
+ *  else: `localhost` is 127.0.0.1, resolved from the hosts file only. No network is added and no other name resolves. */
+export const LOCALHOST_FILES = { hosts: '127.0.0.1 localhost\n', 'nsswitch.conf': 'hosts: files\n' }
+let resolverDir = ''
+export function resolverFiles() {
+  if (!resolverDir || !existsSync(join(resolverDir, 'hosts'))) {
+    resolverDir = mkdtempSync(join(tmpdir(), 'myrmind-resolver-'))
+    for (const [name, text] of Object.entries(LOCALHOST_FILES)) { writeFileSync(join(resolverDir, name), text); chmodSync(join(resolverDir, name), 0o444) }
+  }
+  return ['--ro-bind', join(resolverDir, 'hosts'), '/etc/hosts', '--ro-bind', join(resolverDir, 'nsswitch.conf'), '/etc/nsswitch.conf']
+}
+
+/** Runs a command on a throwaway copy of the project: no secret, no network, no home, and the project is not touched; `localhost` resolves. */
+export const testsArgs = (copy, command) => [...base, ...resolverFiles(), '--bind', copy, '/sandbox/ws', '--chdir', '/sandbox/ws',
   '--setenv', 'PATH', '/usr/local/bin:/usr/bin', '--setenv', 'HOME', '/tmp', '--setenv', 'LANG', 'C.UTF-8', ...command]
 
 /** A client that talks to a provider: a private home, an empty directory to work in, and the socket out.

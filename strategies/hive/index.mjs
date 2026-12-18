@@ -40,7 +40,10 @@ export const hive = params => ({
     // Start: one initial agent. When every criterion is met, one last validation of the whole objective.
     if (!view.agents.length) return { commands: [create('peer-1', 'generalist', view.seed)] }
     const met = view.criteria.every(c => !c.required || view.tasks.some(t => t.criteria.includes(c.id) && t.state === 'done') && view.tasks.every(t => !t.criteria.includes(c.id) || t.state === 'done'))
-    if (met && !open.length && !view.task('final-check')) {
+    // A last check of the whole objective is made when something deterministic exists to run: a command of the person, or a check the engine ran
+    // on a delivery. With none, there is nothing to require: tasks keep the validation they were given, and no check is announced that could not be run.
+    const checkable = !!view.params.test || view.tasks.some(t => t.result?.checks?.some(c => c.pass && !c.trivial)) || view.params.scripted === true
+    if (met && !open.length && checkable && !view.task('final-check')) {
       return { commands: [{ type: 'task.propose', author: 'engine', payload: { task: 'final-check', title: 'Validate the whole objective', criteria: [], maxAttempts: 1, requirements: { kind: 'deterministic', verifiability: 'test', scope: 'mission', mandatory: true } } }] }
     }
 
@@ -165,6 +168,7 @@ export const hive = params => ({
       activations.push({ agent: agent.id, task: chosen.task, action: chosen.action, model: chosen.model, estimate: params.estimate, ...(chosen.thread ? { thread: chosen.thread } : {}) })
     }
     // Work is open and nobody moved: not the end, time passes and the needs grow.
-    return { commands, activations, waiting: open.length > 0 }
+    // A task that waits for a person, or that nothing here can place or check, is not work that time will move: only a request to answer is.
+    return { commands, activations, waiting: open.some(t => t.state !== 'waiting') || openRequests(db, view.mission).length > 0 }
   },
 })

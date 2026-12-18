@@ -83,7 +83,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       const delivered = run('task.deliver', a.agent, { task: a.task, revision: a.revision, token: held ?? 0, model: a.model, result: done.output ?? null }, `deliver:${mission}:${a.id}`)
       // What the engine itself ran on this delivery goes into knowledge, on this revision, tied to the files it covered.
       if (delivered.ok) for (const [i, c] of (Array.isArray(output.checks) ? output.checks : []).entries()) {
-        run('check.record', 'engine', { task: a.task, revision: a.revision, activation: a.id, command: c.command, pass: c.pass, code: c.code ?? null, files: fingerprints((output.artifacts ?? []).map(x => String(x).split('@')[0]).filter(p => !/^(report|outside|check):/.test(p))) }, `check:${mission}:${a.id}:${i}`)
+        run('check.record', 'engine', { task: a.task, revision: a.revision, activation: a.id, command: c.command, pass: c.pass, trivial: c.trivial === true, code: c.code ?? null, files: fingerprints((output.artifacts ?? []).map(x => String(x).split('@')[0]).filter(p => !/^(report|outside|check):/.test(p))) }, `check:${mission}:${a.id}:${i}`)
       }
     } else if (a.action === 'verify' && done.output?.unavailable) {
       // A check that can not be run here is said once, with its reason, and not asked for again.

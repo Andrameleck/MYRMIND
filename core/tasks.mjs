@@ -150,14 +150,14 @@ export const taskCommands = {
     return [{ type: 'task.unplaceable', version: task.revision, payload: { task: task.id, requirements: task.requirements, rejected, reason: `no configuration can do this task: ${[...new Set(rejected.map(r => r.why))].join('; ')}` } }]
   },
 
-  /** A check that nothing here can run (no command, no sandbox): said once, with the reason. A check of the whole project is dropped
-   *  as an extra; the check of a task leaves it waiting for a person, never accepted on nothing. */
+  /** A check that nothing here can run (no command, no sandbox): said once, with the reason. An optional check of the whole project is dropped
+   *  as an extra; a mandatory one, or the check of a task, leaves it waiting (unverified, blocked), never accepted on nothing. */
   'task.unverifiable'({ state, payload, author }) {
     need(author === 'engine', 'task: only the engine says a check can not be run')
     const task = knownTask(state, payload.task)
     need(task.state === 'review' || task.state === 'parked', `task: a ${task.state} task is not waiting for a check`)
     need(task.revision === payload.revision, `task: revision ${task.revision} expected, got ${payload.revision}`)
-    return [{ type: 'task.unverifiable', version: task.revision, payload: { task: task.id, revision: task.revision, scope: task.requirements?.scope ?? 'task', reason: text(payload.reason, 'reason').slice(0, 500) } }]
+    return [{ type: 'task.unverifiable', version: task.revision, payload: { task: task.id, revision: task.revision, scope: task.requirements?.scope ?? 'task', mandatory: task.requirements?.mandatory === true, reason: text(payload.reason, 'reason').slice(0, 500) } }]
   },
 
   /** What the engine ran on a delivery: a pass is a result claim, a failure a failure claim, never the reverse; both on this revision. */
@@ -166,7 +166,7 @@ export const taskCommands = {
     const task = knownTask(state, payload.task)
     need(task.revision === payload.revision && (task.state === 'review' || task.state === 'parked'), 'check: not the delivered revision')
     need(typeof payload.pass === 'boolean', 'check: pass is true or false')
-    return checkClaim(db, { task, mission, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, code: payload.code ?? null, files: payload.files ?? [] })
+    return checkClaim(db, { task, mission, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true, code: payload.code ?? null, files: payload.files ?? [] })
   },
 
   'task.unblock'({ state, payload }) {

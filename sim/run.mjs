@@ -24,7 +24,7 @@ export function seedMission(engine, mission, mode, options) {
     const r = engine.execute({ key: `${mission}:${key}`, type, mission, author, payload })
     if (!r.ok) throw new Error(`${type}: ${r.why}`)
   }
-  run('create', 'mission.create', 'user', { mode, objective: `scenario ${options.seed}`, criteria: problem.criteria, budget: options.budget, seed: options.seed, params: options.params ?? {} })
+  run('create', 'mission.create', 'user', { mode, objective: `scenario ${options.seed}`, criteria: problem.criteria, budget: options.budget, seed: options.seed, params: { scripted: true, ...options.params } })
   for (const t of problem.tasks) run(`task:${t.task}`, 'task.propose', 'engine', { ...t, requirements: { ...options.requirements, need: t.need, tradeoff: t.tradeoff, competencies: t.competencies } })
   // Notes that are wrong or out of date, but stand as established: only the experiment knows which.
   const notes = options.wrongNotes ?? (options.shape === 'evolving' ? 2 : 0)

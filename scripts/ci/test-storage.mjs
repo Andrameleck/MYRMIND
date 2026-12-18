@@ -110,7 +110,7 @@ test('the knowledge outlives a change of mode: a mission of another mode finds w
   const answer = ({ schema }) => schema.properties.verdict ? { read: [], verdict: 'pass', reasons: 'ok' } : schema.properties.files ? { read: [], files: [{ path: 'README', content: 'y\n' }], summary: 's', lesson: 'README may change', blocked: '', tasks: [] }
     : schema.properties.tasks ? fix : { read: [], text: 'fine' }
   const accesses = [{ id: 'stand-in', backend: 'fake', model: 'none', answer }]
-  const first = await runMission({ workspace: dir, mode: 'agent', objective: 'change README', accesses, test: 'true' })
+  const first = await runMission({ workspace: dir, mode: 'agent', objective: 'change README', accesses, test: 'grep -q y README' })
   assert.equal(first.status, 'SUCCESS', String(first.halted))
   const known = claimsOf(dir).filter(c => c.scope === 'project' && c.status === 'validated').length
   assert.ok(known >= 1)

@@ -318,7 +318,9 @@ export function failureClaim(db, { state, task, mission, author, method, evidenc
 
 /** What a check the engine ran on a delivery establishes: a pass, that this revision passed this command; a failure, that it did not.
  *  Never a positive claim from a failure, never from a model's word; tied to the files it covered, so a later change makes it stale. */
-export function checkClaim(db, { task, mission, activation, command, pass, code, files }) {
+export function checkClaim(db, { task, mission, activation, command, pass, trivial = false, code, files }) {
+  // A trivial command that passed shows nothing about the work: no knowledge is made of it (the journal keeps that it ran).
+  if (pass && trivial) return []
   const name = `check-${mission}-${task.id}-${task.revision}`
   if (getClaim(db, name)) return []
   const conds = { mission, task: task.id, revision: task.revision, command }

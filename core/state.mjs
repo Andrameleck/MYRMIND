@@ -39,7 +39,7 @@ const appliers = {
     db.prepare('UPDATE tasks SET state = ?, attempts = ? WHERE mission = ? AND id = ?').run(p.state, p.attempts, e.mission, p.task)
   },
   'task.blocked': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, 'waiting') },
-  'task.unverifiable': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, p.scope === 'mission' ? 'cancelled' : 'waiting') },
+  'task.unverifiable': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, p.scope === 'mission' && !p.mandatory ? 'cancelled' : 'waiting') },
   'task.unplaceable': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, 'waiting') },
   'task.delivered': (db, e, p) => {
     unlease(db, e, p.task)

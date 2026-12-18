@@ -10,11 +10,11 @@ import { report } from '../core/measures.mjs'
 function checksOf(result) {
   return Array.isArray(result?.checks) ? result.checks.filter(c => c && typeof c.command === 'string' && typeof c.pass === 'boolean') : []
 }
-/** 'passed' only when a check the engine ran exited successfully on the current delivery; 'failed' when one ran and none passed; 'stale' when later changes overtook it; else 'none'. */
+/** 'passed' only when a check the engine ran exited successfully on the current delivery; 'trivial' when the only checks that passed prove nothing about the work (`true`, `echo ok`); 'failed' when one ran and none passed; 'stale' when later changes overtook it; else 'none'. */
 function validationOf(task) {
   const checks = checksOf(task.result)
   // A check belongs to the revision it ran on: once the files it covered changed under the delivery, it proves nothing.
-  return !checks.length ? 'none' : task.overtaken ? 'stale' : checks.some(c => c.pass) ? 'passed' : 'failed'
+  return !checks.length ? 'none' : task.overtaken ? 'stale' : checks.some(c => c.pass && !c.trivial) ? 'passed' : checks.some(c => c.pass) ? 'trivial' : 'failed'
 }
 import { expand } from '../core/registry.mjs'
 import { ledger } from '../core/resources.mjs'

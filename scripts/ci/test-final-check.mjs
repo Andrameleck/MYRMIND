@@ -12,6 +12,7 @@ import { runMission, open } from '../../app/mission.mjs'
 import { setup } from './core/setup.mjs'
 import { authorise } from './core/home.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
+import { trivialCheck } from '../../core/checks.mjs'
 
 const project = () => { const dir = mkdtempSync(join(tmpdir(), 'myrmind-final-')); writeFileSync(join(dir, 'sum.sh'), 'echo $(( $1 - $2 ))\n'); authorise(dir); return dir }
 const empty = { read: [], files: [], summary: 'done', lesson: '', blocked: '', tasks: [] }
@@ -24,7 +25,7 @@ const answer = check => o => {
   if (o.schema?.properties?.directives) return { read: [], summary: '', directives: [] }
   return { read: [], text: 'No remark.' }
 }
-const go = (mode, check, dir = project()) => runMission({ workspace: dir, mode, objective: 'make sum.sh add', approval: 'never', routing: { policy: 'fixed', fixed: 'm1.low' }, modality: 'managed',
+const go = (mode, check, dir = project(), extra = {}) => runMission({ ...extra, workspace: dir, mode, objective: 'make sum.sh add', approval: 'never', routing: { policy: 'fixed', fixed: 'm1.low' }, modality: 'managed',
   accesses: [{ id: 'm1', backend: 'fake', model: 'm', effort: 'low', modalities: ['managed'], answer: answer(check) }] }).then(done => ({ done, dir, events: open(dir).events() }))
 
 test('HIVE: the check of the whole objective is run by the engine, without a model, and its pass is knowledge', { skip: !confined() }, async () => {
@@ -40,13 +41,32 @@ test('HIVE: the check of the whole objective is run by the engine, without a mod
   assert.ok(events.find(e => e.type === 'evidence.attached' && e.payload.claim === claim.payload.claim && e.payload.author === 'engine' && e.payload.strength === 3))
 })
 
-test('HIVE: with nothing the engine can run, the final check is dropped once, with its reason; no failure, no repeat, no halt', { skip: !confined() }, async () => {
-  const { done, events } = await go('hive', '')
-  assert.equal(done.status, 'SUCCESS'); assert.equal(done.halted ?? null, null)
-  const said = events.filter(e => e.type === 'task.unverifiable')
-  assert.equal(said.length, 1, 'said once'); assert.match(said[0].payload.reason, /no check to run/)
-  assert.equal(done.tasks.find(t => t.id === 'final-check').state, 'cancelled')
+test('HIVE: with nothing the engine can run, no final check is announced; the work keeps the validation it was given and is not called verified', { skip: !confined() }, async () => {
+  for (const check of ['', 'true', 'echo ok; exit 0']) {
+    const { done, events } = await go('hive', check)
+    assert.equal(done.status, 'SUCCESS'); assert.equal(done.halted ?? null, null)
+    assert.ok(!done.tasks.some(t => t.id === 'final-check'), 'nothing deterministic to run: no check is promised')
+    assert.equal(events.filter(e => e.type === 'activation.finished' && e.payload.outcome === 'error').length, 0)
+    assert.ok(!events.some(e => e.type === 'claim.asserted' && /^check-/.test(e.payload.claim)), 'no knowledge is made of a check that shows nothing')
+    const d = done.tasks.find(t => t.id === 'fix-sum').delivery
+    assert.equal(d.internalValidation, check ? 'trivial' : 'none', 'never "passed" on a command that proves nothing')
+  }
+})
+
+test('a command given by the person that proves nothing (`true`) is no check: the mandatory final check stays unverified, the mission is not a success', { skip: !confined() }, async () => {
+  const { done, events } = await go('hive', '', project(), { test: 'true' })
+  assert.ok(['PARTIAL', 'BLOCKED'].includes(done.status), `${done.status}: unverified is never a success`); assert.equal(done.halted ?? null, null)
+  for (const t of done.tasks) assert.equal(t.state, 'waiting', `${t.id}: unverified, neither accepted nor dropped`)
+  assert.equal(events.filter(e => e.type === 'task.unverifiable').length, 1, 'said once')
   assert.equal(events.filter(e => e.type === 'activation.finished' && e.payload.outcome === 'error').length, 0)
+  assert.ok(!events.some(e => e.type === 'task.accepted' && e.payload.proof.method === 'test'), 'nothing was accepted on a test that tests nothing')
+  const real = await go('hive', '', project(), { test: '[ "$(sh sum.sh 2 3)" = 5 ]' })
+  assert.equal(real.done.status, 'SUCCESS', 'a command that runs the work is a check'); assert.equal(real.done.tasks.find(t => t.id === 'final-check').state, 'done')
+})
+
+test('a trivial command is a bound on what a pass demonstrates: shell words and constants are trivial, a command that runs the project is not', () => {
+  for (const c of ['true', ':', 'exit 0', 'echo ok', 'echo ok; exit 0', 'sleep 1 && true', '[ 1 = 1 ]', 'test -f sum.sh', 'ls', '']) assert.equal(trivialCheck(c), true, c)
+  for (const c of ['sh sum.sh 2 3', '[ "$(sh sum.sh 2 3)" = 5 ]', 'npm test', 'node --test', 'python -m pytest', 'echo $(sh sum.sh 2 3)', 'true && npm test']) assert.equal(trivialCheck(c), false, c)
 })
 
 for (const mode of ['subagents', 'squad']) {
@@ -66,12 +86,29 @@ test('a failed mandatory check forbids success, even when every criterion is met
   s.deliver('chk', 'a', 'x2')
   s.ok(...s.verdict('chk', 'engine', 'test', 'fail', ['exit 1']))
   assert.equal(s.view().task('chk').state, 'failed')
-  s.no(/mandatory check failed: chk/, 'mission.close', 'engine', { status: 'SUCCESS' })
+  s.no(/mandatory check is not satisfied.*chk/, 'mission.close', 'engine', { status: 'SUCCESS' })
   s.ok('mission.close', 'engine', { status: 'PARTIAL' })
   const o = setup({ mode: 'hive', tasks: [{}] })
   o.deliver('t1', 'a', 'x1'); o.ok(...o.verdict('t1', 'b', 'independent_review'))
   o.ok('task.propose', 'engine', { task: 'opt', criteria: [], writeSet: [], maxAttempts: 1, requirements: { kind: 'cognitive', verifiability: 'test' } })
   o.deliver('opt', 'a', 'x2'); o.ok(...o.verdict('opt', 'engine', 'test', 'fail', ['exit 1']))
+  o.ok('mission.close', 'engine', { status: 'SUCCESS' })
+})
+
+test('a mandatory check that can not be run leaves the mission unverified, never a success; an optional one of the whole project is dropped', () => {
+  const m = setup({ mode: 'hive', tasks: [{}] })
+  m.deliver('t1', 'a', 'x1'); m.ok(...m.verdict('t1', 'b', 'independent_review'))
+  m.ok('task.propose', 'engine', { task: 'chk', criteria: [], writeSet: [], maxAttempts: 1, requirements: { kind: 'cognitive', verifiability: 'test', scope: 'mission', mandatory: true } })
+  m.deliver('chk', 'a', 'x2')
+  m.ok('task.unverifiable', 'engine', { task: 'chk', revision: 1, reason: 'no sandbox' })
+  assert.equal(m.view().task('chk').state, 'waiting')
+  m.no(/not satisfied|still open/, 'mission.close', 'engine', { status: 'SUCCESS' })
+  m.ok('mission.close', 'engine', { status: 'PARTIAL' })
+  const o = setup({ mode: 'hive', tasks: [{}] })
+  o.deliver('t1', 'a', 'x1'); o.ok(...o.verdict('t1', 'b', 'independent_review'))
+  o.ok('task.propose', 'engine', { task: 'opt', criteria: [], writeSet: [], maxAttempts: 1, requirements: { kind: 'cognitive', verifiability: 'test', scope: 'mission' } })
+  o.deliver('opt', 'a', 'x2'); o.ok('task.unverifiable', 'engine', { task: 'opt', revision: 1, reason: 'no sandbox' })
+  assert.equal(o.view().task('opt').state, 'cancelled')
   o.ok('mission.close', 'engine', { status: 'SUCCESS' })
 })
 

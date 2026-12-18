@@ -1,6 +1,7 @@
 // The adapter of a real mission, the same for every provider and every mode. A backend turns a prompt into text; this
 // file does the rest: it shows the model the files it asks for, applies what it proposes inside the task's write set,
 // runs the tests in the sandbox and reports what happened. The model has no tool of its own.
+import { trivialCheck } from '../core/checks.mjs'
 import { OPERATIONS, describeFor } from '../core/operations.mjs'
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -272,7 +273,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     // What the engine ran is recorded in `checks`, never read back from the author's words: a line an author writes
     // that imitates the engine's notice is removed.
     let report = String(answer.summary ?? '').replace(/\[Check run by the engine[^\]]*\]?/gi, '').slice(0, 2000)
-    /** @type {{command: string, pass: boolean, code: number | null}[]} */
+    /** @type {{command: string, pass: boolean, code: number | null, trivial?: boolean}[]} */
     const checks = []
     // The author proposes how to check its work; the engine runs it, confined, and keeps what it measured. A command that
     // the sandbox can not run, or none, leaves the work to the other ways of checking.
@@ -283,7 +284,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
         measured.set(call.task, { command: wanted, pass: done.pass, code: done.code, output: done.output })
         if (done.pass) refusals.delete(call.task); else refusals.set(call.task, done.output)
         onEvent({ type: 'tests', activation: call.activation, task: call.task, pass: done.pass, output: done.output.slice(-800), command: wanted })
-        checks.push({ command: wanted, pass: !!done.pass, code: done.code ?? null })
+        checks.push({ command: wanted, pass: !!done.pass, code: done.code ?? null, trivial: trivialCheck(wanted, exists) })
         report = `${report}\n[Check run by the engine: \`${wanted}\` ${done.pass ? 'passed' : `failed (exit ${done.code})`}.]`.slice(0, 2400)
       }
     }
@@ -292,13 +293,17 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       claims: [...(answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : [])], discovered: planned } }
   }
 
+  const exists = (/** @type {string} */ path) => { try { return existsSync(join(workspace, path)) } catch { return false } }
+
   /** The commands the engine itself can run to check a delivery, without any model. A command set by the person is the check of every task;
    *  otherwise the checks the engine already ran on the author's proposal: that of the task, or, for a check of the whole project, all of them. */
   function checkCommands(call) {
-    if (test) return [String(test)]
-    if (call.scope === 'mission') return [...new Set([...measured.values()].map(m => m.command))]
+    // A trivial command is no check: it is left out, so that nothing is accepted on `true`.
+    const real = (/** @type {string[]} */ list) => list.filter(c => !trivialCheck(c, exists))
+    if (test) return real([String(test)])
+    if (call.scope === 'mission') return real([...new Set([...measured.values()].map(m => m.command))])
     const own = call.task ? measured.get(String(call.task))?.command : null
-    return own ? [own] : []
+    return own ? real([own]) : []
   }
 
   async function deterministic(call) {
@@ -309,7 +314,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     if (!['verify', 'integrate'].includes(call.action)) throw new Error(`no deterministic action: ${call.action}`)
     const commands = checkCommands(call)
     // Nothing to run, or nowhere safe to run it: said, with the reason, instead of failing the whole mission or being asked again.
-    if (!commands.length) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no check to run: no test command was given and none was proposed and run for this work' } }
+    if (!commands.length) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no check to run: no test command was given, and none was proposed and run for this work that shows anything about it (a trivial command such as `true` shows nothing)' } }
     if (!confined()) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no sandbox to run the check in' } }
     const ran = []
     for (const command of commands) {

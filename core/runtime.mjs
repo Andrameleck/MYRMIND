@@ -8,6 +8,7 @@ import { WORK } from './activations.mjs'
 import { incident } from './plan.mjs'
 import { allowed } from './validation.mjs'
 import { decide } from './routing.mjs'
+import { route } from './router.mjs'
 import { accessOf } from './resources.mjs'
 import { choose, lastSession, checkpoint, checkpointText } from './sessions.mjs'
 
@@ -226,6 +227,12 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       run('message.sweep', 'engine', {})
       const refusals = []
       let waiting = false
+      // A ready task that no declared configuration can do is said so once, with every reason, instead of being asked for again and again.
+      for (const task of view().tasks) {
+        if (task.state !== 'ready' || !MODEL_KINDS.includes(task.kind) || !view().params.resources) continue
+        const placed = route(task.requirements ?? {}, view().params.resources, view().params.constraints)
+        if (!placed.resource && placed.rejected.length) run('task.unplace', 'engine', { task: task.id, rejected: placed.rejected }, `unplace:${mission}:${task.id}:${task.revision}`)
+      }
       {
         // Recruit first, then assign: propose again until the policy has no more commands.
         let plan = policy.propose(view(), engine)

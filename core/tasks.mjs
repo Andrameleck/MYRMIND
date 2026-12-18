@@ -140,6 +140,16 @@ export const taskCommands = {
     return [{ type: 'task.blocked', version: task.revision, payload: { task: task.id, reason: text(payload.reason, 'reason') } }]
   },
 
+  /** No configuration can do this task: the engine says so, with every rejection, and the task waits for a person or a new plan. Nothing is widened. */
+  'task.unplace'({ state, payload, author }) {
+    need(author === 'engine', 'task: only the engine places tasks')
+    const task = knownTask(state, payload.task)
+    need(task.state === 'ready', `task: a ${task.state} task is not unplaceable`)
+    const rejected = (Array.isArray(payload.rejected) ? payload.rejected : []).slice(0, 20).map(r => ({ resource: text(r.resource, 'resource'), why: text(r.why, 'why') }))
+    need(rejected.length, 'task: unplaceable needs the reasons')
+    return [{ type: 'task.unplaceable', version: task.revision, payload: { task: task.id, requirements: task.requirements, rejected, reason: `no configuration can do this task: ${[...new Set(rejected.map(r => r.why))].join('; ')}` } }]
+  },
+
   'task.unblock'({ state, payload }) {
     const task = knownTask(state, payload.task)
     need(task.state === 'waiting', `task: not waiting (${task.state})`)

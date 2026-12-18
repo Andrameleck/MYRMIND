@@ -4,6 +4,7 @@
 //   observed what calls really did, derived from the journal (core/measures.mjs), never written here.
 // The router does not choose a model name but a configuration: an access, at a reasoning effort.
 // Declared capabilities, initial estimates and measured performance never share a field. No provider is known here.
+import { operationsFor } from './operations.mjs'
 import { need, id, text, list, int, number } from './validate.mjs'
 
 export const OPERATIONAL = ['tools', 'resume', 'structured', 'cancel', 'telemetry']
@@ -66,6 +67,7 @@ export function expand(registry) {
         id: [a.id, effort, modalities.length > 1 || modality !== 'managed' ? modality : null].filter(Boolean).join('.'), group: a.id, effort, modality, model: model.id, version: model.version ?? null,
         encoding: model.encoding ?? model.id, provider: a.provider, adapter: a.adapter, access: a.kind,
         capabilities: [...new Set([...model.capabilities, ...(modality === 'managed' ? [] : ['tools'])])],
+        operations: operationsFor(modality),
         contextWindow: Math.min(model.contextWindow, a.contextWindow ?? model.contextWindow), maxParallel: int(a.maxParallel, 'access.maxParallel', 1),
         operational: a.operational ?? {},
         ...(a.price ? { price: rates, currency } : {}),

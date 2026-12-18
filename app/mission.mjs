@@ -81,7 +81,11 @@ export function describe(workspace, mission, engine = open(workspace)) {
   const asked = task => engine.db.prepare("SELECT content FROM messages WHERE mission = ? AND task = ? AND intent = 'REQUEST' AND recipient = 'user' ORDER BY seq DESC LIMIT 1").get(mission, task)?.content ?? null
   return {
     mission, mode: view.mode, objective: view.objective, status: view.status ?? null,
+    // Four things kept apart: the work was DELIVERED; the engine ran the agent's check on a copy (INTERNAL validation, with its evidence); an
+    // EXTERNAL evaluation (a bench, a reviewer) is never the engine's; and a person ACCEPTS or not. A delivered, internally checked task that awaits
+    // the person is not unfinished work.
     tasks: view.tasks.map(t => ({ id: t.id, title: t.title, state: t.state, revision: t.revision, producer: t.producer, writeSet: t.writeSet,
+      delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: (t.result?.report ?? '').match(/\[Check run by the engine: [^\]]*\]/g) ?? [], accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
       report: t.result?.report ?? null, artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),

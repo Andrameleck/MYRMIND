@@ -18,7 +18,11 @@ export const delegation = params => ({
   propose(view, { db }) {
     if (!view.agents.length) return { commands: [create('engine', 'orch', 'orchestrator')] }
     const commands = []
-    const organise = (type, payload) => commands.push({ type, author: 'orch', payload })
+    const organise = (type, payload) => {
+      // The same remark about the same task is made once: repeating it changes nothing and only fills the journal.
+      if (type === 'plan.note' && db.prepare("SELECT 1 FROM events WHERE mission = ? AND type = 'plan.noted' AND payload = ?").get(view.mission, JSON.stringify({ kind: payload.kind, task: payload.task ?? null, reason: payload.reason }))) return
+      commands.push({ type, author: 'orch', payload })
+    }
     const open = view.batches.find(b => b.state === 'open')
     const idle = !view.modelCalls().some(a => a.agent === 'orch')
     const over = t => ['done', 'failed', 'cancelled'].includes(t.state) || !!incident(db, view.mission, t)

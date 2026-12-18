@@ -1,6 +1,7 @@
 // Contract of the Cognitive Router (CORE p.6-10): what an action requires, what a resource offers, and why a
 // resource is refused. The advanced choice (scores, learning) comes after the real adapters; the baseline below
 // takes the first admissible resource in the order declared.
+import { missingOperations } from './operations.mjs'
 import { need, text, list, number, int, id } from './validate.mjs'
 import { notEnforced } from './permissions.mjs'
 
@@ -9,7 +10,7 @@ export const ACCESS = ['local', 'free_api', 'paid_api', 'subscription', 'private
 const LEVELS = ['low', 'normal', 'high']
 
 /**
- * @typedef {{competencies: Record<string, number>, strictCompetencies?: string[], validation?: string[], tradeoff?: any, need: 'explore'|'build', kind: string, capabilities: string[], minContext: number, criticality: string, verifiability: 'test'|'review'|'none',
+ * @typedef {{competencies: Record<string, number>, strictCompetencies?: string[], validation?: string[], tradeoff?: any, need: 'explore'|'build', kind: string, operations?: string[], capabilities: string[], minContext: number, criticality: string, verifiability: 'test'|'review'|'none',
  *            reversible: boolean, uncertainty: number, rights: string[], ceilingTokens: number|null}} ActionRequirements
  * @typedef {{id: string, model: string, version: string|null, provider: string, access: string, adapter: string,
  *            capabilities: string[], contextWindow: number, maxParallel: number, confinement?: import('./permissions.mjs').Capabilities}} Resource
@@ -37,7 +38,7 @@ export function requirements(r) {
   }
   return {
     competencies, ...(strict.length ? { strictCompetencies: strict } : {}), ...(validation.length ? { validation } : {}), ...(r.tradeoff === undefined ? {} : { tradeoff: r.tradeoff }),
-    need: r.need ?? 'build', kind, capabilities: list(r.capabilities, 'capabilities'), rights: list(r.rights, 'rights'),
+    need: r.need ?? 'build', kind, capabilities: list(r.capabilities, 'capabilities'), operations: list(r.operations, 'operations'), rights: list(r.rights, 'rights'),
     minContext: int(r.minContext ?? 0, 'minContext', 0), criticality: r.criticality ?? 'normal', verifiability: r.verifiability ?? 'review',
     reversible: r.reversible !== false, uncertainty, ceilingTokens: r.ceilingTokens === undefined || r.ceilingTokens === null ? null : int(r.ceilingTokens, 'ceilingTokens', 1),
   }
@@ -49,6 +50,7 @@ export function resource(r) {
   for (const key of ['model', 'provider', 'adapter']) text(r[key], `resource.${key}`)
   need(ACCESS.includes(r.access), `resource: unknown access: ${r.access}`)
   list(r.capabilities, 'resource.capabilities')
+  if (r.operations !== undefined) list(r.operations, 'resource.operations')
   int(r.contextWindow, 'resource.contextWindow', 1)
   int(r.maxParallel, 'resource.maxParallel', 1)
   for (const key of ['quality', 'quotaUsed']) if (r[key] !== undefined) need(number(r[key], `resource.${key}`, 0) <= 1, `resource.${key}: at most 1`)
@@ -68,6 +70,9 @@ export function eligibility(needs, r, constraints = {}) {
   if (constraints.providers && !constraints.providers.includes(r.provider)) return 'provider not allowed'
   const missing = (needs.capabilities ?? []).filter(c => !r.capabilities.includes(c))
   if (missing.length) return `missing capability: ${missing.join(', ')}`
+  // What MYRMIND itself performs for the agent is asked apart from what the client's own tools do (core/operations.mjs).
+  const lacking = missingOperations(/** @type {any} */ (needs).operations ?? [], /** @type {any} */ (r))
+  if (lacking.length) return `missing operation: ${lacking.join(', ')} (not offered in the ${/** @type {any} */ (r).modality ?? 'managed'} modality)`
   if ((needs.minContext ?? 0) > r.contextWindow) return 'context too small'
   if (needs.rights?.length) {
     if (!r.confinement) return 'confinement unknown'

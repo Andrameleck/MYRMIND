@@ -1,6 +1,7 @@
 // The adapter of a real mission, the same for every provider and every mode. A backend turns a prompt into text; this
 // file does the rest: it shows the model the files it asks for, applies what it proposes inside the task's write set,
 // runs the tests in the sandbox and reports what happened. The model has no tool of its own.
+import { OPERATIONS, describeFor } from '../core/operations.mjs'
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
@@ -14,12 +15,15 @@ export const PRIVATE = /(^|\/)(\.env[^/]*|\.npmrc|\.netrc|\.ssh|\.aws|\.gnupg|au
 const MAX_FILE = 60000
 const MAX_SHOWN = 200000
 const MAX_LISTED = 800
+/** What the configuration offers, in a line a planner can use: no need to ask for what is given, no use asking for what is not. */
+const offered = modality => { const { given, missing } = describeFor(modality); return `Operations offered in this configuration: ${given.join(', ')}. Not offered: ${missing.join(', ')}. Plan only work that fits.` }
 const ROUNDS = 3
 
 const object = properties => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties })
 const str = { type: 'string' }
 const strings = { type: 'array', items: str }
-const TASK = object({ task: str, title: str, writeSet: strings, deps: strings, tools: { type: 'boolean' } })
+// `needs`: operations beyond reading, writing and checking (core/operations.mjs); `tools` is the older flag, kept for answers that still use it.
+const TASK = object({ task: str, title: str, writeSet: strings, deps: strings, needs: strings, tools: { type: 'boolean' } })
 // One order about the organisation: an op and the fields that op needs; the others stay empty.
 const DIRECTIVE = object({ op: str, task: str, agent: str, to: str, domain: str, model: str, selected: str, text: str, files: strings })
 const clean = list => (Array.isArray(list) ? list : []).slice(0, 12).map(d => Object.fromEntries(Object.entries(d ?? {}).filter(([, v]) => !(v === '' || (Array.isArray(v) && !v.length))))).filter(d => d.op)
@@ -78,7 +82,7 @@ const parse = text => { try { return JSON.parse(String(text).replace(/^[^{]*/, '
 const ASK = {
   produce: 'Do the task.', repair: 'The previous delivery was refused. Do the task again, correcting what was refused.', explore: 'Find out what the task asks and report it; change files only if the task says so.',
   verify: 'You did not necessarily write this. Check that the delivery really does what the task asks; try to find where it fails. Answer pass only if you found nothing.',
-  plan: 'Break the objective into the smallest number of tasks that can each be delivered and checked. One task is often enough. Give each a short identifier (letters, digits, dashes), whether it needs tools to look around or run commands (tools), a title that says everything its author needs, the files or directories (ending in /) it may write, and the tasks it depends on (listed before it). Tasks without a dependency between them must not write the same files.',
+  plan: 'Break the objective into the smallest number of tasks that can each be delivered and checked. One task is often enough. Give each a short identifier (letters, digits, dashes), what it needs BEYOND reading the project, writing its files and the one command that checks it, which are always given (needs: a list, empty in most cases; only names from the operations that are offered to you below), a title that says everything its author needs, the files or directories (ending in /) it may write, and the tasks it depends on (listed before it). Tasks without a dependency between them must not write the same files.',
   split: 'A task was refused several times as it stands. Split it into smaller tasks, each deliverable and checkable alone, that together do what it asked; they replace it.',
   steer: 'You are the orchestrator. Something needs a decision of yours about the organisation: read the situation and give your orders.',
   decide: 'Decide what you do next, from what you perceive.',
@@ -165,6 +169,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const delivered = call.action === 'verify' ? touched.get(call.task) ?? [] : []
     const shown = show(workspace, [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])], MAX_SHOWN)
     const head = [call.prompt, call.brief, call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize, call.vocabulary,
+      kind === 'plan' || kind === 'planDirected' ? offered(call.configuration?.modality ?? 'managed') : '',
       'You have no tool and can not run anything. To see files, put their paths in "read" and leave the rest empty: they will be given to you.',
       kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "check": only when the change is software that the project's own tools can test, the one command that proves it (it runs on a copy, in a sandbox, without network); empty for a conversation, an analysis, a search or a text, and whenever no software check applies. Do what the user asked for in validation. "tasks": sub-problems that need their own task, usually none.` : '',
       refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : '',
@@ -224,7 +229,14 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     usage.promptChars = prompt.length
     onEvent({ type: 'answer', activation: call.activation, action: call.action, task: call.task ?? null, summary: String(answer?.summary ?? answer?.text ?? answer?.reasons ?? '').slice(0, 600) })
     if (!answer) return { status: 'error', usage, why: 'the answer is not in the required shape' }
-    const planned = (answer.tasks ?? []).map(t => ({ task: t.task, title: t.title, writeSet: t.writeSet ?? [], deps: t.deps ?? [], ...(t.tools ? { requirements: { capabilities: ['tools'] } } : {}) }))
+    // What a task needs is stated as operations. The older `tools` flag meant "to look around or run commands": reading and checking, which the
+    // engine performs in every modality; it is not a native tool of the client. A need that no modality offers stays in the task, to be refused with its reason.
+    const requirementsOf = t => {
+      const operations = [...new Set([...(Array.isArray(t.needs) ? t.needs.map(String) : []), ...(t.tools ? ['read', 'check'] : [])])].filter(o => /** @type {string[]} */ (OPERATIONS).includes(o))
+      const native = operations.filter(o => ['search', 'shell'].includes(o))
+      return operations.length ? { requirements: { operations, ...(native.length ? { capabilities: ['tools'] } : {}) } } : {}
+    }
+    const planned = (answer.tasks ?? []).map(t => ({ task: t.task, title: t.title, writeSet: t.writeSet ?? [], deps: t.deps ?? [], ...requirementsOf(t) }))
 
     if (kind === 'verify') {
       if (answer.verdict === 'fail') refusals.set(call.task, String(answer.reasons).slice(0, 2000))
@@ -261,6 +273,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     // The author proposes how to check its work; the engine runs it, confined, and keeps what it measured. A command that
     // the sandbox can not run, or none, leaves the work to the other ways of checking.
     const wanted = String(answer.check ?? '').trim().slice(0, 300)
+    let checkClaim = null
     if (!test && wanted && delivery.length && call.task && confined() && !abort.signal.aborted) {
       const done = await tests(`${call.activation}-check`, wanted).catch(() => null)
       if (done) {
@@ -272,7 +285,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     }
     return { status: 'ok', usage, output: { artifacts: artifacts.length ? artifacts : [`report:${call.activation}`], fingerprint: JSON.stringify(artifacts.length ? artifacts : report), report,
       ...(answer.blocked ? { blocked: String(answer.blocked).slice(0, 500) } : {}),
-      claims: answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : [], discovered: planned } }
+      claims: [...(answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : []), ...(checkClaim ? [checkClaim] : [])], discovered: planned } }
   }
 
   async function deterministic(call) {

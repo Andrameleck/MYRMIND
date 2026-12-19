@@ -12,7 +12,7 @@ export const KINDS = ['product', 'satisfied', 'budget', 'no-progress', 'repeated
 export const LIMITS = { maxRepairs: 4, repeatLimit: 3, stagnationLimit: 2, regressionLimit: 2, unknownRepairs: 2, budgetMargin: 1.5 }
 
 /** @typedef {{revision: number, pass: boolean, command: string, trivial: boolean, origin: string|null, certainty: string|null, signature: string|null, measure: {pass: number, fail: number}|null, code: number|null, seq: number}} Check */
-/** @typedef {{action: 'accept'|'repair'|'stop', kind: string, reason: string, certainty: 'established'|'uncertain', repairs: number, regressed: boolean, changeApproach: boolean, origin: string|null, signature: string|null}} Decision */
+/** @typedef {{action: 'accept'|'repair'|'stop', kind: string, reason: string, certainty: 'established'|'uncertain', repairs: number, regressed: boolean, changeApproach: boolean, origin: string|null, signature: string|null, diagnosisCertainty: string|null}} Decision */
 
 const rows = (db, mission, type, task) => db.prepare('SELECT seq, payload FROM events WHERE mission = ? AND type = ? ORDER BY seq').all(mission, type)
   .map(r => ({ seq: Number(r.seq), ...JSON.parse(String(r.payload)) })).filter(p => p.task === task)
@@ -29,8 +29,8 @@ const worse = (a, b) => a.fail > b.fail || (a.fail === b.fail && a.pass < b.pass
 export function decide({ checks, budget = {}, limits = {} }) {
   const L = { ...LIMITS, ...limits }
   const last = checks.at(-1)
-  /** @type {{repairs: number, regressed: boolean, changeApproach: boolean, origin: string|null, signature: string|null}} */
-  const base = { repairs: 0, regressed: false, changeApproach: false, origin: last?.origin ?? null, signature: last?.signature ?? null }
+  /** @type {{repairs: number, regressed: boolean, changeApproach: boolean, origin: string|null, signature: string|null, diagnosisCertainty: string|null}} */
+  const base = { repairs: 0, regressed: false, changeApproach: false, origin: last?.origin ?? null, signature: last?.signature ?? null, diagnosisCertainty: last?.certainty ?? null }
   /** @param {string} kind @param {string} reason @param {'established'|'uncertain'} [certainty] @returns {Decision} */
   const stop = (kind, reason, certainty = 'established') => ({ ...base, action: 'stop', kind, reason, certainty })
   if (!last) return stop('human', 'no check the engine could run shows anything about this delivery: only a person can judge it')

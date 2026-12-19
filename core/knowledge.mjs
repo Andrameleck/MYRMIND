@@ -301,10 +301,42 @@ export function promotions(db, mission) {
     .map(c => ({ type: 'claim.promoted', version: c.revision, payload: { claim: c.id, scope: 'project' } }))
 }
 
+/**
+ * Where a failure comes from, as a claim may say it. Only an origin that is established or judged is asserted; anything else (unknown, uncertain, missing) is said
+ * to be NOT ESTABLISHED, so that a later mission does not read an environment failure as a defect of the code, nor the reverse. The conditions keep the raw facts.
+ * @param {{origin?: string|null, certainty?: string|null, signature?: string|null}} [diagnosis]
+ */
+export function originFacts(diagnosis = {}) {
+  const origin = typeof diagnosis.origin === 'string' && diagnosis.origin ? diagnosis.origin : 'unknown'
+  const certainty = typeof diagnosis.certainty === 'string' && diagnosis.certainty ? diagnosis.certainty : 'uncertain'
+  const signature = typeof diagnosis.signature === 'string' && diagnosis.signature ? diagnosis.signature.slice(0, 40) : null
+  const stated = origin !== 'unknown' && (certainty === 'established' || certainty === 'judged')
+  return { origin, certainty, signature, stated, text: stated ? `Origin: ${origin} (${certainty}).` : 'Origin: not established.' }
+}
+
+/** What a claim of failure says of its origin; a claim written before this field existed is read as not established. */
+export const originOfClaim = claim => originFacts(claim?.conditions ?? {})
+
+/**
+ * A claim as it is READ by an agent, a person or an export. The origin of a failure is read from the STRUCTURED conditions, never from the free text: a claim of failure
+ * written before the origin existed has no `origin` condition, and a mention of "Origin:" in its text proves nothing. It is then shown with its historical text,
+ * unchanged, followed by the current interpretation, marked as such. A claim that has the structured origin carries its own statement, written from it. The stored claim
+ * is not touched (no migration); a claim of any other kind is returned as it is.
+ * @template {{kind: string, text: string, conditions?: any}} C @param {C} claim @returns {C}
+ */
+export function readable(claim) {
+  if (claim.kind !== 'failure' || hasOrigin(claim)) return claim
+  return { ...claim, text: `${claim.text.trimEnd()} [Interpretation: ${originOfClaim(claim).text}]` }
+}
+
+/** Does the claim carry the origin as a structured condition? */
+export const hasOrigin = claim => !!claim?.conditions && Object.hasOwn(claim.conditions, 'origin')
+
 /** Recorded without any model: what was refused, under which task and revision, and by which check. */
-export function failureClaim(db, { state, task, mission, author, method, evidence }) {
-  const text_ = `Refused: task "${task.title}" (revision ${task.revision}) failed its ${method} check.`
-  const conds = { mission, task: task.id, revision: task.revision }
+export function failureClaim(db, { state, task, mission, author, method, evidence, diagnosis }) {
+  const facts = originFacts(diagnosis)
+  const text_ = `Refused: task "${task.title}" (revision ${task.revision}) failed its ${method} check. ${facts.text}`
+  const conds = { mission, task: task.id, revision: task.revision, origin: facts.origin, certainty: facts.certainty, signature: facts.signature }
   const name = `failure-${mission}-${task.id}-${task.revision}`
   if (getClaim(db, name)) return []
   const batch = state.batches.find(b => b.state === 'open' && b.tasks.includes(task.id))
@@ -318,16 +350,18 @@ export function failureClaim(db, { state, task, mission, author, method, evidenc
 
 /** What a check the engine ran on a delivery establishes: a pass, that this revision passed this command; a failure, that it did not.
  *  Never a positive claim from a failure, never from a model's word; tied to the files it covered, so a later change makes it stale. */
-export function checkClaim(db, { task, mission, activation, command, pass, trivial = false, code, files }) {
+export function checkClaim(db, { task, mission, activation, command, pass, trivial = false, code, files, origin, certainty, signature }) {
   // A trivial command that passed shows nothing about the work: no knowledge is made of it (the journal keeps that it ran).
   if (pass && trivial) return []
   const name = `check-${mission}-${task.id}-${task.revision}`
   if (getClaim(db, name)) return []
-  const conds = { mission, task: task.id, revision: task.revision, command }
+  const facts = originFacts({ origin, certainty, signature })
+  // A pass has no origin to give; a failure says where it comes from, or that this is not established.
+  const conds = pass ? { mission, task: task.id, revision: task.revision, command } : { mission, task: task.id, revision: task.revision, command, origin: facts.origin, certainty: facts.certainty, signature: facts.signature }
   return [
     { type: 'claim.asserted', version: 1, payload: { claim: name, author: task.producer, scope: 'mission', kind: pass ? 'result' : 'failure',
       text: pass ? `Passed: the check \`${command}\`, run by the engine, passed on revision ${task.revision} of task "${task.title}".`
-        : `Failed: the check \`${command}\`, run by the engine, failed (exit ${code}) on revision ${task.revision} of task "${task.title}".`,
+        : `Failed: the check \`${command}\`, run by the engine, failed (exit ${code}) on revision ${task.revision} of task "${task.title}". ${facts.text}`,
       conditions: conds, files: files.map(f => ({ path: text(f?.path, 'file.path'), hash: text(f?.hash, 'file.hash') })), batch: null, reviewAfter: null } },
     { type: 'evidence.attached', version: 1, payload: { evidence: `evidence-${name}`, claim: name, revision: 1, type: 'verdict', ref: activation, author: 'engine', strength: 3 } },
     ...pass ? [{ type: 'claim.reviewed', version: 1, payload: { claim: name, review: { method: 'executable_test', reviewer: 'engine', strength: 3 } } }] : [],

@@ -41,12 +41,26 @@ function release(task, counts) {
  * checks of this revision, and when they disagree or none was diagnosed it stays unknown. A refusal by another agent or by the person is a judgement of the deliverable.
  * A success has no origin. Nothing is guessed.
  */
-function failureOrigin({ db, mission, task, method, passed, claim }) {
-  if (passed || method === 'self') return { origin: null, certainty: null }
+function failureOrigin(o) {
+  const { origin, certainty } = failureDiagnosis(o)
+  return { origin, certainty }
+}
+
+/**
+ * The same diagnosis with the signature that is the evidence OF IT. The signature is that of the failed deterministic checks of the revision when they all show the
+ * same one; it goes with a diagnosis only if the diagnosis is theirs: a test's, or a review's whose origin is the one the checks established. A review that
+ * attributes the failure to something else than the checks did gets no signature (null): the signature is not evidence of that origin.
+ */
+function failureDiagnosis({ db, mission, task, method, passed, claim }) {
+  if (passed || method === 'self') return { origin: null, certainty: null, signature: null }
   const failed = checkHistory(db, mission, task.id).filter(c => c.revision === task.revision && !c.pass && !c.trivial)
-  if (method === 'test') return failed.length ? originOfChecks(failed) : { origin: 'unknown', certainty: 'uncertain' }
-  // A refusal by a reviewer or the person is recorded whatever it says; it is blamed on the product only when it says so with grounds.
-  return judgedOrigin({ ...claim, established: failed.length ? originOfChecks(failed) : null })
+  const signatures = new Set(failed.map(c => c.signature ?? null))
+  const shared = signatures.size === 1 ? [...signatures][0] : null
+  const established = failed.length ? originOfChecks(failed) : null
+  if (method === 'test') return { ...established ?? { origin: 'unknown', certainty: 'uncertain' }, signature: shared }
+  const judged = judgedOrigin({ ...claim, established })
+  const theirs = established && established.certainty === 'established' && established.origin === judged.origin
+  return { ...judged, signature: theirs ? shared : null }
 }
 
 /** Refused deliveries and failed calls of one agent on one task. Attempts are counted whatever the origin: this is a limit on tries, not an estimate of competence. */
@@ -185,7 +199,7 @@ export const taskCommands = {
     const recorded = { type: 'check.recorded', version: task.revision, payload: { task: task.id, revision: task.revision, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true,
       code: payload.code ?? null, origin: typeof payload.origin === 'string' ? payload.origin : null, certainty: typeof payload.certainty === 'string' ? payload.certainty : null, signals: Array.isArray(payload.signals) ? payload.signals.slice(0, 8).map(s => String(s).slice(0, 40)) : [],
       signature: typeof payload.signature === 'string' ? payload.signature.slice(0, 40) : null, measure: m, ms: Number.isFinite(payload.ms) ? payload.ms : null } }
-    return [recorded, ...checkClaim(db, { task, mission, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true, code: payload.code ?? null, files: payload.files ?? [] })]
+    return [recorded, ...checkClaim(db, { task, mission, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true, code: payload.code ?? null, files: payload.files ?? [], origin: recorded.payload.origin, certainty: recorded.payload.certainty, signature: recorded.payload.signature })]
   },
 
   'task.unblock'({ state, payload }) {
@@ -239,14 +253,16 @@ export const taskCommands = {
     need(['review', 'ready'].includes(task.state), `loop: a ${task.state} task is not decided on`)
     const reason = text(d.reason, 'reason').slice(0, 300)
     const decided = { type: 'loop.decided', version: task.revision, payload: { task: task.id, revision: payload.revision, action: d.action, kind: d.kind, reason, certainty: d.certainty === 'uncertain' ? 'uncertain' : 'established',
-      repairs: Number.isInteger(d.repairs) ? d.repairs : 0, regressed: d.regressed === true, changeApproach: d.changeApproach === true, origin: typeof d.origin === 'string' ? d.origin : null, signature: typeof d.signature === 'string' ? d.signature.slice(0, 40) : null } }
+      repairs: Number.isInteger(d.repairs) ? d.repairs : 0, regressed: d.regressed === true, changeApproach: d.changeApproach === true, origin: typeof d.origin === 'string' ? d.origin : null, signature: typeof d.signature === 'string' ? d.signature.slice(0, 40) : null,
+      // how sure the DIAGNOSIS was, apart from how sure the decision to repair is (`certainty`): a repair is decided on an uncertain origin, which stays uncertain
+      diagnosisCertainty: typeof d.diagnosisCertainty === 'string' ? d.diagnosisCertainty : null } }
     /** @type {import('./validate.mjs').Change[]} */
     const out = [decided]
     if (d.action === 'repair' && task.state === 'review') {
       // the engine's own failed check is the refusal; the author is told by the next activation, with the real output
       const evidence = [`engine check failed on revision ${payload.revision}: ${reason}`]
       out.push({ type: 'task.refused', version: task.revision, payload: { task: task.id, attempts: task.attempts + 1, revision: task.revision + 1, state: 'ready', reviewer: 'engine', method: 'test', evidence } },
-        ...failureClaim(db, { state, task, mission, author: 'engine', method: 'test', evidence }))
+        ...failureClaim(db, { state, task, mission, author: 'engine', method: 'test', evidence, diagnosis: { origin: d.origin, certainty: d.diagnosisCertainty, signature: d.signature } }))
     }
     if (d.action === 'stop') {
       // a task that was already refused is held, with a reason, until a person looks: it is not asked again
@@ -310,6 +326,6 @@ export const taskCommands = {
     const attempts = task.attempts + 1
     return [{ type: 'task.refused', version: task.revision, payload: {
       task: task.id, attempts, revision: task.revision + 1, state: attempts >= task.maxAttempts ? 'failed' : 'ready',
-      reviewer: author, method, evidence } }, ...observed, ...failureClaim(db, { state, task, mission, author, method, evidence })]
+      reviewer: author, method, evidence } }, ...observed, ...failureClaim(db, { state, task, mission, author, method, evidence, diagnosis: failureDiagnosis({ db, mission, task, method, passed, claim: { origin: payload.origin, rationale: payload.rationale } }) })]
   },
 }

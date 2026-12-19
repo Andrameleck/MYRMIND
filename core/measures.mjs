@@ -1,11 +1,38 @@
 // What a mission really consumed, read from its journal. Raw measures first, each with where it comes from; a measure
 // that is not there stays unknown (null) and is counted as missing, never as zero. Tokens of different encodings and
 // money of different currencies are never added. Each dimension has its own indicator: there is no single score.
+import { summarise } from './value.mjs'
+import { WEIGHTS, weigh } from './resources.mjs'
+
 export const SOURCES = ['measured', 'declared', 'estimated', 'simulated']
 export const TOKENS = ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite', 'providerContext']
 export const HARDWARE = ['gpuMs', 'peakMemoryMb', 'energyJ']
 export const CATEGORIES = { produce: 'cognitive', explore: 'cognitive', repair: 'cognitive', verify: 'validation', integrate: 'validation',
   organize: 'organisational', discuss: 'organisational', reply: 'organisational', consolidate: 'documentary' }
+
+/**
+ * The vocabulary of costs of ADAPTIVE (§ costs) and where each term is read in this engine. A term with no counterpart says so: it is missing, not zero.
+ * Measures that are not the same unit are never added: tokens by encoding, money by currency, quota by unit, time, hardware.
+ */
+export const COST_VOCABULARY = {
+  rawTokens: { adaptive: 'raw input / output tokens', core: 'report().tokens[encoding].input|output' },
+  hiddenTokens: { adaptive: 'reasoning / cache tokens', core: 'report().tokens[encoding].reasoning|cacheRead|cacheWrite' },
+  weightedTokens: { adaptive: 'tokens weighted by an explicit policy', core: 'weightedTokens(call, WEIGHTS) — the policy is named, here input 1, output 5, cacheRead 0.1, cacheWrite 1' },
+  money: { adaptive: 'real money', core: 'report().money[currency] (measured when the provider says it, else estimated from a price; unknown otherwise)' },
+  quota: { adaptive: 'subscription quotas', core: 'report().quota[access][unit]' },
+  time: { adaptive: 'time, latency', core: 'report().duration (elapsed, latency, execution, queue, task waiting, tools)' },
+  hardware: { adaptive: 'local hardware / energy', core: 'report().hardware (gpuMs, peakMemoryMb, energyJ), local calls only' },
+  contextControlled: { adaptive: 'context built by MYRMIND', core: 'report().contextAdded (its own estimate)' },
+  contextProvider: { adaptive: 'context added by the provider', core: 'report().tokens[encoding].providerContext' },
+}
+
+/** The cost categories of ADAPTIVE, by the action of a call. Context construction is not an action: it is `contextAdded` of the calls. */
+export const COST_CATEGORY = { produce: 'production', explore: 'production', repair: 'repairs', verify: 'verification', integrate: 'verification',
+  organize: 'coordination', discuss: 'coordination', reply: 'coordination', consolidate: 'coordination' }
+export const costCategory = action => COST_CATEGORY[action] ?? 'production'
+
+/** Weighted tokens of a call under a named policy; null (unknown, never 0) as soon as the provider did not say input and output. */
+export const weightedTokens = (call, policy = WEIGHTS) => weigh(call.usage, policy)
 
 /** A sum that does not pretend: `value` is null as soon as one term is missing, `known` is what was seen. */
 export function total(values) {
@@ -76,18 +103,29 @@ export function report(events) {
   const categories = Object.fromEntries(Object.entries(groups(all, c => CATEGORIES[c.action] ?? 'cognitive'))
     .map(([name, list]) => [name, { calls: list.length, modelCalls: list.filter(c => c.model).length, contextAdded: total(list.filter(c => c.model).map(c => c.contextAdded)),
       tokens: byEncoding(list.filter(c => c.model), ['input', 'output']), latencyMs: total(list.map(c => c.ended === null ? null : c.ended - c.started)) }]))
+  // Cost by the categories of ADAPTIVE: what is spent producing, repairing, verifying, coordinating; the context built is counted apart, on the calls that carry it.
+  const costCategories = Object.fromEntries(Object.entries(groups(all.filter(c => c.model), c => costCategory(c.action)))
+    .map(([name, list]) => [name, { calls: list.length, contextAdded: total(list.map(c => c.contextAdded)), tokens: byEncoding(list, ['input', 'output']), weighted: total(list.map(c => weightedTokens(c))), latencyMs: total(list.map(c => c.ended === null ? null : c.ended - c.started)) }]))
+  const value = summarise(events)
   const quality = { accepted, revisions: count('task.refused') + count('task.reopened'), failedCalls: all.filter(c => c.outcome && c.outcome !== 'ok').length,
     refusedDeliveries: count('task.refused'), quarantines: count('task.quarantined'), stalls: count('task.stalled'), corrections: count('task.reopened'),
     refusedCommands: count('command.rejected'), messages: count('message.sent'), claims: count('claim.asserted') }
   return {
     calls: all.length, modelCalls: model.length, sources: Object.fromEntries(Object.entries(groups(model, c => c.source)).map(([s, l]) => [s, l.length])),
-    tokens, contextAdded: total(model.map(c => c.contextAdded)), money, unpricedCalls: unpriced, duration, quota, hardware, categories, quality,
+    tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: total(model.map(c => weightedTokens(c))), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, value, quality,
     // Per accepted task, one indicator per dimension, unknown as soon as something is missing.
     efficiency: {
       tokens: Object.fromEntries(Object.entries(tokens).map(([encoding, t]) => [encoding, { input: per(t.input, accepted), output: per(t.output, accepted) }])),
       money: Object.fromEntries(Object.entries(money).map(([currency, m]) => [currency, unpriced || !accepted ? null : m.amount / accepted])),
       latencyMs: per(latency, accepted), elapsedMs: duration.elapsedMs === null || !accepted ? null : duration.elapsedMs / accepted,
       energyJ: hardware ? per(hardware.energyJ, accepted) : null,
+      // Per task that reached AT LEAST each level of value: the whole cost of the mission divided by those tasks only (the cost is not attributed to a task here).
+      // `accepted` above counts every acceptance whatever stood behind it; these do not.
+      perVerified: Object.fromEntries(['internal', 'external', 'human'].map(level => [level, { tasks: value.atLeast[level],
+        weightedTokens: per(total(model.map(c => weightedTokens(c))), value.atLeast[level]),
+        tokens: Object.fromEntries(Object.entries(tokens).map(([encoding, t]) => [encoding, { input: per(t.input, value.atLeast[level]), output: per(t.output, value.atLeast[level]) }])),
+        money: Object.fromEntries(Object.entries(money).map(([currency, m]) => [currency, unpriced || !value.atLeast[level] ? null : m.amount / value.atLeast[level]])),
+        latencyMs: per(latency, value.atLeast[level]), elapsedMs: duration.elapsedMs === null || !value.atLeast[level] ? null : duration.elapsedMs / value.atLeast[level] }])),
     },
   }
 }

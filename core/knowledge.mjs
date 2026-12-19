@@ -318,14 +318,19 @@ export function originFacts(diagnosis = {}) {
 export const originOfClaim = claim => originFacts(claim?.conditions ?? {})
 
 /**
- * A claim as it is READ by an agent, a person or an export. A claim of failure written before the origin existed is read as "not established", said in so many words;
- * the stored claim is not touched (no migration, the journal keeps what was written). A claim of any other kind is returned as it is.
+ * A claim as it is READ by an agent, a person or an export. The origin of a failure is read from the STRUCTURED conditions, never from the free text: a claim of failure
+ * written before the origin existed has no `origin` condition, and a mention of "Origin:" in its text proves nothing. It is then shown with its historical text,
+ * unchanged, followed by the current interpretation, marked as such. A claim that has the structured origin carries its own statement, written from it. The stored claim
+ * is not touched (no migration); a claim of any other kind is returned as it is.
  * @template {{kind: string, text: string, conditions?: any}} C @param {C} claim @returns {C}
  */
 export function readable(claim) {
-  if (claim.kind !== 'failure' || /\bOrigin: /.test(claim.text)) return claim
-  return { ...claim, text: `${claim.text.trimEnd()} ${originOfClaim(claim).text}` }
+  if (claim.kind !== 'failure' || hasOrigin(claim)) return claim
+  return { ...claim, text: `${claim.text.trimEnd()} [Interpretation: ${originOfClaim(claim).text}]` }
 }
+
+/** Does the claim carry the origin as a structured condition? */
+export const hasOrigin = claim => !!claim?.conditions && Object.hasOwn(claim.conditions, 'origin')
 
 /** Recorded without any model: what was refused, under which task and revision, and by which check. */
 export function failureClaim(db, { state, task, mission, author, method, evidence, diagnosis }) {

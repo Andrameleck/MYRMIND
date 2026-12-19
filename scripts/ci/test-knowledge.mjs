@@ -440,48 +440,89 @@ test('an old claim of failure with no origin is READ as not established, in the 
   assert.doesNotMatch(file.split('\n').slice(2).join('\n'), /Origin:/, 'the text, covered by the hash of the export, is the written one')
 })
 
+test('an old claim whose free text already says "Origin:" but has no structured origin is not taken at its word', () => {
+  const s = setup({ tasks: [{ title: 'recession', difficulty: 2 }] })
+  s.ok('claim.assert', 'user', { claim: 'old-said', kind: 'failure', scope: 'project', text: 'Failed: the check `npm test` failed on revision 1 of task "recession". Origin: environment (established).', conditions: { mission: 'old', task: 'x', revision: 1, command: 'npm test' } })
+  const stored = getClaim(s.engine.db, 'old-said')
+  assert.equal(originOfClaim(stored).stated, false, 'the text is not a qualification')
+  const shown = readable(stored).text
+  assert.ok(shown.startsWith(stored.text), 'the historical text is shown unchanged')
+  assert.match(shown, /\[Interpretation: Origin: not established\.\]$/, 'followed by the current reading, marked as such')
+  assert.match(buildContext(s.engine.db, s.view(), { agent: 'b', task: 't1' }).text, /old-said[^\n]*\[Interpretation: Origin: not established\.\]/)
+  assert.equal(getClaim(s.engine.db, 'old-said').text, stored.text, 'nothing is rewritten')
+  // The index of the export keeps the historical text of this claim whole, and does not strip it; another kind of claim is not altered at all.
+  s.ok('claim.assert', 'user', { claim: 'note', kind: 'fact', scope: 'project', text: 'The gauge reports Origin: Meuse (as the station says).', conditions: { mission: 'old' } })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-'))
+  exportWiki(s.engine.db, dir, { all: true })
+  const lines = fs.readFileSync(path.join(dir, 'knowledge', 'index.md'), 'utf8').split('\n')
+  assert.match(lines.find(l => l.includes('old-said')), /Origin: environment \(established\)\..*\[Interpretation: Origin: not established\.\]/)
+  assert.match(lines.find(l => l.includes('[note]') || l.includes('(note.md)')), /The gauge reports Origin: Meuse \(as the station says\)\.$/, 'a claim of another kind is listed as it was written')
+  // The new claims state it from their structured origin, and the index does not repeat it.
+  const t = setup()
+  t.deliver('t1', 'a', 'x1')
+  t.ok('check.record', 'engine', { task: 't1', revision: 1, activation: 'chk-1', command: 'npm test', pass: false, trivial: false, code: 1, signals: [], signature: 'S', measure: null, files: [], origin: 'environment', certainty: 'established' })
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-'))
+  exportWiki(t.engine.db, out, { all: true })
+  const line = fs.readFileSync(path.join(out, 'knowledge', 'index.md'), 'utf8').split('\n').find(l => l.includes('check-m-t1-1'))
+  assert.equal((line.match(/Origin:/g) ?? []).length, 1)
+  assert.match(line, /Origin: environment \(established\)\.$/)
+})
+
+/** The two claims a failed revision may carry: the one of the check the engine ran (checkClaim) and the one of the refusal (failureClaim), by their names. */
+const claimsOf = (db, task = 't1') => ({ check: getClaim(db, `check-m-${task}-1`), failure: getClaim(db, `failure-m-${task}-1`) })
+
 test('a signature is attached only to the diagnosis it is the evidence of', () => {
-  const claimOf = (diagnosis, verdict) => {
+  const run = (diagnosis, verdict) => {
     const s = setup()
     s.deliver('t1', 'a', 'x1')
     s.ok('check.record', 'engine', { task: 't1', revision: 1, activation: 'chk-1', command: 'npm test', pass: false, trivial: false, code: 1, signals: [], signature: 'S1', measure: null, files: [], ...diagnosis })
-    if (verdict) { const [type, who, command] = s.verdict('t1', 'b', 'independent_review', 'fail', ['x']); s.ok(type, who, { ...command, ...verdict }) }
-    return allClaims(s.engine.db).filter(c => c.kind === 'failure')
+    const [type, who, command] = s.verdict('t1', 'b', 'independent_review', 'fail', ['x'])
+    s.ok(type, who, { ...command, ...verdict })
+    const found = claimsOf(s.engine.db)
+    assert.ok(found.check, 'checkClaim made its claim')
+    assert.ok(found.failure, 'failureClaim made its claim')
+    return found
   }
-  // The check established the product; a review, in the same revision, blames the environment: the signature S1 is not evidence of that.
-  const [first, second] = claimOf({ origin: 'product', certainty: 'established' }, { origin: 'environment', rationale: 'the data server was unreachable from the sandbox' })
-  assert.deepEqual([first.conditions.origin, first.conditions.signature], ['product', 'S1'], 'the check\'s own claim keeps its signature')
-  assert.ok(!second || second.conditions.signature === null, 'a review that blames something else does not inherit the signature')
-  // The same revision, a review that agrees with the established origin: the signature is evidence of that diagnosis.
-  const [, agree] = claimOf({ origin: 'product', certainty: 'established' }, { origin: 'product', rationale: 'the recession constant is in the wrong unit' })
-  assert.ok(!agree || agree.conditions.signature === 'S1')
-  // A review alone, with no check: no signature can be established.
+  // The check established the product; the review blames the environment: S1 is not the evidence of that.
+  const other = run({ origin: 'product', certainty: 'established' }, { origin: 'environment', rationale: 'the data server was unreachable from the sandbox' })
+  assert.deepEqual([other.check.conditions.origin, other.check.conditions.signature], ['product', 'S1'], 'the claim of the check keeps its own signature')
+  assert.deepEqual([other.failure.conditions.origin, other.failure.conditions.certainty, other.failure.conditions.signature], ['environment', 'judged', null], 'the refusal does not inherit it')
+  // The review agrees with what the check established: the signature is evidence of that diagnosis.
+  const agree = run({ origin: 'product', certainty: 'established' }, { origin: 'product', rationale: 'the recession constant is in the wrong unit' })
+  assert.deepEqual([agree.failure.conditions.origin, agree.failure.conditions.signature], ['product', 'S1'])
+  // The check itself was not sure: a review that says the same does not turn the signature into proof.
+  const unsure = run({ origin: 'product', certainty: 'uncertain' }, { origin: 'product', rationale: 'the recession constant is in the wrong unit' })
+  assert.equal(unsure.failure.conditions.signature, null)
+  // A review alone, with no check: no signature can be established, and there is no claim of a check.
   const s = setup()
   s.deliver('t1', 'a', 'x1')
   const [type, who, command] = s.verdict('t1', 'b', 'independent_review', 'fail', ['x'])
   s.ok(type, who, { ...command, origin: 'product', rationale: 'the recession constant is in the wrong unit' })
-  assert.equal(allClaims(s.engine.db).find(c => c.kind === 'failure').conditions.signature, null)
+  const alone = claimsOf(s.engine.db)
+  assert.ok(!alone.check, 'no check, no claim of a check')
+  assert.equal(alone.failure.conditions.signature, null)
 })
 
-test('the certainty of a diagnosis crosses the loop unchanged: an uncertain product origin never becomes an established one in a claim', () => {
-  const s = setup({ mode: 'agent', agents: ['solo'], tasks: [{ requirements: { verifiability: 'none' } }] })
-  s.deliver('t1', 'solo', 'x1')
-  s.ok('check.record', 'engine', { task: 't1', revision: 1, activation: 'chk-1', command: 'npm test', pass: false, trivial: false, code: 1, signals: [], signature: 'S9', measure: { pass: 1, fail: 2 }, files: [], origin: 'product', certainty: 'uncertain' })
-  const found = next(s.engine.db, 'm', s.view().task('t1'), s.view())
-  assert.equal(found.decision.action, 'repair')
-  assert.equal(found.decision.diagnosisCertainty, 'uncertain', 'the decision remembers how sure the diagnosis was')
-  s.ok('loop.decide', 'engine', { task: 't1', revision: found.revision, decision: found.decision })
-  const decided = s.engine.events().find(e => e.type === 'loop.decided').payload
-  assert.deepEqual([decided.origin, decided.diagnosisCertainty], ['product', 'uncertain'])
-  const failure = allClaims(s.engine.db).find(c => c.kind === 'failure')
-  assert.doesNotMatch(failure.text, /Origin: product \(established\)/, 'a repair decided on an uncertain origin does not assert it')
-  assert.match(failure.text, /Origin: not established\./)
-  assert.deepEqual([failure.conditions.origin, failure.conditions.certainty], ['product', 'uncertain'])
-  // An established diagnosis is still asserted as such.
-  const t = setup({ mode: 'agent', agents: ['solo'], tasks: [{ requirements: { verifiability: 'none' } }] })
-  t.deliver('t1', 'solo', 'x1')
-  t.ok('check.record', 'engine', { task: 't1', revision: 1, activation: 'chk-1', command: 'npm test', pass: false, trivial: false, code: 1, signals: [], signature: 'S9', measure: { pass: 1, fail: 2 }, files: [], origin: 'product', certainty: 'established' })
-  const again = next(t.engine.db, 'm', t.view().task('t1'), t.view())
-  t.ok('loop.decide', 'engine', { task: 't1', revision: again.revision, decision: again.decision })
-  assert.match(allClaims(t.engine.db).find(c => c.kind === 'failure').text, /Origin: product \(established\)\./)
+test('the certainty of a diagnosis crosses the loop unchanged: the claim made by loop.decide never says more than the check established', () => {
+  const run = certainty => {
+    const s = setup({ mode: 'agent', agents: ['solo'], tasks: [{ requirements: { verifiability: 'none' } }] })
+    s.deliver('t1', 'solo', 'x1')
+    s.ok('check.record', 'engine', { task: 't1', revision: 1, activation: 'chk-1', command: 'npm test', pass: false, trivial: false, code: 1, signals: [], signature: 'S9', measure: { pass: 1, fail: 2 }, files: [], origin: 'product', certainty })
+    assert.ok(!getClaim(s.engine.db, 'failure-m-t1-1'), 'the refusal claim does not exist before the loop decides')
+    const found = next(s.engine.db, 'm', s.view().task('t1'), s.view())
+    assert.equal(found.decision.action, 'repair')
+    assert.equal(found.decision.diagnosisCertainty, certainty, 'the decision remembers how sure the diagnosis was')
+    s.ok('loop.decide', 'engine', { task: 't1', revision: found.revision, decision: found.decision })
+    assert.equal(s.engine.events().find(e => e.type === 'loop.decided').payload.diagnosisCertainty, certainty)
+    const { check, failure } = claimsOf(s.engine.db)
+    assert.ok(check && failure && check.id !== failure.id, 'two distinct claims: the check, and the refusal made by loop.decide')
+    return { check, failure }
+  }
+  const unsure = run('uncertain')
+  assert.deepEqual([unsure.failure.conditions.origin, unsure.failure.conditions.certainty], ['product', 'uncertain'])
+  assert.match(unsure.failure.text, /Origin: not established\./)
+  assert.doesNotMatch(unsure.failure.text, /established\)/, 'an uncertain product origin is never asserted as established')
+  const sure = run('established')
+  assert.deepEqual([sure.failure.conditions.origin, sure.failure.conditions.certainty, sure.failure.conditions.signature], ['product', 'established', 'S9'])
+  assert.match(sure.failure.text, /Origin: product \(established\)\./)
 })

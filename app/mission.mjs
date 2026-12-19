@@ -100,8 +100,8 @@ export function describe(workspace, mission, engine = open(workspace)) {
       report: t.result?.report ?? null, artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),
-    claims: engine.db.prepare('SELECT id, revision, kind, scope, status, text FROM claims WHERE mission = ? OR scope = ? ORDER BY seq').all(mission, 'project').map(c => ({
-      id: c.id, kind: c.kind, scope: c.scope, status: c.status, text: readable({ kind: String(c.kind), text: String(c.text) }).text,
+    claims: engine.db.prepare('SELECT id, revision, kind, scope, status, text, conditions FROM claims WHERE mission = ? OR scope = ? ORDER BY seq').all(mission, 'project').map(c => ({
+      id: c.id, kind: c.kind, scope: c.scope, status: c.status, text: readable({ kind: String(c.kind), text: String(c.text), conditions: JSON.parse(String(c.conditions)) }).text,
       evidence: engine.db.prepare('SELECT id, type, ref, author, judged FROM evidence WHERE claim = ? AND revision = ? ORDER BY id').all(c.id, c.revision).map(e => ({ ...e, extent: extentOf(e) })) })),
     measures: report(events),
     approval: approvalOf(workspace, mission),

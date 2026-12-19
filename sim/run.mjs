@@ -42,26 +42,32 @@ export async function simulate(mode, overrides = {}, { path, world = {}, faults 
   const options = { ...DEFAULTS, ...overrides, budget: { ...DEFAULTS.budget, ...overrides.budget } }
   const clock = logicalClock()
   const engine = createEngine({ path, clock })
-  const mission = `sim-${mode}-${options.seed}`
-  const problem = seedMission(engine, mission, mode, options)
-  // Discovered tasks carry their requirements like the others.
-  const hidden = { ...problem.hidden, discoveries: Object.fromEntries(Object.entries(problem.hidden.discoveries).map(([k, v]) => [k, v.map(t => ({ ...t, requirements: { ...options.requirements, tradeoff: t.tradeoff, competencies: t.competencies } }))])) }
-  const adapter = createScripted({ clock, seed: options.seed, world, problem: hidden })
-  const runtime = createRuntime({ engine, adapter, mission, policy: POLICIES[mode](options), capabilities: adapter.capabilities(), faults, deadlineMs: 600000 })
-  const result = await runtime.drive()
-  const view = /** @type {NonNullable<ReturnType<typeof engine.view>>} */ (engine.view(mission))
-  const journal = engine.events()
-  const done = view.tasks.filter(t => t.state === 'done')
-  const metrics = {
-    mode, seed: options.seed, status: result.status,
-    declared: result.status === 'SUCCESS',
-    correct: !unmet(view).length && done.every(t => adapter.correct(t.result?.artifact)),
-    accepted: done.length, wrong: done.filter(t => !adapter.correct(t.result?.artifact)).length,
-    weightedTokens: ledger(view).spent, activations: view.activations.length, durationMs: clock.now(),
-    agents: view.agents.length, peakCalls: peak(journal), revisions: view.tasks.reduce((n, t) => n + t.revision - 1, 0),
-    rejectedCommands: journal.filter(e => e.type === 'command.rejected').length,
+  // A failure while the mission is built or driven must not leave the database open (the caller only gets the engine on success).
+  try {
+    const mission = `sim-${mode}-${options.seed}`
+    const problem = seedMission(engine, mission, mode, options)
+    // Discovered tasks carry their requirements like the others.
+    const hidden = { ...problem.hidden, discoveries: Object.fromEntries(Object.entries(problem.hidden.discoveries).map(([k, v]) => [k, v.map(t => ({ ...t, requirements: { ...options.requirements, tradeoff: t.tradeoff, competencies: t.competencies } }))])) }
+    const adapter = createScripted({ clock, seed: options.seed, world, problem: hidden })
+    const runtime = createRuntime({ engine, adapter, mission, policy: POLICIES[mode](options), capabilities: adapter.capabilities(), faults, deadlineMs: 600000 })
+    const result = await runtime.drive()
+    const view = /** @type {NonNullable<ReturnType<typeof engine.view>>} */ (engine.view(mission))
+    const journal = engine.events()
+    const done = view.tasks.filter(t => t.state === 'done')
+    const metrics = {
+      mode, seed: options.seed, status: result.status,
+      declared: result.status === 'SUCCESS',
+      correct: !unmet(view).length && done.every(t => adapter.correct(t.result?.artifact)),
+      accepted: done.length, wrong: done.filter(t => !adapter.correct(t.result?.artifact)).length,
+      weightedTokens: ledger(view).spent, activations: view.activations.length, durationMs: clock.now(),
+      agents: view.agents.length, peakCalls: peak(journal), revisions: view.tasks.reduce((n, t) => n + t.revision - 1, 0),
+      rejectedCommands: journal.filter(e => e.type === 'command.rejected').length,
+    }
+    return { metrics, engine, mission, journal, options, world: { ...DEFAULT_WORLD, ...world }, journalHash: hash(journal) }
+  } catch (error) {
+    engine.close()
+    throw error
   }
-  return { metrics, engine, mission, journal, options, world: { ...DEFAULT_WORLD, ...world }, journalHash: hash(journal) }
 }
 
 /** The most calls in flight at once: the population mobilised, not the population allowed. */

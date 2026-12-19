@@ -153,7 +153,11 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     const saved = chosen.resume ? null : checkpoint(state, { agent: call.agent, task: call.task })
     run('session.use', 'engine', { activation: call.activation, session: id, agent: call.agent, resource: call.model, policy, resume: chosen.resume, why: chosen.why, checkpoint: saved }, `session:${mission}:${call.activation}`)
     call.session = { id, resume: chosen.resume }
-    if (saved?.calls) call.prompt = [call.prompt, checkpointText(saved)].filter(Boolean).join('\n\n')
+    if (saved?.calls) {
+      const where = checkpointText(saved)
+      call.promptParts = [...call.prompt ? call.promptParts ?? [{ name: 'unattributed', chars: call.prompt.length }] : [], { name: 'history', chars: where.length }]
+      call.prompt = [call.prompt, where].filter(Boolean).join('\n\n')
+    }
   }
 
   /** Only a person can move this task on. */
@@ -205,6 +209,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       const context = buildContext(engine.db, view(), { agent: request.agent, task: request.task })
       run('context.record', 'engine', { activation, level: context.level, claims: context.claims, messages: context.messages, tokens: context.tokens, omitted: context.omitted }, `context:${mission}:${activation}`)
       call.prompt = context.text
+      call.promptParts = context.parts
       call.claims = context.claims
     }
     if (MODEL_KINDS.includes(request.kind ?? 'cognitive')) session(call)

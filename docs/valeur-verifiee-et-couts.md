@@ -62,3 +62,12 @@ Règles inchangées : jamais d'addition de mesures incompatibles ; inconnu ≠ 0
 - `commandChosenBy: person` dit qui a choisi la commande, pas qui a écrit les tests ni ce qu'ils couvrent (cf. `docs/niveaux-de-preuve.md`).
 - Le coût n'est pas attribué par tâche : moyenne globale seulement, jusqu'à l'issue #5.
 - Les réparations SOLO n'émettent pas encore d'événement de compétence ; les revues réelles n'énoncent pas encore l'origine d'un refus (limites des issues #2 et #3, inchangées).
+
+## Ventilation des coûts cognitifs dans les quatre organisations (issue #5)
+
+- **Catégories** (`report().costCategories`) : `production`, `repairs`, `verification`, `coordination`, `capitalisation`, et `unknown` pour une action que personne ne connaît (jamais rangée en production par défaut). `steer`, `decide` et `split` sont de la coordination.
+- **Reprise.** La stratégie nomme déjà `repair` une reprise dans les quatre organisations (révision > 1). En plus, une production d'une tâche dont la révision dépasse 1 est comptée en `repairs` quel que soit le nom de l'appel : aucune organisation ne peut cacher ses reprises sous la production.
+- **Partition.** Chaque appel est dans une seule catégorie. `report().costReconciliation` le vérifie : appels, tokens pondérés et tokens bruts des catégories somment au total ; une mesure manquante manque dans la catégorie et dans le total (jamais zéro).
+- **Par tâche.** `report().costByTask` donne, par tâche, les appels, la révision atteinte et la répartition par catégorie ; ce qui n'appartient à aucune tâche (coordination de la mission, vérification du tout) est sous `(mission)`.
+- **Limites.** Le coût d'un appel de coordination n'est pas imputé aux tâches qu'il sert. Les modèles qui ne déclarent pas leur usage restent inconnus. Non vérifié sur des journaux de campagnes réelles (aucun appel réel dans cette issue).
+- Tests : `scripts/ci/test-costs.mjs` (les quatre organisations avec une première livraison fausse puis réparée ; journal fabriqué avec mesures manquantes).

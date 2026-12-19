@@ -34,6 +34,7 @@ const KEYS = {
   'population.evaluated': ['epoch', 'target', 'above', 'below'],
   'plan.noted': ['kind', 'task', 'reason'],
   'batch.opened': ['batch', 'tasks'],
+  'batch.joined': ['batch'],
   'routing.decided': ['policy', 'resource', 'reason'],
   'loop.decided': ['task', 'revision', 'action', 'kind', 'certainty'],
   'mission.closed': ['status'],
@@ -47,17 +48,25 @@ export function project(journal) {
     // A position is a decision of the orchestrator (who is recruited); the rest of a profile is derived from it.
     if (e.type === 'agent.created' && p.profile?.position) picked.position = p.profile.position
     if (e.type === 'task.accepted') { picked.method = p.proof?.method; picked.revision = p.proof?.revision }
-    if (e.type === 'batch.joined') { picked.problems = p.checks?.problems }
+    // The join of a batch of DELEGATION: what was delivered and what the check of the whole found.
+    if (e.type === 'batch.joined') { picked.delivered = p.checks?.delivered; picked.problems = p.checks?.problems }
     return [e.type, picked]
   })
 }
 export const digest = decisions => createHash('sha256').update(JSON.stringify(decisions)).digest('hex').slice(0, 16)
 
-/** One case, run on the simulator: scripted answers, logical clock. @param {any} c @param {any} [world] */
-export async function runCase(c, world = {}) {
-  const { metrics, journal } = await simulate(c.mode, { seed: c.seed, shape: c.shape, tasks: c.tasks, peerShare: c.peerShare }, { world })
-  const decisions = project(journal)
-  return { id: caseId(c), ...c, summary: { status: metrics.status, accepted: metrics.accepted, activations: metrics.activations, revisions: metrics.revisions }, digest: digest(decisions), decisions }
+/** One case, run on the simulator: scripted answers, logical clock. The engine's database is closed whatever happens, on success and on error.
+ *  @param {any} c @param {any} [world] @param {{simulateFn?: typeof simulate}} [how] */
+export async function runCase(c, world = {}, { simulateFn = simulate } = {}) {
+  let run
+  try {
+    run = await simulateFn(c.mode, { seed: c.seed, shape: c.shape, tasks: c.tasks, peerShare: c.peerShare }, { world })
+    const decisions = project(run.journal)
+    const { metrics } = run
+    return { id: caseId(c), ...c, summary: { status: metrics.status, accepted: metrics.accepted, activations: metrics.activations, revisions: metrics.revisions }, digest: digest(decisions), decisions }
+  } finally {
+    run?.engine?.close()
+  }
 }
 
 export async function generate(cases = CASES, world = {}) {
@@ -65,6 +74,16 @@ export async function generate(cases = CASES, world = {}) {
   for (const c of cases) runs.push(await runCase(c, world))
   return runs
 }
+
+/** How many decisions of each kind the cases hold, and which kinds no case holds: what the reference can and can not show. */
+export function coverageOf(runs) {
+  const counts = Object.fromEntries(Object.keys(KEYS).map(type => [type, 0]))
+  for (const r of runs) for (const [type] of r.decisions) counts[type]++
+  return { counts, notCovered: Object.keys(counts).filter(type => counts[type] === 0) }
+}
+
+/** The cases whose stored digest is not the digest of their stored decisions: a reference edited by hand, or damaged. */
+export const altered = runs => runs.filter(r => digest(r.decisions) !== r.digest).map(r => r.id)
 
 export function engineStamp() {
   const manifest = JSON.parse(readFileSync(new URL('../../../vscode/package.json', import.meta.url), 'utf8'))
@@ -74,8 +93,12 @@ export function engineStamp() {
 /** Differences between a reference and a fresh run of the same cases: the first differing decision of each case that changed. */
 export function differences(reference, fresh) {
   const out = []
+  // The digest is only a shortcut: it is checked against the decisions it stands for, so that an edited reference can not hide behind it.
+  const edited = new Set(altered(reference))
+  for (const id of edited) out.push({ id, what: 'the reference is altered: its stored digest is not the digest of its decisions' })
   const byId = new Map(fresh.map(r => [r.id, r]))
   for (const ref of reference) {
+    if (edited.has(ref.id)) continue
     const now = byId.get(ref.id)
     if (!now) { out.push({ id: ref.id, what: 'case missing from the fresh run' }); continue }
     if (ref.digest === now.digest) continue

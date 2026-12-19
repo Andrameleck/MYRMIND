@@ -2,7 +2,8 @@
 // new events, observation mode) can be compared before and after. They guard nothing in normal use and need no real call.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CASES, caseId, generate, runCase, differences, load, engineStamp, FORMAT } from './core/references.mjs'
+import { readFileSync } from 'node:fs'
+import { CASES, caseId, generate, runCase, differences, load, engineStamp, coverageOf, altered, digest, project, FORMAT } from './core/references.mjs'
 
 const reference = load()
 
@@ -65,7 +66,8 @@ test('a modification of an assignment is detected, and said precisely', async ()
   const at = run.decisions.findIndex(([t]) => t === 'task.assigned')
   const original = run.decisions[at][1].agent
   run.decisions[at][1].agent = original === 'member-1' ? 'member-2' : 'member-1'
-  const swapped = differences(tampered.map(r => ({ ...r, digest: r.id === run.id ? 'x' : r.digest })), reference.runs)
+  run.digest = digest(run.decisions) // a consistent alternative reference (digest recomputed), to check that the first differing decision is located
+  const swapped = differences(tampered, reference.runs)
   assert.equal(swapped.length, 1)
   assert.equal(swapped[0].id, run.id)
   assert.equal(swapped[0].index, at, 'the first differing decision is the altered one')
@@ -82,4 +84,55 @@ test('a case missing from, or added to, the reference is reported rather than ig
   const some = reference.runs.slice(0, 3)
   assert.equal(differences(some, some.slice(1)).length, 1)
   assert.equal(differences(some.slice(1), some).length, 1)
+})
+
+test('the join of a delegation batch is captured (batch.joined): what was delivered and what the check of the whole found', () => {
+  const joins = reference.runs.filter(r => r.mode === 'subagents').flatMap(r => r.decisions.filter(([t]) => t === 'batch.joined'))
+  assert.ok(joins.length >= 6, `batch.joined appears in the delegation cases (${joins.length})`)
+  assert.ok(joins.every(([, p]) => /^batch-\d+$/.test(p.batch) && Array.isArray(p.delivered) && Array.isArray(p.problems)), 'each join records its batch, what was delivered, and the problems found')
+  assert.ok(reference.runs.filter(r => r.mode === 'subagents').every(r => r.decisions.some(([t]) => t === 'batch.joined')), 'every delegation case ends with at least one join')
+  // The projection itself, on a hand-made event: the keys of the join are read, nothing else.
+  const [[type, picked]] = project([{ type: 'batch.joined', payload: { batch: 'batch-9', checks: { delivered: ['t1'], problems: ['x'], integration: 'act-1' }, extra: 1 } }])
+  assert.deepEqual([type, picked], ['batch.joined', { batch: 'batch-9', delivered: ['t1'], problems: ['x'] }])
+})
+
+test('every stored digest is the digest of the decisions stored beside it, and an edited reference is refused even when its digest is left alone', () => {
+  assert.deepEqual(altered(reference.runs), [], 'no case of the file is altered')
+  const edited = structuredClone(reference.runs)
+  const victim = edited.find(r => r.mode === 'squad')
+  const at = victim.decisions.findIndex(([t]) => t === 'task.assigned')
+  victim.decisions[at][1].agent = 'member-9' // the decisions change, the digest is left as it was
+  assert.deepEqual(altered(edited), [victim.id])
+  const found = differences(edited, reference.runs)
+  assert.equal(found.length, 1)
+  assert.equal(found[0].id, victim.id)
+  assert.match(found[0].what, /altered/)
+  // The other way round: a digest edited by hand over untouched decisions is refused too.
+  const forged = structuredClone(reference.runs)
+  forged[0].digest = '0000000000000000'
+  assert.deepEqual(altered(forged), [forged[0].id])
+})
+
+test('the engine of a case is closed after the run, on success and on error', async () => {
+  const c = CASES[0]
+  let closed = 0
+  const spy = real => ({ ...real, engine: { close: () => { closed++; real.engine.close() } } })
+  const real = await import('../../sim/run.mjs')
+  // Success: closed once.
+  const ok = await runCase(c, {}, { simulateFn: async (...args) => spy(await real.simulate(...args)) })
+  assert.equal(ok.id, caseId(c))
+  assert.equal(closed, 1)
+  // Error after the run (the journal can not be projected): closed once, and the error is not hidden.
+  closed = 0
+  await assert.rejects(runCase(c, {}, { simulateFn: async (...args) => ({ ...spy(await real.simulate(...args)), journal: null }) }), /filter|null|undefined/)
+  assert.equal(closed, 1)
+  // Error inside the simulator (an unknown shape of problem): the original error comes out, whatever happens to the engine.
+  await assert.rejects(runCase({ ...c, shape: 'no-such-shape' }), /unknown shape: no-such-shape/)
+})
+
+test('what the scenarios do not cover is recorded and stays truthful: no loop.decided, no routing.decided, and no stalled or quarantined task', () => {
+  assert.deepEqual(reference.coverage, coverageOf(reference.runs), 'the coverage of the file is that of its cases')
+  for (const type of ['loop.decided', 'routing.decided', 'task.stalled', 'task.quarantined']) assert.ok(reference.coverage.notCovered.includes(type), `${type}: not covered`)
+  const doc = readFileSync(new URL('../../docs/references-experimentales.md', import.meta.url), 'utf8')
+  for (const type of reference.coverage.notCovered) assert.ok(doc.includes(type), `docs/references-experimentales.md says that ${type} is not covered`)
 })

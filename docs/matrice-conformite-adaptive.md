@@ -34,3 +34,9 @@
 - **Aucun mécanisme propre à ADAPTIVE n'a de validation RÉELLE.** Les validations réelles existantes concernent le socle.
 - **Absents** : catalogue de procédures (A3), mode d'observation (A18), AUTO (A20), index persistant, symboles, sémantique et fusion (A8), compression et synthèse (A9).
 - **Divergences fondatrices** (détail dans l'audit §3) : fenêtre de progression de SOLO, replanification unique par lot de DELEGATION, vocabulaire des coûts CORE/ADAPTIVE, promotion automatique des connaissances, taxonomie des messages TEAM.
+
+## Garde-fous de non-régression (phase 1)
+
+| Garde-fou | Rôle | Fichiers | État |
+|---|---|---|---|
+| Références expérimentales des décisions (issue #1) | Comparer avant/après les décisions des quatre organisations (affectations, ressources, observations, arbitrages) sur 33 cas du simulateur, sans appel réel ni horloge | `scripts/ci/core/references.mjs`, `scripts/ci/references/sim-decisions.json`, `scripts/ci/test-references.mjs`, `scripts/update-references.mjs`, `docs/references-experimentales.md` | fait ; DET (7 tests) |

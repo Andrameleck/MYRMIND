@@ -1,45 +1,91 @@
-// What an accepted task is WORTH, in terms of what stands behind it, read from the journal. "Accepted" is not one thing: a task can be accepted on its own
-// author's word, on a check its author proposed, on a check the person chose, or by the person. A report that divides a cost by "accepted tasks" mixes them.
-//
-// Levels, from the weakest (each says what was SHOWN, none says the requirements are all met):
-//   none      nothing recorded beyond the author's own word, or the proof is not admissible (self verdict, trivial check, a check of another revision)
-//   internal  the system checked it: a non-trivial check of the engine passed on the accepted revision (the command was proposed by the author, or its source is unknown),
-//             or an independent review by another agent passed
-//   external  a non-trivial check of the engine passed whose command was CHOSEN BY THE PERSON (not by the author). It does not say who wrote what it runs, nor what it covers
-//   human     the person accepted it themselves. Nothing but a person's own decision gives it; its absence is not a failure, only a task still waiting for a person
-// The level of a task is the highest one reached; the lower ones are implied. Computed from `task.accepted` and `check.recorded`, never written.
-import { proofFromJournal } from './loop.mjs'
+// What stands behind a task, read from the journal (issue #9). There is NO ladder: these are independent dimensions, each with its own status, and none implies another.
+//   declared      what the author said: a delivery exists. A statement, not a proof
+//   technical     a non-trivial check run by the engine and its result (the facts: command, pass, who chose the command). A command the person chose is still a technical
+//                 check: its origin is recorded, it is NOT an evaluation of the requirements
+//   review        an independent review by another agent. A judgement, not a deterministic check
+//   requirements  an evaluation of the task against requirements held OUTSIDE the author's reach. The journal has no such result today: always `not-evaluated`. The
+//                 field exists so a future source (an `evaluation` event carrying task, revision, pass, evaluator) can fill it; nothing is invented here
+//   human         the person accepted or refused the delivery themselves. Its absence is a task still waiting, not a failure; it does not imply any check
+// A status is `passed`, `failed` or `not-evaluated` (never observed: unknown, not zero). `none` (see `summarise`) means NO ADMISSIBLE PROOF on any dimension, not a worthless task.
+// Evidence belongs to a revision. Only the task's CURRENT revision, still not overtaken by later changes, is applicable; the rest is history and is never counted as current.
+// Computed from the journal, never written.
 
-export const LEVELS = ['none', 'internal', 'external', 'human']
-const rank = level => LEVELS.indexOf(level)
+export const DIMENSIONS = ['technical', 'review', 'requirements', 'human']
+export const STATUSES = ['passed', 'failed', 'not-evaluated']
+
+const status = (pass, seen) => !seen ? 'not-evaluated' : pass ? 'passed' : 'failed'
+
+/** @param {any[]} checks the checks recorded on ONE revision */
+function technical(checks) {
+  const real = checks.filter(c => !c.trivial)
+  const failed = real.some(c => !c.pass)
+  const sources = [...new Set(real.map(c => c.source ?? 'unknown'))].sort()
+  return { status: status(!failed, real.length > 0), checks: real.length, trivial: checks.length - real.length, commandChosenBy: sources, reachesRequirements: false }
+}
+
+function dimensions(r) {
+  return {
+    declared: { delivered: Boolean(r.delivered), author: r.delivered?.author ?? null },
+    technical: technical(r.checks),
+    review: { status: r.review ? status(r.review.pass, true) : 'not-evaluated', reviewer: r.review?.reviewer ?? null },
+    requirements: { status: 'not-evaluated', evaluator: null },
+    human: { status: r.human ? status(r.human.pass, true) : 'not-evaluated' },
+  }
+}
 
 /**
- * The value level of each accepted task. @param {{type: string, payload: any}[]} events
- * @returns {Map<string, {level: string, method: string, revision: number, independentReview: boolean}>}
+ * The evidence of each task, by revision. @param {{type: string, payload: any}[]} events
+ * @returns {Map<string, {task: string, revision: number, applicable: boolean, obsolete: boolean, closedBy: string|null, current: any, history: any[]}>}
  */
 export function valueOfTasks(events) {
+  const tasks = new Map()
+  const get = id => { if (!tasks.has(id)) tasks.set(id, { revision: 1, revisions: new Map(), closedBy: null }); return tasks.get(id) }
+  const at = (t, n) => { if (!t.revisions.has(n)) t.revisions.set(n, { delivered: null, checks: [], review: null, human: null, overtaken: false }); return t.revisions.get(n) }
+  for (const { type, payload: p } of events) {
+    if (!p?.task) continue
+    const t = get(p.task)
+    if (type === 'task.delivered') Object.assign(at(t, t.revision), { delivered: { author: p.agent ?? null }, overtaken: false })
+    else if (type === 'task.overtaken') at(t, t.revision).overtaken = true
+    else if (type === 'check.recorded') at(t, p.revision ?? t.revision).checks.push(p)
+    else if (type === 'task.accepted') {
+      const n = p.proof?.revision ?? t.revision
+      if (p.proof?.method === 'user') at(t, n).human = { pass: true }
+      else if (p.proof?.method === 'independent_review') at(t, n).review = { pass: true, reviewer: p.proof.reviewer ?? null }
+      t.closedBy = String(p.proof?.method ?? 'unknown')
+    } else if (type === 'task.refused') {
+      const n = Number(p.revision) - 1 // `revision` is the NEW revision: the refused one is the one before
+      if (p.method === 'user') at(t, n).human = { pass: false }
+      else if (p.method === 'independent_review') at(t, n).review = { pass: false, reviewer: p.reviewer ?? null }
+      t.revision = Number(p.revision)
+    } else if (type === 'task.reopened') t.revision = Number(p.revision)
+  }
   const out = new Map()
-  events.forEach((e, i) => {
-    if (e.type !== 'task.accepted') return
-    const { task, proof } = e.payload
-    const revision = proof?.revision
-    const checks = events.slice(0, i).filter(x => x.type === 'check.recorded' && x.payload.task === task).map(x => x.payload)
-    const fromChecks = proofFromJournal(checks, revision)
-    /** @type {string} */
-    let level = 'none'
-    if (fromChecks === 'internal-check' || proof?.method === 'independent_review') level = 'internal'
-    if (fromChecks === 'independent-check') level = 'external'
-    if (proof?.method === 'user') level = 'human'
-    out.set(task, { level, method: String(proof?.method ?? 'unknown'), revision: Number(revision ?? 0), independentReview: proof?.method === 'independent_review' })
-  })
+  for (const [task, t] of tasks) {
+    if (![...t.revisions.values()].some(r => r.delivered || r.checks.length || r.review || r.human)) continue
+    const now = at(t, t.revision)
+    out.set(task, { task, revision: t.revision, closedBy: t.closedBy, applicable: !now.overtaken, obsolete: now.overtaken, current: dimensions(now),
+      history: [...t.revisions].filter(([n]) => n !== t.revision).sort((a, b) => a[0] - b[0]).map(([n, r]) => ({ revision: n, applicable: false, ...dimensions(r) })) })
+  }
   return out
 }
 
-/** How many accepted tasks reached each level, and how many reached AT LEAST each (a task at `human` counts for the levels below it). */
+/**
+ * Counts per dimension over the tasks that have evidence. The sets OVERLAP (a task can pass several dimensions): they are not a partition and must never be added.
+ * `obsolete`: the evidence is of the current revision but later changes overtook it. `historicalOnly`: nothing applicable now, but an earlier revision had passed.
+ * `noAdmissibleProof`: no applicable dimension passed (the closure may still be accepted on the author's word).
+ */
 export function summarise(events) {
-  const tasks = valueOfTasks(events)
-  const levels = [...tasks.values()].map(t => t.level)
-  const byLevel = Object.fromEntries(LEVELS.map(l => [l, levels.filter(x => x === l).length]))
-  const atLeast = Object.fromEntries(LEVELS.map(l => [l, levels.filter(x => rank(x) >= rank(l)).length]))
-  return { accepted: levels.length, byLevel, atLeast }
+  const tasks = [...valueOfTasks(events).values()]
+  const count = dim => {
+    const of = t => t.current[dim].status
+    const live = t => t.applicable
+    return { passed: tasks.filter(t => live(t) && of(t) === 'passed').length, failed: tasks.filter(t => live(t) && of(t) === 'failed').length,
+      notEvaluated: tasks.filter(t => of(t) === 'not-evaluated').length,
+      obsolete: tasks.filter(t => t.obsolete && of(t) !== 'not-evaluated').length,
+      historicalOnly: tasks.filter(t => !(live(t) && of(t) === 'passed') && t.history.some(h => h[dim].status === 'passed')).length }
+  }
+  const passesNow = t => t.applicable && DIMENSIONS.some(d => t.current[d].status === 'passed')
+  return { tasks: tasks.length, delivered: tasks.filter(t => t.current.declared.delivered || t.history.some(h => h.declared.delivered)).length,
+    closed: tasks.filter(t => t.closedBy !== null).length, overlapping: true, noAdmissibleProof: tasks.filter(t => !passesNow(t)).length,
+    dimensions: Object.fromEntries(DIMENSIONS.map(d => [d, count(d)])) }
 }

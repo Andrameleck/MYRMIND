@@ -17,7 +17,7 @@ export const CATEGORIES = { produce: 'cognitive', explore: 'cognitive', repair: 
 export const COST_VOCABULARY = {
   rawTokens: { adaptive: 'raw input / output tokens', core: 'report().tokens[encoding].input|output' },
   hiddenTokens: { adaptive: 'reasoning / cache tokens', core: 'report().tokens[encoding].reasoning|cacheRead|cacheWrite' },
-  weightedTokens: { adaptive: 'tokens weighted by an explicit policy', core: 'weightedTokens(call, WEIGHTS) — the policy is named, here input 1, output 5, cacheRead 0.1, cacheWrite 1' },
+  weightedTokens: { adaptive: 'tokens weighted by an explicit policy', core: 'report().weightedTokens — always with its policy (id and coefficients); per encoding, plus a total that is an internal budget figure, not a physical measure' },
   money: { adaptive: 'real money', core: 'report().money[currency] (measured when the provider says it, else estimated from a price; unknown otherwise)' },
   quota: { adaptive: 'subscription quotas', core: 'report().quota[access][unit]' },
   time: { adaptive: 'time, latency', core: 'report().duration (elapsed, latency, execution, queue, task waiting, tools)' },
@@ -28,9 +28,12 @@ export const COST_VOCABULARY = {
 
 /** The cost categories of ADAPTIVE, by the action of a call. Context construction is not an action: it is `contextAdded` of the calls. */
 export const COST_CATEGORY = { produce: 'production', explore: 'production', repair: 'repairs', verify: 'verification', integrate: 'verification',
-  organize: 'coordination', discuss: 'coordination', reply: 'coordination', consolidate: 'coordination' }
-export const costCategory = action => COST_CATEGORY[action] ?? 'production'
+  organize: 'coordination', discuss: 'coordination', reply: 'coordination', consolidate: 'capitalisation' }
+/** An action that is not listed stays `unknown`: it is never filed as production by default. */
+export const costCategory = action => COST_CATEGORY[action] ?? 'unknown'
 
+/** The weighting policy applied to tokens. Weighted tokens are only meaningful with it; summed across tokenizers they are an internal budget figure, not a physical measure. */
+export const WEIGHT_POLICY = { id: 'myrmind-weights-1', coefficients: WEIGHTS }
 /** Weighted tokens of a call under a named policy; null (unknown, never 0) as soon as the provider did not say input and output. */
 export const weightedTokens = (call, policy = WEIGHTS) => weigh(call.usage, policy)
 
@@ -104,28 +107,35 @@ export function report(events) {
     .map(([name, list]) => [name, { calls: list.length, modelCalls: list.filter(c => c.model).length, contextAdded: total(list.filter(c => c.model).map(c => c.contextAdded)),
       tokens: byEncoding(list.filter(c => c.model), ['input', 'output']), latencyMs: total(list.map(c => c.ended === null ? null : c.ended - c.started)) }]))
   // Cost by the categories of ADAPTIVE: what is spent producing, repairing, verifying, coordinating; the context built is counted apart, on the calls that carry it.
-  const costCategories = Object.fromEntries(Object.entries(groups(all.filter(c => c.model), c => costCategory(c.action)))
-    .map(([name, list]) => [name, { calls: list.length, contextAdded: total(list.map(c => c.contextAdded)), tokens: byEncoding(list, ['input', 'output']), weighted: total(list.map(c => weightedTokens(c))), latencyMs: total(list.map(c => c.ended === null ? null : c.ended - c.started)) }]))
+  // Deterministic operations (no model) consume resources too: they are counted in their category, with the time they took. Context construction is counted apart
+  // (`contextAdded`) and documentary capitalisation is its own category, so a future breakdown can tell them from coordination.
+  const weightedBy = list => ({ policy: WEIGHT_POLICY, byEncoding: Object.fromEntries(Object.entries(groups(list.filter(c => c.model), c => c.resource?.encoding ?? c.model)).map(([encoding, same]) => [encoding, total(same.map(c => weightedTokens(c)))])),
+    internalTotal: total(list.filter(c => c.model).map(c => weightedTokens(c))), internalTotalNote: 'adds tokens of different tokenizers: an internal budget figure, not a physical measure' })
+  const costCategories = Object.fromEntries(Object.entries(groups(all, c => costCategory(c.action)))
+    .map(([name, list]) => [name, { calls: list.length, modelCalls: list.filter(c => c.model).length, deterministicCalls: list.filter(c => !c.model).length,
+      contextAdded: total(list.filter(c => c.model).map(c => c.contextAdded)), tokens: byEncoding(list.filter(c => c.model), ['input', 'output']), weighted: weightedBy(list),
+      latencyMs: total(list.map(c => c.ended === null ? null : c.ended - c.started)), deterministicMs: total(list.filter(c => !c.model).map(c => c.usage?.durationMs)) }]))
   const value = summarise(events)
   const quality = { accepted, revisions: count('task.refused') + count('task.reopened'), failedCalls: all.filter(c => c.outcome && c.outcome !== 'ok').length,
     refusedDeliveries: count('task.refused'), quarantines: count('task.quarantined'), stalls: count('task.stalled'), corrections: count('task.reopened'),
     refusedCommands: count('command.rejected'), messages: count('message.sent'), claims: count('claim.asserted') }
   return {
     calls: all.length, modelCalls: model.length, sources: Object.fromEntries(Object.entries(groups(model, c => c.source)).map(([s, l]) => [s, l.length])),
-    tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: total(model.map(c => weightedTokens(c))), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, value, quality,
+    tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, value, quality,
     // Per accepted task, one indicator per dimension, unknown as soon as something is missing.
     efficiency: {
       tokens: Object.fromEntries(Object.entries(tokens).map(([encoding, t]) => [encoding, { input: per(t.input, accepted), output: per(t.output, accepted) }])),
       money: Object.fromEntries(Object.entries(money).map(([currency, m]) => [currency, unpriced || !accepted ? null : m.amount / accepted])),
       latencyMs: per(latency, accepted), elapsedMs: duration.elapsedMs === null || !accepted ? null : duration.elapsedMs / accepted,
       energyJ: hardware ? per(hardware.energyJ, accepted) : null,
-      // Per task that reached AT LEAST each level of value: the whole cost of the mission divided by those tasks only (the cost is not attributed to a task here).
-      // `accepted` above counts every acceptance whatever stood behind it; these do not.
-      perVerified: Object.fromEntries(['internal', 'external', 'human'].map(level => [level, { tasks: value.atLeast[level],
-        weightedTokens: per(total(model.map(c => weightedTokens(c))), value.atLeast[level]),
-        tokens: Object.fromEntries(Object.entries(tokens).map(([encoding, t]) => [encoding, { input: per(t.input, value.atLeast[level]), output: per(t.output, value.atLeast[level]) }])),
-        money: Object.fromEntries(Object.entries(money).map(([currency, m]) => [currency, unpriced || !value.atLeast[level] ? null : m.amount / value.atLeast[level]])),
-        latencyMs: per(latency, value.atLeast[level]), elapsedMs: duration.elapsedMs === null || !value.atLeast[level] ? null : duration.elapsedMs / value.atLeast[level] }])),
+      // Whole-mission AVERAGE cost divided by the number of tasks whose evidence PASSED on a dimension (current revision, still applicable). It is not an attribution of
+      // spending to a task. The sets overlap (a task can pass several dimensions): the ratios are not a partition and must not be added. No task: unknown.
+      perVerified: Object.fromEntries(['technical', 'review', 'requirements', 'human'].map(dim => { const n = value.dimensions[dim].passed
+        return [dim, { tasks: n, weightedTokens: { policy: WEIGHT_POLICY, byEncoding: Object.fromEntries(Object.entries(weightedBy(model).byEncoding).map(([enc, t]) => [enc, per(t, n)])),
+            internalTotal: per(weightedBy(model).internalTotal, n) },
+          tokens: Object.fromEntries(Object.entries(tokens).map(([encoding, t]) => [encoding, { input: per(t.input, n), output: per(t.output, n) }])),
+          money: Object.fromEntries(Object.entries(money).map(([currency, m]) => [currency, unpriced || !n ? null : m.amount / n])),
+          latencyMs: per(latency, n), elapsedMs: duration.elapsedMs === null || !n ? null : duration.elapsedMs / n }] })),
     },
   }
 }
@@ -139,7 +149,9 @@ export function observed(events) {
     const latency = total(ended.map(c => c.ended - c.started))
     const used = each(['input', 'output'], ended, (c, k) => c.usage?.[k])
     out[name] = { calls: list.length, inputPerCall: per(used.input, ended.length), outputPerCall: per(used.output, ended.length), failures: ended.filter(c => c.outcome !== 'ok').length, latencyMs: per(latency, ended.length),
-      verdicts: results.length, success: results.length ? results.filter(e => e.payload.ok).length / results.length : null }
+      // RAW: every `competency.observed` event, including those the rule of issue #2 excludes (self verdicts, environment failures, twins...). It is NOT the success rate of the
+      // admissible observations (`observations.counted = 1`), which is what estimates of competence use: never use this one for adaptive learning.
+      rawVerdicts: results.length, rawSuccessRate: results.length ? results.filter(e => e.payload.ok).length / results.length : null }
   }
   return out
 }

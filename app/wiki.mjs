@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { toClaim } from '../core/knowledge.mjs'
+import { toClaim, originOfClaim } from '../core/knowledge.mjs'
 import { canonical } from '../core/util.mjs'
 import { secretsIn } from './store.mjs'
 
@@ -29,14 +29,14 @@ export function exportKnowledge(db, dir, { all = false } = {}) {
   for (const c of claims) {
     const evidence = db.prepare('SELECT type, ref, author, strength, judged FROM evidence WHERE claim = ? AND revision = ? ORDER BY id').all(c.id, c.revision).map(e => ({ ...e }))
     const links = db.prepare('SELECT type, target FROM links WHERE source = ? ORDER BY type, target').all(c.id).map(l => ({ ...l }))
-    const front = { format: WIKI_FORMAT, id: c.id, revision: c.revision, kind: c.kind, scope: c.scope, status: c.status, author: c.author, mission: c.mission, conditions: c.conditions, files: c.files, evidence, links, sha256: hashOf(c) }
+    const front = { format: WIKI_FORMAT, id: c.id, revision: c.revision, kind: c.kind, scope: c.scope, status: c.status, author: c.author, mission: c.mission, conditions: c.conditions, files: c.files, evidence, links, sha256: hashOf(c), ...c.kind === 'failure' ? { origin: originOfClaim(c).text } : {} }
     if (secretsIn(front).length || secretsIn(c.text).length) { skipped.push(c.id); continue }
     const file = `${safe(c.id)}.md`
     writeFileSync(join(out, file), `---\n${JSON.stringify(front)}\n---\n${c.text}\n`)
-    written.push({ id: c.id, file, status: c.status, kind: c.kind, text: c.text })
+    written.push({ id: c.id, file, status: c.status, kind: c.kind, text: c.text, origin: c.kind === 'failure' ? originOfClaim(c).text : null })
   }
   const index = ['# Knowledge of this project', '', 'Written by MYRMIND. The status is the one the claim had when it was written; an import does not trust it.', '',
-    ...written.map(w => `- [${w.id}](${w.file}) — ${w.status}, ${w.kind}: ${w.text.split('\n')[0].slice(0, 120)}`), '']
+    ...written.map(w => `- [${w.id}](${w.file}) — ${w.status}, ${w.kind}: ${w.text.split('\n')[0].replace(/\s*Origin: .*$/, '').slice(0, 120)}${w.origin ? ` ${w.origin}` : ''}`), '']
   writeFileSync(join(out, 'index.md'), index.join('\n'))
   return { written: written.length, skipped, dir: out }
 }

@@ -1,5 +1,6 @@
 // The context packet, built before every call to a model, in every mode, without being asked.
 import { search } from './search.mjs'
+import { readable } from './knowledge.mjs'
 import { inbox } from './social.mjs'
 import { need, list, int } from './validate.mjs'
 
@@ -10,7 +11,7 @@ const proof = c => c.kind === 'failure' || c.status === 'disputed'
 /** How much to look for: nothing without a task, constraints and contradictions for a simple one, everything else when it is hard. */
 export const depth = task => !task ? 'none' : task.critical || task.difficulty > 1.5 || task.requirements?.criticality === 'high' ? 'full' : 'light'
 
-const line = c => `- [${c.id} r${c.revision} ${c.status} ${c.kind}] ${c.text}${Object.keys(c.conditions).length ? ` (when ${JSON.stringify(c.conditions)})` : ''}`
+const line = c => `- [${c.id} r${c.revision} ${c.status} ${c.kind}] ${readable(c).text}${Object.keys(c.conditions).length ? ` (when ${JSON.stringify(c.conditions)})` : ''}`
 
 /** Read only. @returns {{level: string, text: string, claims: {id: string, revision: number, status: string, kind: string}[], messages: string[], tokens: number, omitted: string[]}} */
 export function buildContext(db, state, { agent, task: name }) {

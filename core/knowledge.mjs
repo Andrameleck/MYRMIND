@@ -317,6 +317,16 @@ export function originFacts(diagnosis = {}) {
 /** What a claim of failure says of its origin; a claim written before this field existed is read as not established. */
 export const originOfClaim = claim => originFacts(claim?.conditions ?? {})
 
+/**
+ * A claim as it is READ by an agent, a person or an export. A claim of failure written before the origin existed is read as "not established", said in so many words;
+ * the stored claim is not touched (no migration, the journal keeps what was written). A claim of any other kind is returned as it is.
+ * @template {{kind: string, text: string, conditions?: any}} C @param {C} claim @returns {C}
+ */
+export function readable(claim) {
+  if (claim.kind !== 'failure' || /\bOrigin: /.test(claim.text)) return claim
+  return { ...claim, text: `${claim.text.trimEnd()} ${originOfClaim(claim).text}` }
+}
+
 /** Recorded without any model: what was refused, under which task and revision, and by which check. */
 export function failureClaim(db, { state, task, mission, author, method, evidence, diagnosis }) {
   const facts = originFacts(diagnosis)

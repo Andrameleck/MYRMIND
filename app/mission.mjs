@@ -18,7 +18,7 @@ function validationOf(task) {
 }
 import { expand } from '../core/registry.mjs'
 import { ledger } from '../core/resources.mjs'
-import { extentOf, allClaims } from '../core/knowledge.mjs'
+import { extentOf, allClaims, readable } from '../core/knowledge.mjs'
 import { snapshot } from '../core/perimeter.mjs'
 import * as skills from './skills.mjs'
 import * as profiles from './profiles.mjs'
@@ -101,7 +101,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),
     claims: engine.db.prepare('SELECT id, revision, kind, scope, status, text FROM claims WHERE mission = ? OR scope = ? ORDER BY seq').all(mission, 'project').map(c => ({
-      id: c.id, kind: c.kind, scope: c.scope, status: c.status, text: c.text,
+      id: c.id, kind: c.kind, scope: c.scope, status: c.status, text: readable({ kind: String(c.kind), text: String(c.text) }).text,
       evidence: engine.db.prepare('SELECT id, type, ref, author, judged FROM evidence WHERE claim = ? AND revision = ? ORDER BY id').all(c.id, c.revision).map(e => ({ ...e, extent: extentOf(e) })) })),
     measures: report(events),
     approval: approvalOf(workspace, mission),

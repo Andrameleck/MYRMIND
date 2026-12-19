@@ -49,6 +49,9 @@ function failureOrigin({ db, mission, task, method, passed, claim }) {
   return judgedOrigin({ ...claim, established: failed.length ? originOfChecks(failed) : null })
 }
 
+/** The signature of the last failed check of the delivered revision (what a later mission can recognise), or null. */
+const signatureOfChecks = (db, mission, task) => checkHistory(db, mission, task.id).filter(c => c.revision === task.revision && !c.pass && !c.trivial).at(-1)?.signature ?? null
+
 /** Refused deliveries and failed calls of one agent on one task. Attempts are counted whatever the origin: this is a limit on tries, not an estimate of competence. */
 export const failures = (state, db, mission, agent, task) =>
   state.activations.filter(a => a.agent === agent && a.task === task && ['error', 'timeout'].includes(a.state)).length +
@@ -185,7 +188,7 @@ export const taskCommands = {
     const recorded = { type: 'check.recorded', version: task.revision, payload: { task: task.id, revision: task.revision, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true,
       code: payload.code ?? null, origin: typeof payload.origin === 'string' ? payload.origin : null, certainty: typeof payload.certainty === 'string' ? payload.certainty : null, signals: Array.isArray(payload.signals) ? payload.signals.slice(0, 8).map(s => String(s).slice(0, 40)) : [],
       signature: typeof payload.signature === 'string' ? payload.signature.slice(0, 40) : null, measure: m, ms: Number.isFinite(payload.ms) ? payload.ms : null } }
-    return [recorded, ...checkClaim(db, { task, mission, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true, code: payload.code ?? null, files: payload.files ?? [] })]
+    return [recorded, ...checkClaim(db, { task, mission, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true, code: payload.code ?? null, files: payload.files ?? [], origin: recorded.payload.origin, certainty: recorded.payload.certainty, signature: recorded.payload.signature })]
   },
 
   'task.unblock'({ state, payload }) {
@@ -246,7 +249,7 @@ export const taskCommands = {
       // the engine's own failed check is the refusal; the author is told by the next activation, with the real output
       const evidence = [`engine check failed on revision ${payload.revision}: ${reason}`]
       out.push({ type: 'task.refused', version: task.revision, payload: { task: task.id, attempts: task.attempts + 1, revision: task.revision + 1, state: 'ready', reviewer: 'engine', method: 'test', evidence } },
-        ...failureClaim(db, { state, task, mission, author: 'engine', method: 'test', evidence }))
+        ...failureClaim(db, { state, task, mission, author: 'engine', method: 'test', evidence, diagnosis: { origin: d.origin, certainty: d.certainty, signature: d.signature } }))
     }
     if (d.action === 'stop') {
       // a task that was already refused is held, with a reason, until a person looks: it is not asked again
@@ -310,6 +313,6 @@ export const taskCommands = {
     const attempts = task.attempts + 1
     return [{ type: 'task.refused', version: task.revision, payload: {
       task: task.id, attempts, revision: task.revision + 1, state: attempts >= task.maxAttempts ? 'failed' : 'ready',
-      reviewer: author, method, evidence } }, ...observed, ...failureClaim(db, { state, task, mission, author, method, evidence })]
+      reviewer: author, method, evidence } }, ...observed, ...failureClaim(db, { state, task, mission, author, method, evidence, diagnosis: { ...failureOrigin({ db, mission, task, method, passed, claim: { origin: payload.origin, rationale: payload.rationale } }), signature: signatureOfChecks(db, mission, task) } })]
   },
 }

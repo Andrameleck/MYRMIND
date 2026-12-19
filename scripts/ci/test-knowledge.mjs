@@ -9,7 +9,7 @@ import path from 'node:path'
 import { setup } from './core/setup.mjs'
 import { replay } from '../../core/engine.mjs'
 import { dump } from '../../core/db.mjs'
-import { getClaim, allClaims, visible, consolidationDue, extentOf } from '../../core/knowledge.mjs'
+import { getClaim, allClaims, visible, consolidationDue, extentOf, originFacts, originOfClaim } from '../../core/knowledge.mjs'
 import { search } from '../../core/search.mjs'
 import { buildContext, BUDGET } from '../../core/context.mjs'
 import { inbox } from '../../core/social.mjs'
@@ -228,7 +228,61 @@ test('a refused delivery is recorded as a failure without any model', () => {
   s.ok(...s.verdict('t1', 'b', 'independent_review', 'fail', ['mass is not conserved']))
   const [failure] = allClaims(s.engine.db)
   assert.deepEqual([failure.kind, failure.status, failure.author], ['failure', 'supported', 'a'])
-  assert.deepEqual(failure.conditions, { mission: 'm', task: 't1', revision: 1 })
+  // The refusal is kept, and it does not say whom to blame: nobody stated a cause.
+  assert.deepEqual(failure.conditions, { mission: 'm', task: 't1', revision: 1, origin: 'unknown', certainty: 'uncertain', signature: null })
+  assert.match(failure.text, /Origin: not established\./)
+})
+
+/** A failed check of the engine on the delivered revision, with the diagnosis it recorded. */
+function failedCheck(diagnosis) {
+  const s = setup()
+  s.deliver('t1', 'a', 'x1')
+  s.ok('check.record', 'engine', { task: 't1', revision: 1, activation: 'chk-1', command: 'npm test', pass: false, trivial: false, code: 1, signals: [], signature: 'ECONNREFUSED', measure: { pass: 0, fail: 1 }, files: [], ...diagnosis })
+  return allClaims(s.engine.db).find(c => c.kind === 'failure')
+}
+
+test('a claim of failure says where the failure comes from: the environment, the product, or that it is not established', () => {
+  const env = failedCheck({ origin: 'environment', certainty: 'established' })
+  assert.match(env.text, /Origin: environment \(established\)\./)
+  assert.deepEqual([env.conditions.origin, env.conditions.certainty, env.conditions.signature], ['environment', 'established', 'ECONNREFUSED'])
+  const product = failedCheck({ origin: 'product', certainty: 'established' })
+  assert.match(product.text, /Origin: product \(established\)\./)
+  assert.notEqual(env.text, product.text, 'a later mission can tell them apart')
+  const unknown = failedCheck({ origin: 'unknown', certainty: 'uncertain' })
+  assert.match(unknown.text, /Origin: not established\./)
+  assert.doesNotMatch(unknown.text, /Origin: (product|environment)/, 'an unknown origin is never asserted')
+  assert.equal(unknown.conditions.origin, 'unknown')
+  // A suspicion is not a statement: a product origin that is uncertain stays "not established" in the text, and the raw facts stay in the conditions.
+  const suspected = failedCheck({ origin: 'product', certainty: 'uncertain' })
+  assert.match(suspected.text, /Origin: not established\./)
+  assert.deepEqual([suspected.conditions.origin, suspected.conditions.certainty], ['product', 'uncertain'])
+  assert.match(failedCheck({}).text, /Origin: not established\./, 'no diagnosis at all')
+})
+
+test('a refusal by an argued review carries the origin it states; a bare one does not', () => {
+  const run = extra => {
+    const s = setup()
+    s.deliver('t1', 'a', 'x1')
+    const [type, who, command] = s.verdict('t1', 'b', 'independent_review', 'fail', ['mass is not conserved'])
+    s.ok(type, who, { ...command, ...extra })
+    return allClaims(s.engine.db).find(c => c.kind === 'failure')
+  }
+  assert.match(run({ origin: 'product', rationale: 'the balance loses mass at every step' }).text, /Origin: product \(judged\)\./)
+  assert.match(run({ origin: 'environment', rationale: 'the data server was unreachable' }).text, /Origin: environment \(judged\)\./)
+  assert.match(run({}).text, /Origin: not established\./)
+})
+
+test('the claims are still deduplicated by task and revision, and an old claim without an origin is read as not established', () => {
+  const s = setup()
+  s.deliver('t1', 'a', 'x1')
+  const check = n => s.ok('check.record', 'engine', { task: 't1', revision: 1, activation: `chk-${n}`, command: 'npm test', pass: false, trivial: false, code: 1, signals: [], signature: 's', measure: null, files: [], origin: 'environment', certainty: 'established' })
+  check(1)
+  check(2)
+  assert.equal(allClaims(s.engine.db).filter(c => c.kind === 'failure').length, 1, 'a second failed check of the same revision does not make a second claim')
+  const old = { text: 'Failed: the check `npm test` failed (exit 1).', conditions: { mission: 'm', task: 't1', revision: 1, command: 'npm test' } }
+  assert.deepEqual([originOfClaim(old).origin, originOfClaim(old).stated], ['unknown', false])
+  assert.equal(originFacts({ origin: 'permission', certainty: 'judged' }).stated, true)
+  assert.equal(originFacts({ origin: 'product', certainty: 'uncertain' }).stated, false)
 })
 
 test('actions without a model: journalled, budgeted, checked and recoverable, but no tokens and no model slot', () => {

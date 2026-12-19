@@ -3,6 +3,7 @@
 import { openDb, transaction, SCHEMA_VERSION } from './db.mjs'
 import { apply, events, view, toEvent } from './state.mjs'
 import { assertPlain, hash } from './util.mjs'
+import { redact } from './secrets.mjs'
 import { Reject, need, text } from './validate.mjs'
 import { missionCommands } from './missions.mjs'
 import { agentCommands } from './agents.mjs'
@@ -39,7 +40,8 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
   /** @param {Command} command @returns {Result} */
   function execute(command) {
     for (const field of ['key', 'type', 'mission', 'author']) text(command?.[field], field)
-    const payload = command.payload ?? {}
+    // Nothing a secret touched is written: the handlers, the hash of the command and the events only ever see the redacted payload.
+    const payload = redact(command.payload ?? {})
     assertPlain(payload)
     const commandHash = hash([command.type, command.mission, command.author, payload])
 
@@ -74,6 +76,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
       }
 
       // A command with nothing to do still records its key.
+      produced = redact(produced) // an error message or a derived text may carry a secret the payload did not
       const last = Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n)
       const event = (p, i) => ({
         id: `ev-${last + i + 1}`, seq: last + i + 1, at: now, run: command.mission, type: p.type, mission: command.mission,

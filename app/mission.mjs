@@ -44,6 +44,7 @@ import { openaiBackend } from '../adapters/backends/openai.mjs'
 import { codexBackend } from '../adapters/backends/codex.mjs'
 import { claudeBackend } from '../adapters/backends/claude.mjs'
 import { fakeBackend } from '../adapters/backends/fake.mjs'
+import { redact, scrub } from '../core/secrets.mjs'
 
 const CLIENTS = ['codex', 'claude']
 export const BACKENDS = { openai: openaiBackend, codex: codexBackend, claude: claudeBackend, fake: fakeBackend }
@@ -171,7 +172,9 @@ export const missions = (workspace, engine = null) => locate(workspace) || engin
  * @param {{workspace: string, mission?: string, mode?: string, approval?: string, objective?: string, accesses: Access[], test?: string|null,
  *          routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
  */
-export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, modality = 'auto', approval, budget = {}, onEvent = () => {}, signal }) {
+export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, modality = 'auto', approval, budget = {}, onEvent: show = () => {}, signal }) {
+  // What is shown while the mission runs and what it returns never carries a secret either.
+  const onEvent = e => show(redact(e))
   if (!accesses?.length) throw new Error('no access to a model is declared')
   // The configuration of the project (shareable, never a credential) sits under what the caller asks for explicitly.
   const project = readConfig(stateDir(workspace))
@@ -212,7 +215,7 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
     if (view().status) return { ...describe(workspace, mission, engine), halted: null }
     test = view().params.test ?? test
 
-    const record = (name, value) => { const dir = join(stateDir(workspace), 'runs', mission); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, name), value) }
+    const record = (name, value) => { const dir = join(stateDir(workspace), 'runs', mission); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, name), scrub(String(value))) }
     const sessionFile = join(stateDir(workspace), 'sessions.json')
     const sessions_ = new Map(existsSync(sessionFile) ? Object.entries(JSON.parse(readFileSync(sessionFile, 'utf8'))) : [])
     const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), record, onEvent,
@@ -273,7 +276,7 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
     // A pause leaves the mission open, to be taken up again; a stop closes it.
     const paused = signal?.aborted && signal.reason === 'pause'
     if (signal?.aborted && !paused && !view().status) user(engine, mission)('mission.close', { status: 'CANCELLED' })
-    return { ...describe(workspace, mission, engine), status: view().status ?? (paused ? 'PAUSED' : result.status), halted: paused ? null : adapter.state.halted }
+    return { ...describe(workspace, mission, engine), status: view().status ?? (paused ? 'PAUSED' : result.status), halted: paused ? null : adapter.state.halted === null || adapter.state.halted === undefined ? adapter.state.halted : scrub(String(adapter.state.halted)) }
   } finally { engine.close() }
 }
 

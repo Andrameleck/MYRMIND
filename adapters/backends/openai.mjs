@@ -1,5 +1,6 @@
 // Any server that speaks the chat completions interface: a local model, a free tier, a paid API. No tool is offered:
 // the model returns text, MYRMIND acts. The key is read from the environment and never written anywhere.
+import { registerSecret } from '../../core/secrets.mjs'
 
 /** The four ways to talk to an API. Each one turns the same request (a prompt asking for one JSON object) into the call of its
  *  protocol and its answer into text and measured usage; the rest of MYRMIND does not know which one was used.
@@ -63,6 +64,7 @@ export function openaiBackend({ baseURL, model, apiKeyEnv, api = 'openai-complet
   const protocol = PROTOCOLS[api]
   if (!protocol) throw new Error(`unknown protocol ${api}`)
   if (apiKeyEnv && !env[apiKeyEnv]) throw new Error(`${apiKeyEnv} is not set`)
+  if (apiKeyEnv) registerSecret(env[apiKeyEnv]) // whatever the variable is called, its value is never written down
   if (!apiKeyEnv && ['anthropic-messages', 'google-generative-ai'].includes(api)) throw new Error(`${api} needs an API key (apiKeyEnv)`)
   const base = baseURL.replace(/\/$/, '')
   return {

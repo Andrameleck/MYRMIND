@@ -3,6 +3,7 @@
 import { openDb, transaction, SCHEMA_VERSION } from './db.mjs'
 import { apply, events, view, toEvent } from './state.mjs'
 import { assertPlain, hash } from './util.mjs'
+import { protect, redact, scrub } from './secrets.mjs'
 import { Reject, need, text } from './validate.mjs'
 import { missionCommands } from './missions.mjs'
 import { agentCommands } from './agents.mjs'
@@ -36,17 +37,27 @@ const AFTER_CLOSE = ['activation.lost', 'activation.finish']
 export function createEngine({ path = ':memory:', clock = { now: () => Date.now() }, hooks = {} } = {}) {
   const db = openDb(path)
 
-  /** @param {Command} command @returns {Result} */
-  function execute(command) {
-    for (const field of ['key', 'type', 'mission', 'author']) text(command?.[field], field)
-    const payload = command.payload ?? {}
+  /** @param {Command} raw @returns {Result} */
+  function execute(raw) {
+    for (const field of ['key', 'type', 'mission', 'author']) text(raw?.[field], field)
+    // A secret in the identity of a command (its key, type, mission, author, cause, correlation) can not be hidden without changing what the command IS: it is refused.
+    // The refusal is journaled under a neutral key and says where the secret was, never what it was.
+    const META = ['key', 'type', 'mission', 'author', 'causedBy', 'correlation']
+    const leakedMeta = META.filter(f => typeof raw[f] === 'string' && scrub(raw[f]) !== raw[f])
+    const protectedPayload = protect(raw.payload ?? {})
+    const leaks = [...leakedMeta.map(f => `${f} of the command`), ...protectedPayload.refused.map(r => `${r.class} field ${r.path}`)]
+    const command = leakedMeta.length ? { ...raw, ...Object.fromEntries(leakedMeta.map(f => [f, '(withheld)'])), key: `withheld:${Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n) + 1}` } : raw
+    // Descriptive text is masked; what the handlers, the hash and the events see for the rest is exactly what was sent. Nothing is silently altered.
+    const payload = leaks.length ? {} : protectedPayload.value
     assertPlain(payload)
-    const commandHash = hash([command.type, command.mission, command.author, payload])
+    // The hash of a command without a secret is the one it always had; a refusal adds a marker. A command stored by an earlier version (its payload as sent) is recognised too.
+    const commandHash = hash(leaks.length ? [command.type, command.mission, command.author, payload, 'withheld'] : [command.type, command.mission, command.author, payload])
+    const legacyHash = leaks.length ? null : hash([command.type, command.mission, command.author, raw.payload ?? {}])
 
     return transaction(db, () => {
       const before = db.prepare('SELECT * FROM events WHERE command_key = ? ORDER BY seq').all(command.key).map(toEvent)
       if (before.length) {
-        if (before[0].commandHash !== commandHash) return { ok: false, why: 'idempotency: this key was used for another command', events: [] }
+        if (before[0].commandHash !== commandHash && before[0].commandHash !== legacyHash) return { ok: false, why: 'idempotency: this key was used for another command', events: [] }
         const rejected = before.find(e => e.type === 'command.rejected')
         return { ok: !rejected, why: rejected?.payload.why, duplicate: true, events: before }
       }
@@ -56,6 +67,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
       let produced
       let why
       try {
+        if (leaks.length) throw new Reject(`refused: a secret in ${leaks.join(', ')}; it is not stored and nothing was run from it`)
         const handler = COMMANDS[command.type]
         need(handler, `unknown command: ${command.type}`)
         need(state || command.type === 'mission.create', `mission: unknown: ${command.mission}`)
@@ -71,9 +83,11 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
         if (!(error instanceof Reject)) throw error
         why = error.message
         produced = [{ type: 'command.rejected', version: 1, payload: { command: command.type, why, payload } }]
+        why = scrub(why)
       }
 
       // A command with nothing to do still records its key.
+      produced = redact(produced) // an error message or a derived text may carry a secret the payload did not
       const last = Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n)
       const event = (p, i) => ({
         id: `ev-${last + i + 1}`, seq: last + i + 1, at: now, run: command.mission, type: p.type, mission: command.mission,

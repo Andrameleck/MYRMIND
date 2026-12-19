@@ -278,7 +278,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     // What the engine ran is recorded in `checks`, never read back from the author's words: a line an author writes
     // that imitates the engine's notice is removed.
     let report = String(answer.summary ?? '').replace(/\[Check run by the engine[^\]]*\]?/gi, '').slice(0, 2000)
-    /** @type {{command: string, pass: boolean, code: number | null, trivial?: boolean, origin?: string | null, certainty?: string | null, signals?: string[], signature?: string | null, measure?: {pass: number, fail: number} | null, ms?: number | null}[]} */
+    /** @type {{command: string, source?: string, pass: boolean, code: number | null, trivial?: boolean, origin?: string | null, certainty?: string | null, signals?: string[], signature?: string | null, measure?: {pass: number, fail: number} | null, ms?: number | null}[]} */
     const checks = []
     // The author proposes how to check its work; the engine runs it, confined, and keeps what it measured. A command that
     // the sandbox can not run, or none, leaves the work to the other ways of checking.
@@ -289,7 +289,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
         measured.set(call.task, { command: wanted, pass: done.pass, code: done.code, output: done.output, told: done.told })
         if (done.pass) refusals.delete(call.task); else refusals.set(call.task, done.told || done.output)
         onEvent({ type: 'tests', activation: call.activation, task: call.task, pass: done.pass, output: done.output.slice(-800), command: wanted, origin: done.origin ?? null, signals: done.signals ?? [] })
-        checks.push({ command: wanted, pass: !!done.pass, code: done.code ?? null, trivial: trivialCheck(wanted, exists), ...(done.origin ? { origin: done.origin, certainty: done.certainty, signals: done.signals } : {}), signature: done.signature ?? null, measure: done.measure ?? null, ms: done.ms ?? null })
+        checks.push({ command: wanted, source: 'author', pass: !!done.pass, code: done.code ?? null, trivial: trivialCheck(wanted, exists), ...(done.origin ? { origin: done.origin, certainty: done.certainty, signals: done.signals } : {}), signature: done.signature ?? null, measure: done.measure ?? null, ms: done.ms ?? null })
         report = `${report}\n[Check run by the engine: \`${wanted}\` ${done.pass ? 'passed' : `failed (exit ${done.code}${done.origin === 'environment' ? '; looks like an environment limit' : ''})`}.]`.slice(0, 2400)
       }
     }
@@ -329,7 +329,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     }
     const pass = ran.every(r => r.pass)
     if (call.task) pass ? refusals.delete(call.task) : refusals.set(call.task, ran.filter(r => !r.pass).map(r => r.told || r.output).join('\n').slice(-3500))
-    return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { verdict: pass ? 'pass' : 'fail', evidence: ran.map(r => `tests:${call.activation} \`${r.command}\` exit ${r.code}`), checks: ran.map(r => ({ command: r.command, pass: r.pass, code: r.code, trivial: false, origin: r.origin, certainty: r.certainty, signals: r.signals, signature: r.signature, measure: r.measure, ms: r.ms })) } }
+    return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { verdict: pass ? 'pass' : 'fail', evidence: ran.map(r => `tests:${call.activation} \`${r.command}\` exit ${r.code}`), checks: ran.map(r => ({ command: r.command, source: test ? 'person' : 'author', pass: r.pass, code: r.code, trivial: false, origin: r.origin, certainty: r.certainty, signals: r.signals, signature: r.signature, measure: r.measure, ms: r.ms })) } }
   }
 
   return {

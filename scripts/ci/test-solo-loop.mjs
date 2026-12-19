@@ -10,7 +10,8 @@ import { join } from 'node:path'
 import { runMission, open } from '../../app/mission.mjs'
 import { authorise } from './core/home.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
-import { decide, brief } from '../../core/loop.mjs'
+import { decide, brief, proofOfCheck, weakestProof, PROOFS } from '../../core/loop.mjs'
+import { setup } from './core/setup.mjs'
 
 const skip = !confined() && 'no sandbox'
 const project = () => { const dir = mkdtempSync(join(tmpdir(), 'myrmind-loop-')); writeFileSync(join(dir, 'sum.sh'), 'echo 0\n'); authorise(dir); return dir }
@@ -152,4 +153,62 @@ test('the brief is compact: it summarises the last attempts, not the whole histo
   const checks = Array.from({ length: 12 }, (_, i) => ({ revision: i + 1, pass: false, command: 'x', trivial: false, origin: 'product', certainty: 'established', signature: 's' + i, measure: { pass: i, fail: 3 }, code: 1, seq: i }))
   const lines = brief(checks, { action: 'repair', kind: 'product', reason: '', certainty: 'established', repairs: 11, regressed: false, changeApproach: false, origin: 'product', signature: 's11' }).split('\n')
   assert.ok(lines.length <= 9)
+})
+
+// ---- issue #4: the proof behind an acceptance ----
+const passed = (extra = {}) => ({ revision: 1, pass: true, command: 'node check.js', trivial: false, origin: null, certainty: null, signature: null, measure: null, code: 0, seq: 1, ...extra })
+
+test('an acceptance says whose check stood behind it, and the decisions are the same as before', () => {
+  assert.deepEqual(PROOFS, ['internal-check', 'independent-check', 'user'])
+  const author = decide({ checks: [passed({ source: 'author' })] })
+  const unrecorded = decide({ checks: [passed()] })
+  const person = decide({ checks: [passed({ source: 'person' })] })
+  for (const d of [author, unrecorded, person]) assert.deepEqual([d.action, d.kind, d.certainty], ['accept', 'satisfied', 'established'], 'satisfied is not renamed, and not changed')
+  assert.equal(author.proof, 'internal-check')
+  assert.equal(unrecorded.proof, 'internal-check', 'a journal that does not say who proposed the command is read as the author\'s own: the weakest')
+  assert.equal(person.proof, 'independent-check')
+  // Several checks on the revision: the acceptance is as strong as the weakest that passed.
+  assert.equal(decide({ checks: [passed({ source: 'person', seq: 1 }), passed({ source: 'author', seq: 2 })] }).proof, 'internal-check')
+  assert.equal(weakestProof([{ pass: true, source: 'person' }]), 'independent-check')
+  assert.equal(weakestProof([]), null)
+  assert.equal(proofOfCheck({ source: 'person' }), 'independent-check')
+  // Only an acceptance has a proof.
+  const failed = decide({ checks: [passed({ pass: false, code: 1, origin: 'product', certainty: 'established', signature: 'a', measure: { pass: 1, fail: 1 }, source: 'author' })] })
+  assert.deepEqual([failed.action, failed.proof], ['repair', null])
+  assert.equal(decide({ checks: [] }).proof, null)
+})
+
+test('loop.decide and check.record keep the proof and the source, and refuse to invent one', () => {
+  const s = setup({ mode: 'agent', agents: ['solo'], tasks: [{ requirements: { verifiability: 'none' } }] })
+  s.deliver('t1', 'solo', 'x1')
+  const record = (source, activation) => s.ok('check.record', 'engine', { task: 't1', revision: 1, activation, command: 'npm test', pass: true, trivial: false, code: 0, signals: [], signature: null, measure: null, files: [], ...source === undefined ? {} : { source } })
+  record('person', 'chk-1'); record('somebody', 'chk-2'); record(undefined, 'chk-3')
+  assert.deepEqual(s.engine.events().filter(e => e.type === 'check.recorded').map(e => e.payload.source), ['person', null, null], 'an unknown source is not kept')
+  const decision = { action: 'accept', kind: 'satisfied', reason: 'passed', certainty: 'established', repairs: 0, regressed: false, changeApproach: false, origin: null, signature: null }
+  s.ok('loop.decide', 'engine', { task: 't1', revision: 1, decision: { ...decision, proof: 'independent-check' } })
+  assert.equal(s.engine.events().findLast(e => e.type === 'loop.decided').payload.proof, 'independent-check')
+  const t = setup({ mode: 'agent', agents: ['solo'], tasks: [{ requirements: { verifiability: 'none' } }] })
+  t.deliver('t1', 'solo', 'x1')
+  t.ok('loop.decide', 'engine', { task: 't1', revision: 1, decision: { ...decision, proof: 'full-proof' } })
+  assert.equal(t.engine.events().find(e => e.type === 'loop.decided').payload.proof, null, 'a proof level that does not exist is dropped')
+  const u = setup({ mode: 'agent', agents: ['solo'], tasks: [{ requirements: { verifiability: 'none' } }] })
+  u.deliver('t1', 'solo', 'x1')
+  u.ok('loop.decide', 'engine', { task: 't1', revision: 1, decision: { ...decision, action: 'stop', kind: 'human', proof: 'user' } })
+  assert.equal(u.engine.events().find(e => e.type === 'loop.decided').payload.proof, null, 'only an acceptance carries one')
+})
+
+test('SOLO: the check the author proposed is an internal check, in the journal and in the delivery shown, and the mission is not called satisfied by a person', { skip }, async () => {
+  const { done, events } = await go(() => deliver(FULL))
+  const [first] = decided(events)
+  assert.deepEqual([first.action, first.kind, first.certainty, first.proof], ['accept', 'satisfied', 'established', 'internal-check'])
+  assert.equal(events.find(e => e.type === 'check.recorded').payload.source, 'author')
+  assert.equal(done.tasks[0].delivery.proof, 'internal-check')
+  assert.equal(done.tasks[0].delivery.accepted, false)
+})
+
+test('a journal written before the field replays to the same acceptance: internal check', () => {
+  // The checks as a 0.4.0 journal holds them: no source.
+  const old = [{ revision: 1, pass: true, command: 'node check.js', trivial: false, origin: null, certainty: null, signature: null, measure: { pass: 9, fail: 0 }, code: 0, seq: 7 }]
+  const d = decide({ checks: old })
+  assert.deepEqual([d.action, d.kind, d.certainty, d.proof], ['accept', 'satisfied', 'established', 'internal-check'])
 })

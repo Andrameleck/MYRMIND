@@ -7,12 +7,26 @@
 import { ledger } from './resources.mjs'
 import { MODEL_KINDS } from './state.mjs'
 
+/**
+ * What kind of proof stands behind an acceptance. The engine cannot know what a command covers; it can only say who stood behind the command.
+ *   internal-check     the command was proposed by the author of the work (or its source is not recorded): the work passed its own author's check
+ *   independent-check  the command was set by the person, not by the author: it checks what the person asked, apart from the author's idea of it
+ *   user               a person accepted it themselves (never decided by the loop: it is the proof of a `task.verdict` by the user)
+ * None of them says the user's requirements are all met: `satisfied` means "the check passed", and `proof` says whose check it was.
+ */
+export const PROOFS = ['internal-check', 'independent-check', 'user']
+const STRENGTH = { 'internal-check': 0, 'independent-check': 1, user: 2 }
+/** The proof a passed check stands for. A source not recorded (a journal before 0.5.0) counts as the author's own, the weakest. @param {{source?: string|null}} check */
+export const proofOfCheck = check => check?.source === 'person' ? 'independent-check' : 'internal-check'
+/** The weakest proof among the checks that passed on a revision: the acceptance is only as strong as that. @param {{pass: boolean, source?: string|null}[]} passed */
+export const weakestProof = passed => passed.map(proofOfCheck).sort((a, b) => STRENGTH[a] - STRENGTH[b])[0] ?? null
+
 export const KINDS = ['product', 'satisfied', 'budget', 'no-progress', 'repeated-error', 'environment', 'permission', 'human', 'unknown']
 /** Starting values; a mission may override them (`params.loop`). They bound the loop, they are not goals. */
 export const LIMITS = { maxRepairs: 4, repeatLimit: 3, stagnationLimit: 2, regressionLimit: 2, unknownRepairs: 2, budgetMargin: 1.5 }
 
-/** @typedef {{revision: number, pass: boolean, command: string, trivial: boolean, origin: string|null, certainty: string|null, signature: string|null, measure: {pass: number, fail: number}|null, code: number|null, seq: number}} Check */
-/** @typedef {{action: 'accept'|'repair'|'stop', kind: string, reason: string, certainty: 'established'|'uncertain', repairs: number, regressed: boolean, changeApproach: boolean, origin: string|null, signature: string|null, diagnosisCertainty: string|null}} Decision */
+/** @typedef {{revision: number, pass: boolean, command: string, trivial: boolean, origin: string|null, certainty: string|null, signature: string|null, source?: string|null, measure: {pass: number, fail: number}|null, code: number|null, seq: number}} Check */
+/** @typedef {{action: 'accept'|'repair'|'stop', kind: string, reason: string, certainty: 'established'|'uncertain', repairs: number, regressed: boolean, changeApproach: boolean, origin: string|null, signature: string|null, diagnosisCertainty: string|null, proof: string|null}} Decision */
 
 const rows = (db, mission, type, task) => db.prepare('SELECT seq, payload FROM events WHERE mission = ? AND type = ? ORDER BY seq').all(mission, type)
   .map(r => ({ seq: Number(r.seq), ...JSON.parse(String(r.payload)) })).filter(p => p.task === task)
@@ -29,8 +43,8 @@ const worse = (a, b) => a.fail > b.fail || (a.fail === b.fail && a.pass < b.pass
 export function decide({ checks, budget = {}, limits = {} }) {
   const L = { ...LIMITS, ...limits }
   const last = checks.at(-1)
-  /** @type {{repairs: number, regressed: boolean, changeApproach: boolean, origin: string|null, signature: string|null, diagnosisCertainty: string|null}} */
-  const base = { repairs: 0, regressed: false, changeApproach: false, origin: last?.origin ?? null, signature: last?.signature ?? null, diagnosisCertainty: last?.certainty ?? null }
+  /** @type {{repairs: number, regressed: boolean, changeApproach: boolean, origin: string|null, signature: string|null, diagnosisCertainty: string|null, proof: string|null}} */
+  const base = { repairs: 0, regressed: false, changeApproach: false, origin: last?.origin ?? null, signature: last?.signature ?? null, diagnosisCertainty: last?.certainty ?? null, proof: null }
   /** @param {string} kind @param {string} reason @param {'established'|'uncertain'} [certainty] @returns {Decision} */
   const stop = (kind, reason, certainty = 'established') => ({ ...base, action: 'stop', kind, reason, certainty })
   if (!last) return stop('human', 'no check the engine could run shows anything about this delivery: only a person can judge it')
@@ -38,7 +52,7 @@ export function decide({ checks, budget = {}, limits = {} }) {
   base.repairs = repairs
   /** @type {(d: Decision) => Decision} */
   const as = d => d
-  if (last.pass) return as({ ...base, action: 'accept', kind: 'satisfied', reason: repairs ? `the check \`${last.command}\` passed after ${repairs} repair(s)` : `the check \`${last.command}\` passed at the first delivery`, certainty: 'established' })
+  if (last.pass) return as({ ...base, proof: weakestProof(checks.filter(c => c.revision === last.revision && c.pass)), action: 'accept', kind: 'satisfied', reason: repairs ? `the check \`${last.command}\` passed after ${repairs} repair(s)` : `the check \`${last.command}\` passed at the first delivery`, certainty: 'established' })
   if (last.origin === 'environment') return stop('environment', `the failure carries a known sign of the execution environment (${last.origin}); repairing the product would not change it`)
   if (last.origin === 'permission') return stop('permission', 'an operation was refused for lack of permission; the loop does not widen permissions')
   const remaining = Number(budget.limit ?? Infinity) - Number(budget.spent ?? 0) - Number(budget.reserved ?? 0)

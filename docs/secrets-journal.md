@@ -45,3 +45,13 @@ Fausses clés plantées dans l'environnement, un fichier du projet, ce que dit u
 - Les journaux propres aux clients Codex ou Claude, hors du dossier de données, ne sont pas couverts.
 - Le sandbox s'exécute avec un environnement vide (`--clearenv`) : les variables ne lui sont pas transmises.
 - Une valeur masquée est irréversible : on ne peut plus la comparer à l'original.
+
+## Révision du commit `0b5208a` : quatre corrections
+
+1. **Refus avant exécution.** Le contrôle est au point qui précède réellement l'exécution (`tests()` de `adapters/agent.mjs`), donc pour toutes les voies : commande proposée par l'auteur, commande de la personne, vérification déterministe, reprise d'une mission. Une commande qui contient un secret n'est ni exécutée ni remplacée par une copie masquée. Le refus n'est pas un échec du produit : aucun résultat (réussi ou échoué), aucun verdict, donc aucune preuve positive ou négative ; la vérification est « non disponible » avec la raison. Si une seule commande d'une vérification est refusée, aucune n'est exécutée et la vérification n'établit rien. Un test observe directement l'exécuteur (`exec` injectable) : zéro appel.
+2. **Idempotence entre versions.** Le hachage d'une commande sans secret est celui d'avant (quatre éléments, charge utile telle qu'envoyée). Seul un refus ajoute un marqueur. Une commande déjà stockée avec la charge brute reste reconnue comme doublon. Aucun ancien journal n'est réécrit. Le test ouvre un journal produit par le moteur de `c77fc04` (`scripts/ci/fixtures/`) et réémet ses commandes.
+3. **Sessions.** Une session qui contient un secret est écartée de la mémoire de l'exécution : à la lecture du fichier, à la réception d'un identifiant et avant toute reprise (la reprise est alors désactivée). `sessions.json` est mis en 0600 même s'il existait déjà (`chmod` à la lecture et à l'écriture). Testé avec un fournisseur de substitution qui garde des sessions.
+4. **Livraison sans fichier.** L'empreinte d'un rapport seul est construite à partir du texte admissible (`scrub`) : identique à l'ancienne tant qu'il n'y a pas de secret, jamais un refus artificiel sinon. L'empreinte d'une livraison avec fichiers n'est pas touchée.
+
+**Classe descriptive.** Elle s'applique aux chaînes (et listes de chaînes) sous la clé descriptive, pas aux données structurelles d'un objet qu'elle contient : leurs champs retombent en structurel, donc refusés plutôt qu'altérés.
+Limite : deux livraisons de rapport qui ne diffèrent que par la valeur du secret ont la même empreinte.

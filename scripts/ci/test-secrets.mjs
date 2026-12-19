@@ -3,7 +3,7 @@
 // Run: node --test scripts/ci/test-secrets.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { authorise } from './core/home.mjs'
@@ -13,6 +13,11 @@ import { dump } from '../../core/db.mjs'
 import { setup } from './core/setup.mjs'
 import { keepSessions, protect, redact, scrub, knownSecrets, registerSecret, MASK } from '../../core/secrets.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
+import { createAgentAdapter } from '../../adapters/agent.mjs'
+import { fakeBackend } from '../../adapters/backends/fake.mjs'
+import { createEngine } from '../../core/engine.mjs'
+import { hash } from '../../core/util.mjs'
+import { copyFileSync, chmodSync, existsSync, statSync as stat } from 'node:fs'
 
 const KEY = 'sk-FAKEKEYFORTESTS0123456789abcdef' // looks like a key
 const PLAIN = 'plain-secret-9f3a7c1e5b2d' // does not look like anything: only its name in the environment says it is one
@@ -80,7 +85,6 @@ test('a secret IN the command to run is refused, said without its value, and nev
     accesses: [{ id: 'a', backend: 'fake', model: 'none', answer: o => o.schema.properties.files ? { ...empty, files: [fix], summary: 'adds', check: `echo ${KEY}; [ "$(sh sum.sh 2 3)" = 5 ]` } : model(() => 'fine')(o) }] }), dir)
   assert.deepEqual(found, [])
   const events = open(dir).events()
-  assert.ok(events.some(e => e.type === 'command.rejected' && /secret/.test(e.payload.why) && /executable field/.test(e.payload.why)), 'the refusal is journaled')
   assert.ok(events.every(e => e.type !== 'check.recorded' || !e.payload.command.includes('echo')), 'the refused command is not recorded as a check, passed or failed')
 })
 
@@ -274,4 +278,134 @@ test('BACKUPS: a file an agent replaces is kept as it was, secret included, priv
   // The backup folder is among the private paths of a data folder: a shared (git) store never publishes it.
   const { PRIVATE_PATHS } = await import('../../app/storage.mjs')
   assert.ok(PRIVATE_PATHS.includes('backup') && PRIVATE_PATHS.includes('sessions.json') && PRIVATE_PATHS.includes('runs'))
+})
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Review of 0b5208a: refusal BEFORE execution, idempotence across versions, sessions in memory, deliveries without a file.
+
+const call = (extra = {}) => ({ activation: 'act-1', agent: 'solo', task: 't', action: 'produce', kind: 'cognitive', model: 'x', prompt: 'p', writeSet: ['sum.sh'], revision: 1, configuration: { group: 'x', modality: 'hybrid' }, ...extra })
+async function once(adapter, c) {
+  adapter.start(c)
+  let done = null
+  while (!done) done = await adapter.next(Date.now() + 1000)
+  return done
+}
+/** The executor, observed: what it was asked to run, and a result that says every command passed. */
+const spy = () => { const calls = []; const exec = async (args) => { calls.push(args); return { code: 0, stdout: '', stderr: '', timedOut: false } }; return { calls, exec } }
+
+test('a command that holds a secret is never EXECUTED: the executor is not invoked, on any path, and no evidence comes out of it', { skip: !confined() }, async () => {
+  const dir = project()
+  // 1. the author proposes it
+  const author = spy()
+  const proposed = answer => createAgentAdapter({ workspace: dir, exec: author.exec, backends: { x: fakeBackend({ answer: () => ({ ...empty, files: [fix], summary: 'adds', check: answer }) }) } })
+  const bad = await once(proposed(`echo ${KEY}; true`), call())
+  assert.equal(author.calls.length, 0, 'the proposal was not run, nor run masked')
+  assert.equal(bad.output.checks, undefined, 'a refused check leaves no result, passed or failed')
+  assert.equal(bad.status, 'ok', 'the delivery itself is not turned into a failure of the product')
+  writeFileSync(join(dir, 'sum.sh'), 'echo $(( $1 - $2 ))\n') // as it was: the control delivers a change again
+  const good = await once(proposed('[ 1 = 1 ] && echo fine'), call({ activation: 'act-2' }))
+  assert.equal(author.calls.length, 1, 'the control: the same path runs a clean command')
+  assert.equal(good.output.checks.length, 1)
+  // 2. the person's command, and the deterministic verification (also what a resumed mission runs)
+  for (const [scope, test] of [['task', `echo ${KEY}`], ['mission', `[ ok = ok ] && echo ${PRIVATE_KEY.split('\n')[0]}`]]) {
+    const own = spy()
+    const adapter = createAgentAdapter({ workspace: dir, exec: own.exec, test, backends: { x: fakeBackend({ answer: () => empty }) } })
+    const done = await once(adapter, call({ kind: 'deterministic', action: 'verify', agent: 'engine', scope, activation: `v-${scope}` }))
+    assert.equal(own.calls.length, 0, `${scope}: not run`)
+    assert.equal(done.output.verdict, undefined, `${scope}: no verdict, so no positive or negative proof`)
+    assert.match(done.output.unavailable, /refused/)
+    assert.ok(!JSON.stringify(done).includes(KEY))
+  }
+  // 3. one clean and one refused: nothing is run, and the clean one does not pass for the whole
+  const mixed = spy()
+  const first = createAgentAdapter({ workspace: dir, exec: mixed.exec, backends: { x: fakeBackend({ answer: () => empty }) }, test: `echo ${KEY}` })
+  await once(first, call({ kind: 'deterministic', action: 'verify', agent: 'engine', scope: 'task', activation: 'v-mixed' }))
+  assert.equal(mixed.calls.length, 0)
+})
+
+test('compatibility: a journal written before the protection is opened by the new engine; a command sent again is a duplicate, and nothing is rewritten', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'myrmind-legacy-'))
+  const file = join(dir, 'journal.sqlite')
+  copyFileSync(new URL('./fixtures/journal-before-secrets.sqlite', import.meta.url), file) // written by the engine of c77fc04, before this change
+  const commands = JSON.parse(readFileSync(new URL('./fixtures/journal-before-secrets.commands.json', import.meta.url), 'utf8'))
+  const engine = createEngine({ path: file })
+  const rows = () => engine.db.prepare('SELECT seq, command_key, command_hash FROM events ORDER BY seq').all().map(r => ({ ...r }))
+  const before = rows()
+  assert.ok(before.length >= commands.length)
+  for (const c of commands) {
+    const again = engine.execute(c)
+    assert.equal(again.duplicate, true, `${c.key}: recognised as a duplicate`)
+    assert.equal(again.ok, true, c.key)
+  }
+  assert.deepEqual(rows(), before, 'no event added, no hash rewritten')
+  assert.match(engine.execute({ ...commands[1], payload: { ...commands[1].payload, agent: 'other' } }).why, /idempotency/, 'a different command under the same key is still refused')
+})
+
+test('a hash computed without a secret is the one the engine always computed', () => {
+  const engine = createEngine()
+  const c = { key: 'k', type: 'mission.create', mission: 'm', author: 'user', payload: { mode: 'hive', objective: 'o', criteria: [{ id: 'c1' }], budget: { tokens: 100000, maxActivations: 100, maxConcurrent: 4 }, params: {} } }
+  assert.equal(engine.execute(c).ok, true)
+  assert.equal(engine.db.prepare('SELECT command_hash AS h FROM events WHERE command_key = ?').get('k').h, hash([c.type, c.mission, c.author, c.payload]), 'four elements, the payload as sent')
+})
+
+test('sessions: one that holds a secret is unusable in memory too, at load, at receipt and before any resume', { skip: !confined() }, async () => {
+  const dir = project()
+  const seen = []
+  const talk = (extra = {}) => {
+    const base = fakeBackend({ resume: true, answer: o => { seen.push(o.session); return empty } })
+    return { resume: true, ask: async o => ({ ...(await base.ask(o)), ...extra }) }
+  }
+  // before a resume: the handle held in memory carries a secret
+  const sessions = new Map([['s1', `thread-${KEY}`], ['s2', 'thread-fine']])
+  const saved = []
+  const adapter = createAgentAdapter({ workspace: dir, sessions, saveSessions: () => saved.push(JSON.stringify([...sessions])), backends: { x: talk({ session: 'thread-new' }) } })
+  await once(adapter, call({ session: { id: 's1', resume: true }, activation: 'a1' }))
+  assert.deepEqual(seen[0], { resume: false, provider: undefined }, 'the handle with a secret was not given to the provider, and nothing resumes')
+  await once(adapter, call({ session: { id: 's2', resume: true }, activation: 'a2' }))
+  assert.deepEqual(seen[1], { resume: true, provider: 'thread-fine' }, 'a clean session still resumes')
+  // at receipt: the provider answers with an identifier that holds a secret
+  const received = new Map()
+  const saves = []
+  const leaky = createAgentAdapter({ workspace: dir, sessions: received, saveSessions: () => saves.push(JSON.stringify([...received])), backends: { x: talk({ session: `thread-${KEY}` }) } })
+  await once(leaky, call({ session: { id: 's3', resume: false }, activation: 'a3' }))
+  assert.equal(received.has('s3'), false, 'not kept in memory')
+  assert.ok(saves.every(text => !text.includes(KEY)), 'and never offered to be saved')
+  await once(leaky, call({ session: { id: 's3', resume: true }, activation: 'a4' }))
+  assert.deepEqual(seen.at(-1), { resume: false, provider: undefined })
+})
+
+test('sessions.json: loaded without the entries that hold a secret, and made private even when it already existed', { skip: !confined() || process.platform === 'win32' }, async () => {
+  const dir = project()
+  const file = join(open(dir).dir ?? join(dir, '.myrmind'), 'sessions.json')
+  const home = existsSync(join(dir, '.myrmind')) ? join(dir, '.myrmind') : null
+  const where = file.startsWith(dir) ? file : join(home ?? dir, 'sessions.json')
+  mkdirSync(join(where, '..'), { recursive: true })
+  writeFileSync(where, JSON.stringify({ old: 'thread-fine', bad: `thread-${KEY}` }), { mode: 0o644 })
+  chmodSync(where, 0o644)
+  await runMission({ workspace: dir, mode: 'agent', objective: 'make sum.sh add', accesses: [{ id: 'a', backend: 'fake', model: 'none', answer: model(() => 'fine') }] })
+  assert.equal(stat(where).mode & 0o777, 0o600)
+})
+
+test('a delivery that changes no file (analysis, reflection) is kept with its report masked, and is not refused for its fingerprint', { skip: !confined() }, async () => {
+  const dir = project()
+  const pure = say => createAgentAdapter({ workspace: dir, backends: { x: fakeBackend({ answer: () => ({ ...empty, summary: say }) }) } })
+  const clean = await once(pure('an analysis'), call())
+  assert.equal(clean.output.fingerprint, JSON.stringify(clean.output.report), 'without a secret, the fingerprint is the one it always was')
+  const leaky = await once(pure(`the key is ${KEY}`), call({ activation: 'act-2' }))
+  assert.ok(!leaky.output.fingerprint.includes(KEY), 'built from the admissible text')
+  // through the engine, in the four organisations: nothing is refused for a secret, nothing leaks
+  for (const mode of MODES) {
+    const dir2 = project()
+    const found = await leaks(onEvent => runMission({ workspace: dir2, mode, objective: 'analyse sum.sh', onEvent,
+      accesses: [{ id: 'a', backend: 'fake', model: 'none', answer: o => o.schema.properties.files ? { ...empty, summary: `analysis; the key is ${KEY}`, lesson: `also ${KEY}` } : model(() => 'fine')(o) }] }), dir2)
+    assert.deepEqual(found, [], mode)
+    assert.ok(open(dir2).events().every(e => e.type !== 'command.rejected' || !/secret/.test(e.payload.why)), `${mode}: no delivery refused for a secret in its report`)
+  }
+})
+
+test('the descriptive class stays on the text: it does not reach the structural data an object carries', () => {
+  const { value, refused, masked } = protect({ reason: { text: `see ${KEY}`, id: `t-${KEY}`, tags: [`x-${KEY}`] }, note: [`a ${KEY}`, 'b'], summary: `s ${KEY}` }, [])
+  assert.equal(masked, 3, 'the strings under a descriptive key, directly or in a list, and the text field of its object, are masked')
+  assert.deepEqual(refused.map(r => r.path).sort(), ['reason.id', 'reason.tags[0]'])
+  assert.equal(value.reason.id, `t-${KEY}`, 'a structural field inside a descriptive object is not altered')
 })

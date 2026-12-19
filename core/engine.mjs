@@ -50,12 +50,14 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
     // Descriptive text is masked; what the handlers, the hash and the events see for the rest is exactly what was sent. Nothing is silently altered.
     const payload = leaks.length ? {} : protectedPayload.value
     assertPlain(payload)
-    const commandHash = hash([command.type, command.mission, command.author, payload, leaks.length ? 'withheld' : null])
+    // The hash of a command without a secret is the one it always had; a refusal adds a marker. A command stored by an earlier version (its payload as sent) is recognised too.
+    const commandHash = hash(leaks.length ? [command.type, command.mission, command.author, payload, 'withheld'] : [command.type, command.mission, command.author, payload])
+    const legacyHash = leaks.length ? null : hash([command.type, command.mission, command.author, raw.payload ?? {}])
 
     return transaction(db, () => {
       const before = db.prepare('SELECT * FROM events WHERE command_key = ? ORDER BY seq').all(command.key).map(toEvent)
       if (before.length) {
-        if (before[0].commandHash !== commandHash) return { ok: false, why: 'idempotency: this key was used for another command', events: [] }
+        if (before[0].commandHash !== commandHash && before[0].commandHash !== legacyHash) return { ok: false, why: 'idempotency: this key was used for another command', events: [] }
         const rejected = before.find(e => e.type === 'command.rejected')
         return { ok: !rejected, why: rejected?.payload.why, duplicate: true, events: before }
       }

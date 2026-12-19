@@ -10,6 +10,7 @@ import { snapshot, changes, touched as paths } from '../core/perimeter.mjs'
 import { MODEL_KINDS } from '../core/state.mjs'
 import { testsArgs, run, confined } from './sandbox.mjs'
 import { describeFailure, signature, measure } from '../core/diagnosis.mjs'
+import { keepSessions, scrub } from '../core/secrets.mjs'
 
 export const IGNORED = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__', 'dist', 'build', 'target']
 // Never shown to a model, never written by one.
@@ -98,11 +99,11 @@ const LOST = /no conversation found|no rollout found|session .*(not found|expire
 
 /**
  * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string,
- *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(query?: string): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null, fallback?: boolean}} options
+ *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, exec?: typeof run, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(query?: string): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null, fallback?: boolean}} options
  *  fallback: when an access has used up its quota, the others (the ones the user declared and the routing policy allows) may take over; else the mission stops.
  *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
  */
-export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null, fallback = false }) {
+export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, exec = run, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null, fallback = false }) {
   const running = new Map()
   const ended = new Set()
   const finished = []
@@ -116,12 +117,27 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
   const state = { halted: /** @type {string|null} */ (null), exhausted: /** @type {Set<string>} */ (new Set()) }
 
   /** Runs a command on a copy of the project, in the sandbox, without network. */
+  /** A command that holds a secret is never run, nor run in a masked form: the check is refused before anything starts. */
+  const holdsSecret = (/** @type {string} */ command) => scrub(command) !== command
+  /** The session handle kept for an id, unless it holds a secret: such a handle is dropped from memory too, and is not resumed. */
+  const sessionOf = (/** @type {string | undefined} */ id) => {
+    if (!id || !sessions.has(id)) return undefined
+    if (keepSessions([[id, sessions.get(id)]]).dropped) { sessions.delete(id); onEvent({ type: 'warning', text: 'a session holds a secret: it is dropped and will not resume' }); return undefined }
+    return sessions.get(id)
+  }
+  const remember = (/** @type {string} */ id, /** @type {any} */ value) => {
+    sessions.set(id, value)
+    sessionOf(id)
+    saveSessions()
+  }
+
   async function tests(label, command = String(test)) {
+    if (holdsSecret(command)) throw Object.assign(new Error('refused: a secret in the command; it was not run'), { refused: true })
     const copy = mkdtempSync(join(tmpdir(), 'myrmind-tests-'))
     const startedAt = Date.now()
     try {
       cpSync(workspace, copy, { recursive: true, verbatimSymlinks: true, filter: from => !['.git', '.myrmind'].includes(from.split('/').at(-1) ?? '') && !PRIVATE.test(from.slice(workspace.length + 1)) })
-      const done = await run(testsArgs(copy, ['/usr/bin/bash', '-c', command]), { timeoutMs: 300000, onStart: kill => running.set(label, { abort: kill }) })
+      const done = await exec(testsArgs(copy, ['/usr/bin/bash', '-c', command]), { timeoutMs: 300000, onStart: kill => running.set(label, { abort: kill }) })
       const output = `${done.stdout}${done.stderr}`.slice(-4000)
       record(`${label}-tests.txt`, output)
       const pass = done.code === 0 && !done.timedOut
@@ -199,7 +215,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const before = copy ? snapshot(copy, IGNORED) : null
     // A session of the client is resumed when the core says so and the client keeps its sessions.
     const mine = call.session?.id
-    const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume, provider: sessions.get(mine) } : undefined
+    const held = sessionOf(mine)
+    const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume && held !== undefined, provider: held } : undefined
     const usage = {}
     const add = u => { for (const [k, v] of Object.entries(u ?? {})) usage[k] = typeof v === 'number' ? (usage[k] ?? 0) + v : v }
     /** @type {any} */
@@ -223,7 +240,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
         throw Object.assign(e, { usage: Object.keys(usage).length ? usage : null })
       }
       add(got.usage)
-      if (got.session && mine) { sessions.set(mine, got.session); saveSessions() }
+      if (got.session && mine) remember(mine, got.session)
       record(`${call.activation}-${round}-prompt.txt`, prompt)
       record(`${call.activation}-${round}-answer.txt`, got.text)
       answer = parse(got.text)
@@ -284,7 +301,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     // the sandbox can not run, or none, leaves the work to the other ways of checking.
     const wanted = String(answer.check ?? '').trim().slice(0, 300)
     if (!test && wanted && delivery.length && call.task && confined() && !abort.signal.aborted) {
-      const done = await tests(`${call.activation}-check`, wanted).catch(() => null)
+      const done = await tests(`${call.activation}-check`, wanted).catch(error => { if (/** @type {any} */ (error)?.refused) onEvent({ type: 'warning', text: 'the check proposed holds a secret: it was refused and not run' }); return null })
       if (done) {
         measured.set(call.task, { command: wanted, pass: done.pass, code: done.code, output: done.output, told: done.told })
         if (done.pass) refusals.delete(call.task); else refusals.set(call.task, done.told || done.output)
@@ -293,7 +310,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
         report = `${report}\n[Check run by the engine: \`${wanted}\` ${done.pass ? 'passed' : `failed (exit ${done.code}${done.origin === 'environment' ? '; looks like an environment limit' : ''})`}.]`.slice(0, 2400)
       }
     }
-    return { status: 'ok', usage, output: { artifacts: artifacts.length ? artifacts : [`report:${call.activation}`], fingerprint: JSON.stringify(artifacts.length ? artifacts : report), report,
+    return { status: 'ok', usage, output: { artifacts: artifacts.length ? artifacts : [`report:${call.activation}`], fingerprint: JSON.stringify(artifacts.length ? artifacts : scrub(report)), report,
       ...(answer.blocked ? { blocked: String(answer.blocked).slice(0, 500) } : {}), ...(checks.length ? { checks } : {}),
       claims: [...(answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : [])], discovered: planned } }
   }
@@ -304,7 +321,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
    *  otherwise the checks the engine already ran on the author's proposal: that of the task, or, for a check of the whole project, all of them. */
   function checkCommands(call) {
     // A trivial command is no check: it is left out, so that nothing is accepted on `true`.
-    const real = (/** @type {string[]} */ list) => list.filter(c => !trivialCheck(c, exists))
+    // A command that holds a secret is kept here, to be refused: it is not 'trivial', and it must not pass for nothing to run.
+    const real = (/** @type {string[]} */ list) => list.filter(c => holdsSecret(c) || !trivialCheck(c, exists))
     if (test) return real([String(test)])
     if (call.scope === 'mission') return real([...new Set([...measured.values()].map(m => m.command))])
     const own = call.task ? measured.get(String(call.task))?.command : null
@@ -320,6 +338,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const commands = checkCommands(call)
     // Nothing to run, or nowhere safe to run it: said, with the reason, instead of failing the whole mission or being asked again.
     if (!commands.length) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no check to run: no test command was given, and none was proposed and run for this work that shows anything about it (a trivial command such as `true` shows nothing)' } }
+    if (commands.some(holdsSecret)) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'a check holds a secret: it was refused and not run, so it shows nothing about the work' } }
     if (!confined()) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no sandbox to run the check in' } }
     const ran = []
     for (const command of commands) {

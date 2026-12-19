@@ -1,6 +1,6 @@
 // A real mission on a project of the user: the one entry point of the new core for the command line and the extension.
 // Everything is in <project>/.myrmind: one journal for all missions, so that established knowledge carries over.
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { createEngine } from '../core/engine.mjs'
 import { createRuntime } from '../core/runtime.mjs'
@@ -217,12 +217,16 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
 
     const record = (name, value) => { const dir = join(stateDir(workspace), 'runs', mission); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, name), scrub(String(value))) }
     const sessionFile = join(stateDir(workspace), 'sessions.json')
-    const sessions_ = new Map(existsSync(sessionFile) ? Object.entries(JSON.parse(readFileSync(sessionFile, 'utf8'))) : [])
+    if (existsSync(sessionFile)) try { chmodSync(sessionFile, 0o600) } catch {} // a file left readable by others is made private as it is read
+    const loaded = new Map(existsSync(sessionFile) ? Object.entries(JSON.parse(readFileSync(sessionFile, 'utf8'))) : [])
+    // A session that holds a secret is not usable in this run either: it is left out as it is read.
+    const sessions_ = new Map(Object.entries(keepSessions(loaded).kept))
     const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), record, onEvent,
       skills, profiles, fallback: accesses.length > 1 && (routing?.policy ?? 'first') !== 'fixed', sessions: sessions_, saveSessions: () => {
         const { kept, dropped } = keepSessions(sessions_)
         if (dropped) onEvent({ type: 'warning', text: 'a session holds a secret: it is not saved and will not resume' })
         writeFileSync(sessionFile, JSON.stringify(kept), { mode: 0o600 })
+        chmodSync(sessionFile, 0o600) // the mode of writeFileSync does not change a file that already exists
       } })
     // Calls left in flight by a previous run have no process any more.
     for (const a of view().inFlight()) must('engine', 'activation.finish', { activation: a.id, outcome: 'ended', usage: null })

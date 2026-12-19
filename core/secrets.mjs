@@ -58,7 +58,7 @@ export function protect(payload, secrets = knownSecrets()) {
       const bad = clean(k) !== k
       const own = EXECUTABLE.has(k) ? 'executable' : DESCRIPTIVE.has(k) ? 'descriptive' : null
       if (bad) refused.push({ path: `${path}.[key]`.replace(/^\./, ''), class: 'structural' })
-      return [k, walk(v, `${path}.${bad ? '[key]' : k}`.replace(/^\./, ''), own ?? kind)]
+      return [k, walk(v, `${path}.${bad ? '[key]' : k}`.replace(/^\./, ''), own ?? (kind === 'descriptive' ? 'structural' : kind))]
     }))
     return value
   }

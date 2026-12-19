@@ -77,6 +77,9 @@ const appliers = {
   'changes.recorded': (db, e, p) => db.prepare('UPDATE activations SET changes = ? WHERE mission = ? AND id = ?').run(json(p.changes), e.mission, p.activation),
   'task.quarantined': (db, e, p) => { unlease(db, e, p.task); setTask(db, e, p.task, 'waiting') },
   'routing.decided': () => {},
+  // Journaled for the measures and the comparison of organisations: no state follows from them.
+  'operation.result': () => {},
+  'efficiency.decision': () => {},
   'plan.noted': () => {},
   'intent.chosen': () => {},
   'directive.refused': () => {},

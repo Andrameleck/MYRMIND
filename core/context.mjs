@@ -53,6 +53,9 @@ export const contextCommands = {
     need(state.activation(payload.activation), 'context: unknown activation')
     return [{ type: 'context.built', version: 1, payload: {
       activation: payload.activation, level: payload.level, claims: payload.claims ?? [], messages: list(payload.messages, 'messages'),
-      tokens: int(payload.tokens, 'tokens', 0), omitted: list(payload.omitted, 'omitted') } }]
+      tokens: int(payload.tokens, 'tokens', 0), omitted: list(payload.omitted, 'omitted'),
+      // format 2: the size of the text built and its parts (the same blocks the input composition names); what is not observed is said
+      format: 2, chars: Number.isSafeInteger(payload.chars) && payload.chars >= 0 ? payload.chars : null, parts: Array.isArray(payload.parts) ? payload.parts.slice(0, 20).map(x => ({ name: String(x.name), chars: Number(x.chars) })) : [],
+      unavailable: { cache: 'the context built is not cached by MYRMIND', buildCost: 'the cost of building it is not measured' } } }]
   },
 }

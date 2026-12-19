@@ -75,5 +75,7 @@ export function decide(db, state, { task: name, agent, estimate = 0, busy = {} }
 }
 
 export const routingCommands = {
-  'routing.record': ({ payload }) => [{ type: 'routing.decided', version: 1, payload }],
+  // Format 2 adds the organisation that decided and the policy by name; what the mechanism does not state is said, not invented.
+  'routing.record': ({ state, payload }) => [{ type: 'routing.decided', version: 1, payload: { format: 2, organisation: state.mode, policyId: payload.policy ?? null, ...payload,
+    unavailable: { policyVersion: 'the routing policy has no version of its own' } } }],
 }

@@ -3,6 +3,7 @@
 import { openDb, transaction, SCHEMA_VERSION } from './db.mjs'
 import { apply, events, view, toEvent } from './state.mjs'
 import { assertPlain, hash } from './util.mjs'
+import { eventCommands, decisionOf, DECISION_SOURCES, instrumented } from './events.mjs'
 import { protect, redact, scrub } from './secrets.mjs'
 import { Reject, need, text } from './validate.mjs'
 import { missionCommands } from './missions.mjs'
@@ -22,11 +23,11 @@ import { deposits } from '../strategies/hive/signals.mjs'
 
 const COMMANDS = { ...missionCommands, ...agentCommands, ...taskCommands, ...activationCommands,
   ...knowledgeCommands, ...batchCommands, ...socialCommands, ...contextCommands,
-  ...sessionCommands, ...routingCommands, ...perimeterCommands, ...planCommands }
+  ...sessionCommands, ...routingCommands, ...perimeterCommands, ...planCommands, ...eventCommands }
 const ENGINE_ONLY = ['task.lease', 'task.unblock', 'lease.renew', 'lease.sweep', 'task.release', 'activation.start', 'activation.lost', 'activation.finish',
-  'context.record', 'message.sweep', 'session.use', 'routing.record', 'changes.record', 'agent.wake', 'population.evaluate']
+  'context.record', 'message.sweep', 'session.use', 'routing.record', 'changes.record', 'agent.wake', 'population.evaluate', 'operation.record']
 // What a closed mission still accepts: the accounting of the calls that were in flight.
-const AFTER_CLOSE = ['activation.lost', 'activation.finish']
+const AFTER_CLOSE = ['activation.lost', 'activation.finish', 'operation.record']
 
 /**
  * @typedef {{key: string, type: string, mission: string, author: string, payload?: any, causedBy?: string, correlation?: string}} Command
@@ -88,6 +89,12 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
 
       // A command with nothing to do still records its key.
       produced = redact(produced) // an error message or a derived text may carry a secret the payload did not
+      // The decisions of the existing mechanisms are also journaled in one common form (`efficiency.decision`), by the engine, whatever the organisation: the mechanisms are not touched, and
+      // the decision is part of the same command, so a command sent again (a resumed mission) is a duplicate of both.
+      if (!why && instrumented(state)) produced = [...produced, ...produced.flatMap((p, i) => {
+        const d = DECISION_SOURCES.includes(p.type) ? decisionOf(p, { mode: p.mode ?? state?.mode, author: command.author, sourceKey: `${command.key}#${i}` }) : null
+        return d ? [{ type: 'efficiency.decision', version: 1, payload: redact(d) }] : []
+      })]
       const last = Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n)
       const event = (p, i) => ({
         id: `ev-${last + i + 1}`, seq: last + i + 1, at: now, run: command.mission, type: p.type, mission: command.mission,

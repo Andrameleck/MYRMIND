@@ -45,6 +45,7 @@ import { codexBackend } from '../adapters/backends/codex.mjs'
 import { claudeBackend } from '../adapters/backends/claude.mjs'
 import { fakeBackend } from '../adapters/backends/fake.mjs'
 import { keepSessions, redact, scrub } from '../core/secrets.mjs'
+import { JOURNAL_FORMAT } from '../core/events.mjs'
 
 const CLIENTS = ['codex', 'claude']
 export const BACKENDS = { openai: openaiBackend, codex: codexBackend, claude: claudeBackend, fake: fakeBackend }
@@ -209,7 +210,7 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
       if (!MODES.includes(String(mode))) throw new Error(`unknown mode: ${mode}`)
       // Without a test, the user judges a solo delivery: an agent reading its own work proves nothing.
       must('user', 'mission.create', { mode, objective, criteria: [{ id: 'goal' }], budget: { ...DEFAULT_BUDGET, ...budget },
-        params: { resources, workspace: true, sessions, wiki: true, ...(routing ? { routing } : {}), cognition: { team: 'adaptive', hive: 'adaptive', delegation: 'adaptive', ...cognition }, ...(delegation ? { delegation } : {}), weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
+        params: { resources, workspace: true, journalFormat: JOURNAL_FORMAT, sessions, wiki: true, ...(routing ? { routing } : {}), cognition: { team: 'adaptive', hive: 'adaptive', delegation: 'adaptive', ...cognition }, ...(delegation ? { delegation } : {}), weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
     }
     const view = () => /** @type {NonNullable<ReturnType<typeof engine.view>>} */ (engine.view(mission))
     if (view().status) return { ...describe(workspace, mission, engine), halted: null }

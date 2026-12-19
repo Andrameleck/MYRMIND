@@ -8,10 +8,10 @@ import { readFileSync as read } from 'node:fs'
 
 const manifest = JSON.parse(read(new URL('../../vscode/package.json', import.meta.url), 'utf8'))
 
-test('the manifest carries the new name everywhere and no old identifier', () => {
-  assert.equal(manifest.name, 'myrmind')
+test('the extension keeps its Marketplace identity (curia) so that it stays an update; everything the person sees and sets is MYRMIND', () => {
+  assert.equal(manifest.name, 'curia')
   assert.equal(manifest.displayName, 'MYRMIND')
-  assert.doesNotMatch(JSON.stringify(manifest), /curia/i)
+  assert.doesNotMatch(JSON.stringify({ ...manifest, name: undefined }), /curia/i, 'no other identifier carries the old name')
   const keys = Object.keys(manifest.contributes.configuration.properties)
   assert.ok(keys.length > 5 && keys.every(k => k.startsWith('myrmind.')), 'every setting is under myrmind.*')
 })

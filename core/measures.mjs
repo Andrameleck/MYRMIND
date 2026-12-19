@@ -28,9 +28,10 @@ export const COST_VOCABULARY = {
 
 /** The cost categories of ADAPTIVE, by the action of a call. Context construction is not an action: it is `contextAdded` of the calls. */
 export const COST_CATEGORY = { produce: 'production', explore: 'production', repair: 'repairs', verify: 'verification', integrate: 'verification',
-  organize: 'coordination', discuss: 'coordination', reply: 'coordination', consolidate: 'capitalisation' }
-/** An action that is not listed stays `unknown`: it is never filed as production by default. */
-export const costCategory = action => COST_CATEGORY[action] ?? 'unknown'
+  organize: 'coordination', discuss: 'coordination', reply: 'coordination', steer: 'coordination', decide: 'coordination', split: 'coordination', consolidate: 'capitalisation' }
+/** An action that is not listed stays `unknown`: it is never filed as production by default.
+ *  Producing again a task whose revision is past the first is a repair, whatever the call is named: the revision says it, so that no organisation can hide its repairs under production. */
+export const costCategory = (action, revision = null) => (action === 'produce' && typeof revision === 'number' && revision > 1) ? 'repairs' : own(COST_CATEGORY, action) ?? 'unknown'
 
 /** The weighting policy applied to tokens. Weighted tokens are only meaningful with it; summed across tokenizers they are an internal budget figure, not a physical measure. */
 export const WEIGHT_POLICY = { id: 'myrmind-weights-1', coefficients: WEIGHTS }
@@ -44,7 +45,10 @@ export function total(values) {
   return { value: seen.length === values.length ? known : null, known: seen.length || !values.length ? known : null, missing: values.length - seen.length }
 }
 const each = (keys, calls, of) => Object.fromEntries(keys.map(k => [k, total(calls.map(c => of(c, k)))]))
-const groups = (items, key) => items.reduce((all, x) => ((all[key(x)] ??= []).push(x), all), /** @type {Record<string, any[]>} */ ({}))
+// A key is data (a task can be called `constructor`): the groups sit in an object with no prototype, so no inherited property can be taken for a group.
+const groups = (items, key) => items.reduce((all, x) => ((all[key(x)] ??= []).push(x), all), /** @type {Record<string, any[]>} */ (Object.create(null)))
+/** What a table says about a key that is data, not a property of the table. */
+const own = (table, key) => typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined
 const per = (sum, n) => sum.value === null || !n ? null : sum.value / n
 /** Tokens of model calls, one set per encoding: they are not the same unit. */
 const byEncoding = (list, keys) => Object.fromEntries(Object.entries(groups(list, c => c.resource?.encoding ?? c.model))
@@ -57,7 +61,7 @@ export function calls(events) {
   for (const e of events) {
     const p = e.payload
     if (e.type === 'activation.started') found.set(p.activation, { activation: p.activation, agent: p.agent, task: p.task, action: p.action, kind: p.kind, model: p.model,
-      estimate: p.estimate, started: e.at, ended: null, outcome: null, usage: null, contextAdded: null })
+      revision: p.revision ?? null, estimate: p.estimate, started: e.at, ended: null, outcome: null, usage: null, contextAdded: null })
     else if (e.type === 'activation.finished') Object.assign(found.get(p.activation), { ended: e.at, outcome: p.outcome, usage: p.usage })
     // What MYRMIND added, by its own estimate; what the provider imposes is usage.providerContext.
     else if (e.type === 'context.built') found.get(p.activation).contextAdded = p.tokens
@@ -103,7 +107,7 @@ export function report(events) {
   const hardware = local.length ? each(HARDWARE, local, (c, k) => c.usage?.hardware?.[k]) : null
   const quota = Object.fromEntries(Object.entries(groups(model, c => c.resource?.group ?? c.model))
     .map(([access, list]) => [access, each([...new Set(list.map(c => c.usage?.quota?.unit ?? 'unknown'))], list, (c, unit) => (c.usage?.quota?.unit ?? 'unknown') === unit ? c.usage?.quota?.used : c.usage?.quota ? 0 : undefined)]))
-  const categories = Object.fromEntries(Object.entries(groups(all, c => CATEGORIES[c.action] ?? 'cognitive'))
+  const categories = Object.fromEntries(Object.entries(groups(all, c => own(CATEGORIES, c.action) ?? 'cognitive'))
     .map(([name, list]) => [name, { calls: list.length, modelCalls: list.filter(c => c.model).length, contextAdded: total(list.filter(c => c.model).map(c => c.contextAdded)),
       tokens: byEncoding(list.filter(c => c.model), ['input', 'output']), latencyMs: total(list.map(c => c.ended === null ? null : c.ended - c.started)) }]))
   // Cost by the categories of ADAPTIVE: what is spent producing, repairing, verifying, coordinating; the context built is counted apart, on the calls that carry it.
@@ -111,17 +115,33 @@ export function report(events) {
   // (`contextAdded`) and documentary capitalisation is its own category, so a future breakdown can tell them from coordination.
   const weightedBy = list => ({ policy: WEIGHT_POLICY, byEncoding: Object.fromEntries(Object.entries(groups(list.filter(c => c.model), c => c.resource?.encoding ?? c.model)).map(([encoding, same]) => [encoding, total(same.map(c => weightedTokens(c)))])),
     internalTotal: total(list.filter(c => c.model).map(c => weightedTokens(c))), internalTotalNote: 'adds tokens of different tokenizers: an internal budget figure, not a physical measure' })
-  const costCategories = Object.fromEntries(Object.entries(groups(all, c => costCategory(c.action)))
+  const costCategories = Object.fromEntries(Object.entries(groups(all, c => costCategory(c.action, c.revision)))
     .map(([name, list]) => [name, { calls: list.length, modelCalls: list.filter(c => c.model).length, deterministicCalls: list.filter(c => !c.model).length,
-      contextAdded: total(list.filter(c => c.model).map(c => c.contextAdded)), tokens: byEncoding(list.filter(c => c.model), ['input', 'output']), weighted: weightedBy(list),
+      contextAdded: total(list.filter(c => c.model).map(c => c.contextAdded)), tokens: byEncoding(list.filter(c => c.model), TOKENS), weighted: weightedBy(list),
       latencyMs: total(list.map(c => c.ended === null ? null : c.ended - c.started)), deterministicMs: total(list.filter(c => !c.model).map(c => c.usage?.durationMs)) }]))
+  // Where the spending went, task by task; what no task owns (coordination of the mission, the engine's own checks of the whole) is under `(mission)`.
+  const byTask = Object.fromEntries(Object.entries(groups(all, c => c.task ?? '(mission)')).map(([task, list]) => [task, {
+    calls: list.length, revisions: Math.max(1, ...list.map(c => c.revision ?? 1)),
+    weighted: weightedBy(list),
+    categories: Object.fromEntries(Object.entries(groups(list, c => costCategory(c.action, c.revision))).map(([name, same]) => [name, { calls: same.length, tokens: byEncoding(same.filter(c => c.model), TOKENS), weighted: weightedBy(same) }])) }]))
+  // The categories are a partition of the calls: each call is in exactly one. What is known adds up to what is known overall, and a missing measure is missing in both.
+  const sumOf = (pick) => { const t = Object.values(costCategories).map(pick); return { known: t.reduce((n, x) => n + (x.known ?? 0), 0), missing: t.reduce((n, x) => n + x.missing, 0) } }
+  const close = (a, b) => Math.abs(a - b) < 1e-6
+  const whole = weightedBy(model).internalTotal
+  const part = sumOf(c => c.weighted.internalTotal)
+  // Each token dimension is reconciled on its own, per encoding: input, output, reasoning, cache and provider context are never added to one another.
+  const tokenDimensions = Object.fromEntries(TOKENS.map(k => [k, Object.entries(tokens).every(([encoding, t]) => { const sum = sumOf(c => c.tokens[encoding]?.[k] ?? { known: 0, missing: 0 }); return close(sum.known, t[k].known ?? 0) && sum.missing === t[k].missing })]))
+  const byTaskWeighted = Object.values(byTask).reduce((n, t) => ({ known: n.known + (t.weighted.internalTotal.known ?? 0), missing: n.missing + t.weighted.internalTotal.missing }), { known: 0, missing: 0 })
+  const reconciliation = { calls: Object.values(costCategories).reduce((n, c) => n + c.calls, 0) === all.length && Object.values(byTask).reduce((n, t) => n + t.calls, 0) === all.length,
+    weighted: close(part.known, whole.known ?? 0) && part.missing === whole.missing && close(byTaskWeighted.known, whole.known ?? 0) && byTaskWeighted.missing === whole.missing,
+    tokens: Object.values(tokenDimensions).every(Boolean), tokenDimensions }
   const value = summarise(events)
   const quality = { accepted, revisions: count('task.refused') + count('task.reopened'), failedCalls: all.filter(c => c.outcome && c.outcome !== 'ok').length,
     refusedDeliveries: count('task.refused'), quarantines: count('task.quarantined'), stalls: count('task.stalled'), corrections: count('task.reopened'),
     refusedCommands: count('command.rejected'), messages: count('message.sent'), claims: count('claim.asserted') }
   return {
     calls: all.length, modelCalls: model.length, sources: Object.fromEntries(Object.entries(groups(model, c => c.source)).map(([s, l]) => [s, l.length])),
-    tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, value, quality,
+    tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, costByTask: byTask, costReconciliation: reconciliation, value, quality,
     // Per accepted task, one indicator per dimension, unknown as soon as something is missing.
     efficiency: {
       tokens: Object.fromEntries(Object.entries(tokens).map(([encoding, t]) => [encoding, { input: per(t.input, accepted), output: per(t.output, accepted) }])),

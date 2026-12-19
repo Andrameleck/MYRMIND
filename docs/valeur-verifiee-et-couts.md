@@ -62,3 +62,20 @@ Règles inchangées : jamais d'addition de mesures incompatibles ; inconnu ≠ 0
 - `commandChosenBy: person` dit qui a choisi la commande, pas qui a écrit les tests ni ce qu'ils couvrent (cf. `docs/niveaux-de-preuve.md`).
 - Le coût n'est pas attribué par tâche : moyenne globale seulement, jusqu'à l'issue #5.
 - Les réparations SOLO n'émettent pas encore d'événement de compétence ; les revues réelles n'énoncent pas encore l'origine d'un refus (limites des issues #2 et #3, inchangées).
+
+## Ventilation des coûts cognitifs dans les quatre organisations (issue #5)
+
+- **Catégories** (`report().costCategories`) : `production`, `repairs`, `verification`, `coordination`, `capitalisation`, et `unknown` pour une action que personne ne connaît (jamais rangée en production par défaut). `steer`, `decide` et `split` sont de la coordination.
+- **Reprise.** La stratégie nomme déjà `repair` une reprise dans les quatre organisations (révision > 1). En plus, une production d'une tâche dont la révision dépasse 1 est comptée en `repairs` quel que soit le nom de l'appel : aucune organisation ne peut cacher ses reprises sous la production.
+- **Partition.** Chaque appel est dans une seule catégorie. `report().costReconciliation` le vérifie : appels, tokens pondérés et tokens bruts des catégories somment au total ; une mesure manquante manque dans la catégorie et dans le total (jamais zéro).
+- **Par tâche.** `report().costByTask` donne, par tâche, les appels, la révision atteinte et la répartition par catégorie ; ce qui n'appartient à aucune tâche (coordination de la mission, vérification du tout) est sous `(mission)`.
+- **Limites.** Le coût d'un appel de coordination n'est pas imputé aux tâches qu'il sert. Les modèles qui ne déclarent pas leur usage restent inconnus. Non vérifié sur des journaux de campagnes réelles (aucun appel réel dans cette issue).
+- Tests : `scripts/ci/test-costs.mjs` (les quatre organisations avec une première livraison fausse puis réparée ; journal fabriqué avec mesures manquantes).
+
+### Compléments de la revue de la PR #19
+
+- **Dimensions de jetons.** La ventilation par catégorie et par tâche porte maintenant `input`, `output`, `reasoning`, `cacheRead`, `cacheWrite` et `providerContext`, par encodage. Chaque dimension est réconciliée seule (`costReconciliation.tokenDimensions`) ; elles ne sont jamais additionnées entre elles, sauf par la pondération nommée, et un encodage n'est jamais fusionné avec un autre. Une dimension non dite reste inconnue (`value: null`, `known` conserve ce qui est su).
+- **Pondération par tâche.** `costByTask[tâche].weighted` (et par catégorie de la tâche) porte `policy` (id et coefficients) et la note « indicateur de budget interne, pas une mesure physique ». La politique de consommation du budget n'est pas touchée.
+- **Regroupements.** Les groupes sont des objets sans prototype et les tables d'actions sont lues par propriété propre : une tâche, une action ou un modèle appelé `constructor`, `__proto__` ou `toString` est une donnée. `costCategory()` renvoie `unknown` pour toute action non reconnue (absente, nulle, non textuelle, de casse différente, nom hérité).
+- **Reprises.** Une reprise est une production d'une révision > 1, c'est-à-dire après un refus de livraison. Ce n'est pas la preuve d'un défaut du produit : l'origine (produit, environnement, inconnue) est portée par les observations (#3), pas par la catégorie. Une activation échouée suivie d'une nouvelle tentative **sur la même révision** reste de la production et n'est jamais comptée en reprise ; l'appel échoué est compté dans `quality.failedCalls`. Distinguer finement une reprise d'origine environnementale demanderait un événement qui la dise : reporté à l'issue #7.
+- **Journaux réels.** `docs/ventilation-couts-journaux-reels.md` : 19 journaux de MYRMIND-BENCH relus en lecture seule, totaux égaux à l'historique.

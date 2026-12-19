@@ -54,11 +54,11 @@ test('the value is computed whether or not the task is closed', () => {
   const sum = summarise(s.engine.events())
   assert.equal(sum.tasks, 7)
   assert.equal(sum.closed, 4)
-  assert.deepEqual(sum.dimensions.technical, { passed: 3, failed: 0, notEvaluated: 4, obsolete: 0, historicalOnly: 0 })
+  assert.deepEqual(sum.dimensions.technical, { passed: 3, failed: 0, notEvaluated: 4, obsolete: 0, historicalPassed: 0, historicalFailed: 0 })
   assert.deepEqual([sum.dimensions.review.passed, sum.dimensions.human.passed, sum.dimensions.requirements.passed], [2, 1, 0])
-  assert.equal(sum.noAdmissibleProof, 2, 't5 (author word only) and t7 (trivial check)')
+  assert.deepEqual([sum.noEvidence, sum.noPassingEvidence, sum.positiveEvidence, sum.negativeEvidence], [2, 2, 5, 0], 't5 and t7 have nothing evaluated')
   assert.equal(sum.overlapping, true)
-  assert.deepEqual(summarise([]).dimensions.technical, { passed: 0, failed: 0, notEvaluated: 0, obsolete: 0, historicalOnly: 0 })
+  assert.deepEqual(summarise([]).dimensions.technical, { passed: 0, failed: 0, notEvaluated: 0, obsolete: 0, historicalPassed: 0, historicalFailed: 0 })
 })
 
 test('evidence of an earlier revision stays history; one overtaken by later changes is obsolete', () => {
@@ -71,18 +71,46 @@ test('evidence of an earlier revision stays history; one overtaken by later chan
   assert.equal(v.revision, 2)
   assert.deepEqual(statuses(v.current), ['not-evaluated', 'not-evaluated', 'not-evaluated', 'not-evaluated'])
   assert.deepEqual([v.history[0].revision, v.history[0].technical.status, v.history[0].review.status, v.history[0].applicable], [1, 'passed', 'failed', false])
-  assert.deepEqual(summarise([delivered, check(1), refusedByReview]).dimensions.technical, { passed: 0, failed: 0, notEvaluated: 1, obsolete: 0, historicalOnly: 1 })
-  assert.equal(summarise([delivered, check(1), refused]).noAdmissibleProof, 1)
+  assert.deepEqual(summarise([delivered, check(1), refusedByReview]).dimensions.technical, { passed: 0, failed: 0, notEvaluated: 1, obsolete: 0, historicalPassed: 1, historicalFailed: 0 })
+  assert.equal(summarise([delivered, check(1), refused]).noPassingEvidence, 1)
   // A change that overtakes the delivery makes its evidence obsolete: it no longer counts as passed.
   const overtaken = [delivered, check(1), { type: 'task.overtaken', payload: { task: 't', by: 'u' } }]
   v = valueOfTasks(overtaken).get('t')
   assert.deepEqual([v.applicable, v.obsolete, v.current.technical.status], [false, true, 'passed'])
-  assert.deepEqual(summarise(overtaken).dimensions.technical, { passed: 0, failed: 0, notEvaluated: 0, obsolete: 1, historicalOnly: 0 })
-  assert.equal(summarise(overtaken).noAdmissibleProof, 1)
+  assert.deepEqual(summarise(overtaken).dimensions.technical, { passed: 0, failed: 0, notEvaluated: 0, obsolete: 1, historicalPassed: 0, historicalFailed: 0 })
+  assert.equal(summarise(overtaken).noPassingEvidence, 1)
   // A failing check on the current revision is a failure, not a missing proof.
   assert.equal(valueOfTasks([delivered, check(1, false)]).get('t').current.technical.status, 'failed')
   // A fresh delivery clears the obsolescence.
   assert.equal(valueOfTasks([...overtaken, delivered]).get('t').obsolete, false)
+})
+
+test('closure resets with the revision; a new delivery archives old evidence; failures are kept in history and apart from absence', () => {
+  const task = { task: 't' }
+  const ev = (type, payload = {}) => ({ type, payload: { ...task, ...payload } })
+  const check = (revision, pass) => ev('check.recorded', { revision, pass, trivial: false, source: 'author' })
+  const delivered = ev('task.delivered', { agent: 'a' })
+  // Accepted, then the user refuses/reopens: no longer closed, the pass stays history.
+  const accepted = [delivered, check(1, true), ev('task.accepted', { proof: { method: 'test', revision: 1 } })]
+  assert.equal(valueOfTasks(accepted).get('t').closedBy, 'test')
+  const reopened = [...accepted, ev('task.reopened', { revision: 2 })]
+  assert.equal(valueOfTasks(reopened).get('t').closedBy, null)
+  assert.equal(valueOfTasks([...accepted, ev('task.refused', { revision: 2, method: 'user' })]).get('t').closedBy, null)
+  // Overtaken, then delivered again WITHOUT a new check: the old pass is not applicable again.
+  const redelivered = [delivered, check(1, true), ev('task.overtaken', { by: 'u' }), delivered]
+  let v = valueOfTasks(redelivered).get('t')
+  assert.deepEqual([v.obsolete, v.current.technical.status, v.history.length, v.history[0].superseded, v.history[0].technical.status], [false, 'not-evaluated', 1, true, 'passed'])
+  assert.equal(summarise(redelivered).dimensions.technical.historicalPassed, 1)
+  assert.equal(summarise(redelivered).positiveEvidence, 0)
+  // ...and a new check on the new delivery counts.
+  assert.equal(valueOfTasks([...redelivered, check(1, true)]).get('t').current.technical.status, 'passed')
+  // A failed check is evidence (negative), distinct from no evidence and from passing evidence; a failed history is kept.
+  const failed = summarise([delivered, check(1, false)])
+  assert.deepEqual([failed.noEvidence, failed.negativeEvidence, failed.positiveEvidence, failed.noPassingEvidence], [0, 1, 0, 1])
+  const bare = summarise([delivered])
+  assert.deepEqual([bare.noEvidence, bare.negativeEvidence, bare.noPassingEvidence], [1, 0, 1])
+  const afterFailure = summarise([delivered, check(1, false), ev('task.refused', { revision: 2, method: 'test' })])
+  assert.deepEqual([afterFailure.dimensions.technical.historicalFailed, afterFailure.dimensions.technical.historicalPassed, afterFailure.noEvidence], [1, 0, 1])
 })
 
 test('the report divides by what passed on each dimension: overlapping averages, not an attribution and not a partition', () => {

@@ -16,19 +16,20 @@ Document de conception, **deuxième version** après la relecture de la PR #15. 
 | `requirements` | évaluation par rapport à des exigences détenues hors de l'auteur | **le journal actuel n'en contient aucune** : toujours `not-evaluated`. Représentation future prévue : un événement d'évaluation portant tâche, révision, résultat, évaluateur ; rien n'est inventé ni lu aujourd'hui |
 | `human` | la personne a accepté / refusé elle-même | aucun contrôle. Son absence n'est pas un échec : c'est une tâche qui attend |
 
-Chaque statut est `passed`, `failed` ou `not-evaluated` (jamais observé : **inconnu, pas zéro**). `none` — dans `summarise().noAdmissibleProof` — veut dire *aucune preuve admissible sur aucune dimension*, pas « sans valeur ».
+Chaque statut est `passed`, `failed` ou `not-evaluated` (jamais observé : **inconnu, pas zéro**). Trois situations distinctes, qui ne s'impliquent pas : `noEvidence` (rien n'a été évalué), `negativeEvidence` (au moins un échec applicable : un contrôle échoué **est** une observation vérifiée, même s'il ne démontre pas la qualité), `positiveEvidence` (au moins une réussite applicable). `noPassingEvidence` n'est que l'absence de réussite, pas l'absence de preuve. Aucune ne veut dire « sans valeur ».
 
 Correspondance avec ADAPTIVE : résultats déclarés → `declared` ; observations factuelles du moteur → les `check.recorded` bruts (portés par `technical` : commande, code, signal) ; contrôles internes → `technical` ; revues indépendantes → `review` ; exigences externes → `requirements` ; acceptation humaine → `human`.
 
 ## 3. Périmètre : indépendant du statut de clôture, par révision
 
 - La valeur est calculée pour **toute tâche ayant des preuves**, qu'elle soit acceptée, en attente de la personne ou refusée. Une tâche vérifiée techniquement qui attend la personne compte (`closedBy: null`).
-- Les preuves appartiennent à une **révision**. Seule la révision courante, non dépassée, est `applicable`. Les révisions antérieures vont dans `history` (`applicable: false`) et ne sont jamais comptées comme courantes ; `historicalOnly` les dénombre séparément.
+- Les preuves appartiennent à une **révision**. Seule la révision courante, non dépassée, est `applicable`. Les révisions antérieures vont dans `history` (`applicable: false`) et ne sont jamais comptées comme courantes ; `historicalPassed` et `historicalFailed` les dénombrent séparément (les échecs passés sont conservés, pas seulement les réussites).
+- Une **réouverture** ou une **nouvelle révision** remet `closedBy` à `null`. Une **nouvelle livraison** archive les preuves de la précédente (`superseded: true`, historique) : elles ne redeviennent jamais applicables sans nouvelle vérification.
 - `task.overtaken` (fichiers modifiés après la livraison) rend les preuves de la révision `obsolete` : elles ne comptent plus comme réussies (`obsolete`). Une nouvelle livraison lève l'obsolescence.
 
 ## 4. Ce que le rapport calcule
 
-- `report().value` : par dimension, `passed`, `failed`, `notEvaluated`, `obsolete`, `historicalOnly`, plus `tasks`, `closed`, `noAdmissibleProof` et `overlapping: true`. **Les ensembles se recoupent** : ce n'est pas une partition, ne pas les additionner.
+- `report().value` : par dimension, `passed`, `failed`, `notEvaluated`, `obsolete`, `historicalPassed`, `historicalFailed`, plus `tasks`, `closed`, `noEvidence`, `negativeEvidence`, `positiveEvidence`, `noPassingEvidence` et `overlapping: true`. **Les ensembles se recoupent** : ce n'est pas une partition, ne pas les additionner.
 - `report().efficiency.perVerified[technical|review|requirements|human]` : le **coût moyen global de la mission** divisé par le nombre de tâches dont la dimension a réussi. Ce n'est **pas** une attribution de dépenses à une tâche. Aucune tâche : `tasks: 0`, indicateurs `null`. Le coût par tâche réellement attribué viendra avec l'issue #5.
 - `efficiency.tokens|money|…` (par tâche acceptée) est inchangé.
 
@@ -53,7 +54,7 @@ Règles inchangées : jamais d'addition de mesures incompatibles ; inconnu ≠ 0
 
 ## 6. Observations de compétence : deux indicateurs distincts
 
-`observed()` renvoie désormais `rawVerdicts` et `rawSuccessRate` (ex-`verdicts`, `success`) : **taux brut** de tous les `competency.observed`, y compris ceux que la règle de l'issue #2 exclut. Ce n'est **pas** le taux des observations admissibles (`observations.counted = 1`), seul utilisé par les estimations. Le taux brut ne doit jamais alimenter l'apprentissage adaptatif ; le taux admissible n'est pas calculé par ce module (il demande la base).
+`observed()` renvoie désormais `rawVerdicts` et `rawSuccessRate` (ex-`verdicts`, `success`) : **taux brut** de tous les `competency.observed`, y compris ceux que la règle de l'issue #2 exclut. Ce n'est **pas** le taux des observations admissibles (`observations.counted = 1`), seul utilisé par les estimations. Le taux brut est descriptif et ne doit jamais alimenter l'apprentissage adaptatif (une issue de suivi bloquante précède le routage appris) ; le taux admissible n'est pas calculé par ce module (il demande la base).
 
 ## 7. Limites
 

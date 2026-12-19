@@ -6,7 +6,7 @@ import { ineligibility, inScope } from './competency.mjs'
 import { allowed, proven, METHODS } from './validation.mjs'
 import { canonical } from './util.mjs'
 import { Reject, need, id, text, list, int, number } from './validate.mjs'
-import { KINDS as LOOP_KINDS, checkHistory } from './loop.mjs'
+import { KINDS as LOOP_KINDS, proofFromJournal, checkHistory } from './loop.mjs'
 import { judgedOrigin, originOfChecks, proofOf } from './observations.mjs'
 
 export const LEASE_MS = 120000
@@ -198,7 +198,7 @@ export const taskCommands = {
     const m = payload.measure && Number.isFinite(payload.measure.pass) && Number.isFinite(payload.measure.fail) ? { pass: payload.measure.pass, fail: payload.measure.fail } : null
     const recorded = { type: 'check.recorded', version: task.revision, payload: { task: task.id, revision: task.revision, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true,
       code: payload.code ?? null, origin: typeof payload.origin === 'string' ? payload.origin : null, certainty: typeof payload.certainty === 'string' ? payload.certainty : null, signals: Array.isArray(payload.signals) ? payload.signals.slice(0, 8).map(s => String(s).slice(0, 40)) : [],
-      signature: typeof payload.signature === 'string' ? payload.signature.slice(0, 40) : null, measure: m, ms: Number.isFinite(payload.ms) ? payload.ms : null } }
+      signature: typeof payload.signature === 'string' ? payload.signature.slice(0, 40) : null, source: payload.source === 'person' || payload.source === 'author' ? payload.source : null, measure: m, ms: Number.isFinite(payload.ms) ? payload.ms : null } }
     return [recorded, ...checkClaim(db, { task, mission, activation: text(payload.activation, 'activation'), command: text(payload.command, 'command').slice(0, 300), pass: payload.pass, trivial: payload.trivial === true, code: payload.code ?? null, files: payload.files ?? [], origin: recorded.payload.origin, certainty: recorded.payload.certainty, signature: recorded.payload.signature })]
   },
 
@@ -255,7 +255,9 @@ export const taskCommands = {
     const decided = { type: 'loop.decided', version: task.revision, payload: { task: task.id, revision: payload.revision, action: d.action, kind: d.kind, reason, certainty: d.certainty === 'uncertain' ? 'uncertain' : 'established',
       repairs: Number.isInteger(d.repairs) ? d.repairs : 0, regressed: d.regressed === true, changeApproach: d.changeApproach === true, origin: typeof d.origin === 'string' ? d.origin : null, signature: typeof d.signature === 'string' ? d.signature.slice(0, 40) : null,
       // how sure the DIAGNOSIS was, apart from how sure the decision to repair is (`certainty`): a repair is decided on an uncertain origin, which stays uncertain
-      diagnosisCertainty: typeof d.diagnosisCertainty === 'string' ? d.diagnosisCertainty : null } }
+      diagnosisCertainty: typeof d.diagnosisCertainty === 'string' ? d.diagnosisCertainty : null,
+      // what kind of proof stands behind an acceptance (see core/loop.mjs): computed from the checks of this revision in the journal, whatever the decision declares
+      proof: d.action === 'accept' ? proofFromJournal(checkHistory(db, mission, task.id), payload.revision) : null } }
     /** @type {import('./validate.mjs').Change[]} */
     const out = [decided]
     if (d.action === 'repair' && task.state === 'review') {

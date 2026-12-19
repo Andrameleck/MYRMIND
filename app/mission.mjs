@@ -10,6 +10,15 @@ import { report } from '../core/measures.mjs'
 function checksOf(result) {
   return Array.isArray(result?.checks) ? result.checks.filter(c => c && typeof c.command === 'string' && typeof c.pass === 'boolean') : []
 }
+/**
+ * What kind of proof the checks the engine ran on THIS revision support, from the journal: those run when the work was delivered and those run since (a check that the
+ * person's command made after the delivery is recorded there, not in the result). Not trivial, passed, of the current revision, and not overtaken by later changes;
+ * null when none is admissible. It is the proof of the CHECKS: a person's acceptance is `accepted` / `awaitingPerson`, apart.
+ */
+function proofOf(task, events) {
+  if (task.overtaken) return null
+  return proofFromJournal(events.filter(e => e.type === 'check.recorded' && e.payload.task === task.id).map(e => e.payload), task.revision)
+}
 /** 'passed' only when a check the engine ran exited successfully on the current delivery; 'trivial' when the only checks that passed prove nothing about the work (`true`, `echo ok`); 'failed' when one ran and none passed; 'stale' when later changes overtook it; else 'none'. */
 function validationOf(task) {
   const checks = checksOf(task.result)
@@ -20,6 +29,7 @@ import { expand } from '../core/registry.mjs'
 import { ledger } from '../core/resources.mjs'
 import { extentOf, allClaims, readable } from '../core/knowledge.mjs'
 import { snapshot } from '../core/perimeter.mjs'
+import { proofFromJournal } from '../core/loop.mjs'
 import * as skills from './skills.mjs'
 import * as profiles from './profiles.mjs'
 import { migrate } from '../core/migrate.mjs'
@@ -96,7 +106,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
     // EXTERNAL evaluation (a bench, a reviewer) is never the engine's; and a person ACCEPTS or not. A delivered, internally checked task that awaits
     // the person is not unfinished work.
     tasks: view.tasks.map(t => ({ id: t.id, title: t.title, state: t.state, revision: t.revision, producer: t.producer, writeSet: t.writeSet,
-      delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: checksOf(t.result), internalValidation: validationOf(t), accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
+      delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: checksOf(t.result), internalValidation: validationOf(t), proof: proofOf(t, events), accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
       report: t.result?.report ?? null, artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),

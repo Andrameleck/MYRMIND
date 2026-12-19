@@ -29,7 +29,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
   const fingerprints = list => (Array.isArray(list) ? list : []).flatMap(f => { const path = typeof f === 'string' ? f : f?.path; const hash = typeof path === 'string' && fingerprint ? fingerprint(path) : null; return hash ? [{ path, hash }] : [] })
 
   /** What a check measured, beyond pass or fail: where the fault seems to be, a fingerprint of the failure, the counts of tests. Kept in the journal so that a loop can decide without a model. */
-  const detail = c => ({ origin: c.origin ?? null, certainty: c.certainty ?? null, signals: Array.isArray(c.signals) ? c.signals.slice(0, 8) : [], signature: c.signature ?? null, measure: c.measure ?? null, ms: c.ms ?? null })
+  const detail = c => ({ origin: c.origin ?? null, certainty: c.certainty ?? null, signals: Array.isArray(c.signals) ? c.signals.slice(0, 8) : [], signature: c.signature ?? null, source: c.source ?? null, measure: c.measure ?? null, ms: c.ms ?? null })
 
   /** What the call changed goes in first: a change out of bounds quarantines the task, whatever the outcome. */
   function observe(a) {

@@ -140,7 +140,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       const before = existsSync(at) ? readFileSync(at) : null
       if (before?.toString('utf8') === content) continue
       // The text replaced is kept, so that a delivery can be undone.
-      if (before !== null && backup) { const to = join(backup, call.activation, path); mkdirSync(posix.dirname(to), { recursive: true }); writeFileSync(to, before) }
+      if (before !== null && backup) { const to = join(backup, call.activation, path); mkdirSync(posix.dirname(to), { recursive: true, mode: 0o700 }); writeFileSync(to, before, { mode: 0o600 }) }
       mkdirSync(posix.dirname(at), { recursive: true })
       writeFileSync(at, content)
       changes[before === null ? 'created' : 'modified'].push(path)

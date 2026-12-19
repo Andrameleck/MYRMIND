@@ -1,24 +1,47 @@
 # Secrets et journal (issue #10)
 
 ## Constat
-Avant cette issue, aucun test ne parcourait le journal d'une mission avec un secret planté, et un test préliminaire (`scripts/ci/test-secrets.mjs`) a montré des **fuites réelles** : un secret écrit par un modèle (résumé, leçon, motif de revue, titre de tâche), imprimé par une commande de vérification, présent dans le message d'erreur d'un fournisseur, ou donné par la personne (objectif, commande de test, note de refus) se retrouvait dans les événements, la base SQLite, les fichiers `runs/*/act-N-answer.txt`, le rapport et les événements affichés pendant l'exécution. Seuls les champs de configuration (`writeConfig`) et l'export du wiki étaient protégés.
+Un test préliminaire (`scripts/ci/test-secrets.mjs`) a montré des **fuites réelles** : un secret écrit par un modèle, imprimé par une commande, présent dans une erreur de fournisseur ou donné par la personne se retrouvait dans les événements, la base SQLite, les fichiers `runs/*/act-N-answer.txt`, le rapport et les événements affichés. Seuls `writeConfig` et l'export du wiki étaient protégés.
 
-## Ce qui est fait
-`core/secrets.mjs` masque par **valeur** (jamais par nom de champ : les événements portent des champs structurels `token` ou `key` qui ne sont pas des identifiants) :
-- les formes courantes d'identifiants (`sk-…`, JWT, `ghp_…`, `AKIA…`, `Bearer …`, clés privées, y compris tronquées) ;
-- la valeur de toute variable d'environnement dont le **nom** désigne un identifiant (`*_KEY`, `*SECRET*`, `*PASSWORD*`, `AUTH_*`, `*TOKEN`…), si elle fait au moins 12 caractères, sans espace, et n'est pas un chemin ;
-- les valeurs **enregistrées** par le code qui lit une clé (`registerSecret`, appelé par le backend OpenAI quelle que soit la variable).
+## Principe : protéger les données sans changer ce que fait le moteur
+La **détection** se fait par valeur (jamais par nom de champ : les événements portent des champs structurels `token` ou `key` qui ne sont pas des identifiants). Ce qu'on **fait** d'une valeur détectée dépend de la **classe du champ** qui la porte (`core/secrets.mjs`, `protect`) :
 
-Points d'application :
-- `core/engine.mjs` : la charge utile d'une commande est expurgée **avant** les gestionnaires, le hash de commande et les événements ; les événements produits le sont encore (un message d'erreur peut porter un secret que la charge n'avait pas). Tout ce que le journal, ses projections et leurs rejeux voient est donc expurgé ;
-- `app/mission.mjs` : les fichiers `runs/…`, les événements montrés pendant l'exécution (`onEvent`) et la raison d'arrêt retournée.
+| Classe | Contenu | Si un secret y est détecté |
+|---|---|---|
+| descriptive | texte libre pour les personnes : `objective`, `title`, `text`, `summary`, `report`, `lesson`, `reason(s)`, `why`, `note`, `output`, `evidence`, `content`, `question`… | masqué (`[redacted]`), le texte continue |
+| structurelle | identifiant, chemin, hachage, clé d'objet, valeur énumérée, **tout champ non listé** | **jamais modifiée** : la commande est **refusée** |
+| exécutable | `command`, `check`, `test`, `argv`, `args`, `script` | **jamais modifiée ni exécutée depuis une copie masquée** : la commande est **refusée** |
 
-## Tests
-`scripts/ci/test-secrets.mjs` plante de fausses clés (dans l'environnement, dans un fichier du projet, dans ce que dit un modèle, imprime une commande, contient une erreur, donne la personne) et vérifie qu'elles n'apparaissent ni dans les événements, ni dans le rapport, ni dans les événements affichés, ni dans aucun fichier du dossier de données ; dans les quatre modes. Un test vérifie que le balayage n'est pas aveugle (il trouve un secret planté), un autre le comportement du masquage (valeurs courtes, chemins, champs structurels, idempotence).
+Un champ inconnu est structurel : il échoue du côté sûr (un refus visible), pas du côté de la fuite ni d'une altération silencieuse.
+
+## Ce que fait le moteur (`core/engine.mjs`)
+- Métadonnées de la commande (`key`, `type`, `mission`, `author`, `causedBy`, `correlation`) : un secret y est **refusé**. Le refus est journalisé sous une clé neutre `withheld:<seq>` et dit **où** était le secret, jamais **ce qu'il était** (`refused: a secret in executable field command; it is not stored and nothing was run from it`).
+- Charge utile : les champs descriptifs sont masqués, les autres passent tels quels aux gestionnaires, au hachage et aux événements. Les résultats mesurés (`pass`, `code`, `trivial`…) ne sont jamais touchés : la protection ne peut transformer ni un contrôle échoué en réussi, ni l'inverse.
+- Un refus ne laisse aucun résultat enregistré : un contrôle dont la commande contient un secret n'est pas consigné comme réussi ni échoué.
+- Idempotence : le hachage d'une commande porte sur la charge utile protégée. Deux commandes qui ne diffèrent **que par la valeur** du secret dans un champ descriptif sont donc les mêmes (leur événement stocké est identique) ; toute autre différence les distingue (testé). Un refus pour secret n'est jamais confondu avec la commande d'origine.
+- Rejeu : le journal stocké est la vérité ; `replay` reconstruit le même état (testé dans les quatre organisations).
+
+## Autres chemins (`app/mission.mjs`)
+- Fichiers `runs/…`, événements montrés pendant l'exécution (`onEvent`), raison d'arrêt : masqués.
+- Erreurs levées par `runMission` : message (et pile) expurgés, le type et le code sont conservés.
+- `sessions.json` : une session est un identifiant pour reprendre, elle n'est **jamais réécrite**. Une entrée qui contient un secret est **omise** (cette session ne reprendra pas), avec un avertissement (`keepSessions`). Fichier en 0600.
+- Un secret dans une commande de test donnée par la personne (`params.test`) refuse la création de la mission, explicitement et sans stocker la valeur.
+
+## Sauvegardes (`adapters/agent.mjs`, `apply()`)
+Les fichiers remplacés par un agent sont sauvegardés **tels quels** pour pouvoir annuler une livraison. Politique :
+- la sauvegarde reste **fidèle** : une copie expurgée ne restaurerait pas le fichier, et on ne prétend pas pouvoir restaurer fidèlement un fichier expurgé ;
+- elle est écrite en 0600 (dossiers 0700) ; `backup`, `runs` et `sessions.json` sont des chemins **privés** du dossier de données, jamais publiés par le dépôt partagé ;
+- le secret du **projet** s'y trouve parce que le projet le contenait déjà ; il n'apparaît ni dans le journal, ni dans la base, ni dans les runs, ni dans le rapport (testé) ;
+- aucune sauvegarde existante n'est modifiée ni supprimée.
+Limite : tant que cette politique n'est pas renforcée (chiffrement ou référence), aucune fonction ne doit partager un dossier de données avec ses sauvegardes. **Issue de suivi bloquante : #18.**
+
+## Tests (`scripts/ci/test-secrets.mjs`)
+Fausses clés plantées dans l'environnement, un fichier du projet, ce que dit un modèle, ce qu'imprime une commande, une erreur, ce que donne la personne ; balayage de tous les événements (toutes colonnes), du rapport, des événements affichés et de tout le dossier de données. S'y ajoutent : classement des champs, refus des métadonnées / clés d'objet / valeurs structurelles, idempotence, **équivalence de comportement** (une mission avec secrets dans son texte descriptif décide, mesure, accepte et rejoue exactement comme sans, dans les quatre modes), résultats de contrôle conservés (commande telle qu'écrite, résultat mesuré), sessions, erreurs levées, sauvegardes fidèles et privées. Le balayage est vérifié non aveugle.
 
 ## Limites
-- Un secret **sans forme reconnaissable**, absent de l'environnement et non enregistré ne peut pas être détecté : c'est la limite du détecteur.
-- Le masquage est irréversible : un événement expurgé ne peut plus être comparé à la valeur d'origine.
-- Les journaux **déjà écrits** ne sont pas réécrits (pas de migration) : un secret déjà journalisé le reste. Aucune donnée utilisateur n'est supprimée.
-- Les sorties conservées par les backends qui écrivent hors du dossier de données (journaux du client Codex ou Claude) ne sont pas couvertes.
-- La commande vérifiée par le sandbox s'exécute avec un environnement vide (`--clearenv`) : les variables ne lui sont pas transmises.
+- Un secret **sans forme reconnaissable**, absent de l'environnement et non enregistré ne peut pas être détecté.
+- Un champ descriptif non listé est traité comme structurel : un secret y provoque un refus plutôt qu'un masquage (à compléter si une nouvelle donnée textuelle apparaît).
+- Les journaux **déjà écrits** ne sont pas réécrits : un secret déjà journalisé le reste. Aucune donnée n'est supprimée.
+- Les journaux propres aux clients Codex ou Claude, hors du dossier de données, ne sont pas couverts.
+- Le sandbox s'exécute avec un environnement vide (`--clearenv`) : les variables ne lui sont pas transmises.
+- Une valeur masquée est irréversible : on ne peut plus la comparer à l'original.

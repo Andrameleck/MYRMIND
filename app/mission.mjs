@@ -44,7 +44,7 @@ import { openaiBackend } from '../adapters/backends/openai.mjs'
 import { codexBackend } from '../adapters/backends/codex.mjs'
 import { claudeBackend } from '../adapters/backends/claude.mjs'
 import { fakeBackend } from '../adapters/backends/fake.mjs'
-import { redact, scrub } from '../core/secrets.mjs'
+import { keepSessions, redact, scrub } from '../core/secrets.mjs'
 
 const CLIENTS = ['codex', 'claude']
 export const BACKENDS = { openai: openaiBackend, codex: codexBackend, claude: claudeBackend, fake: fakeBackend }
@@ -172,7 +172,7 @@ export const missions = (workspace, engine = null) => locate(workspace) || engin
  * @param {{workspace: string, mission?: string, mode?: string, approval?: string, objective?: string, accesses: Access[], test?: string|null,
  *          routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
  */
-export async function runMission({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, modality = 'auto', approval, budget = {}, onEvent: show = () => {}, signal }) {
+export async function runMissionUnguarded({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, modality = 'auto', approval, budget = {}, onEvent: show = () => {}, signal }) {
   // What is shown while the mission runs and what it returns never carries a secret either.
   const onEvent = e => show(redact(e))
   if (!accesses?.length) throw new Error('no access to a model is declared')
@@ -219,7 +219,11 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
     const sessionFile = join(stateDir(workspace), 'sessions.json')
     const sessions_ = new Map(existsSync(sessionFile) ? Object.entries(JSON.parse(readFileSync(sessionFile, 'utf8'))) : [])
     const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), record, onEvent,
-      skills, profiles, fallback: accesses.length > 1 && (routing?.policy ?? 'first') !== 'fixed', sessions: sessions_, saveSessions: () => writeFileSync(sessionFile, JSON.stringify(Object.fromEntries(sessions_))) })
+      skills, profiles, fallback: accesses.length > 1 && (routing?.policy ?? 'first') !== 'fixed', sessions: sessions_, saveSessions: () => {
+        const { kept, dropped } = keepSessions(sessions_)
+        if (dropped) onEvent({ type: 'warning', text: 'a session holds a secret: it is not saved and will not resume' })
+        writeFileSync(sessionFile, JSON.stringify(kept), { mode: 0o600 })
+      } })
     // Calls left in flight by a previous run have no process any more.
     for (const a of view().inFlight()) must('engine', 'activation.finish', { activation: a.id, outcome: 'ended', usage: null })
 
@@ -278,6 +282,15 @@ export async function runMission({ workspace, mission = `m${Date.now().toString(
     if (signal?.aborted && !paused && !view().status) user(engine, mission)('mission.close', { status: 'CANCELLED' })
     return { ...describe(workspace, mission, engine), status: view().status ?? (paused ? 'PAUSED' : result.status), halted: paused ? null : adapter.state.halted === null || adapter.state.halted === undefined ? adapter.state.halted : scrub(String(adapter.state.halted)) }
   } finally { engine.close() }
+}
+
+/** Runs a mission; what it throws never carries a secret. @param {Parameters<typeof runMissionUnguarded>[0]} options */
+export async function runMission(options) {
+  try { return await runMissionUnguarded(options) } catch (error) {
+    // An error returned to the caller can carry a secret as well (a provider echoing the key): the message is scrubbed, the kind of error is kept.
+    if (error instanceof Error) { error.message = scrub(error.message); if (error.stack) error.stack = scrub(error.stack) }
+    throw error
+  }
 }
 
 /** What the engine can establish alone: a file an assertion declares, read as it is now. The same fingerprint is evidence the

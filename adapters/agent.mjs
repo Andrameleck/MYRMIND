@@ -214,7 +214,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       : 'You have your own tools to read, search and run commands in a private copy of the project, which you can not change. Give the changes as "files", as above.'
     let prompt = note ? `${head}\n\n${note}` : head
     if (note) pieces.push(['engine', note])
-    const sent = [prompt.length] // what each request to the client carried: the whole prompt again, with what was read since
+    /** Every invocation of the client, as it was attempted: how many pieces of the prompt it carried, its length, whether an answer came back, whether that answer declared its input. */
+    const attempts = /** @type {{pieces: number, chars: number, answered: boolean, declared: boolean}[]} */ ([])
     let room = shown.room
     const copy = modality !== 'managed' ? copyOf() : null
     const before = copy ? snapshot(copy, IGNORED) : null
@@ -224,7 +225,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume && held !== undefined, provider: held } : undefined
     const usage = {}
     // What the input is made of, as MYRMIND composes it: kept with the call, also when the call fails. The text itself is not touched.
-    const stamp = () => { usage.composition = composition(pieces, sent) }
+    const stamp = () => { usage.composition = composition(pieces, attempts) }
     stamp()
     const add = u => { for (const [k, v] of Object.entries(u ?? {})) usage[k] = typeof v === 'number' ? (usage[k] ?? 0) + v : v }
     /** @type {any} */
@@ -232,7 +233,22 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     let resumable = session
     for (let round = 0; round < ROUNDS; round++) {
       let got
-      const ask = () => backend.ask({ prompt, schema: SCHEMAS[kind], signal: abort.signal, modality: tools || modality === 'managed' ? modality : 'hybrid', ...(copy ? { workdir: copy } : {}), ...(resumable ? { session: resumable } : {}) })
+      // Each invocation is counted when it is made, so that a failed one, and the new one after a lost session, are in the figures. That the provider received a request
+      // that failed is not observable: it is an attempt, not a confirmed reception.
+      const ask = async () => {
+        const at = { pieces: pieces.length, chars: prompt.length, answered: false, declared: false }
+        attempts.push(at)
+        stamp()
+        try {
+          const reply = await backend.ask({ prompt, schema: SCHEMAS[kind], signal: abort.signal, modality: tools || modality === 'managed' ? modality : 'hybrid', ...(copy ? { workdir: copy } : {}), ...(resumable ? { session: resumable } : {}) })
+          at.answered = true
+          at.declared = typeof reply.usage?.input === 'number'
+          return reply
+        } catch (error) {
+          at.declared = typeof /** @type {any} */ (error)?.usage?.input === 'number'
+          throw error
+        } finally { stamp() }
+      }
       try {
         try { got = await ask() } catch (error) {
           // A session the client no longer has starts again, once, with everything in the prompt: it is not a failure of the access.
@@ -257,8 +273,6 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       room = more.room
       prompt = `${prompt}\n\nThe files you asked for:\n${more.text}`
       pieces.push(['code', `The files you asked for:\n${more.text}`])
-      sent.push(prompt.length)
-      stamp()
     }
     usage.promptChars = prompt.length
     onEvent({ type: 'answer', activation: call.activation, action: call.action, task: call.task ?? null, summary: String(answer?.summary ?? answer?.text ?? answer?.reasons ?? '').slice(0, 600) })

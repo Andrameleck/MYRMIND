@@ -72,43 +72,76 @@ export function calls(events) {
     source: c.usage ? c.usage.source ?? 'declared' : 'unknown' }))
 }
 
-/** The calls that only say how long their prompt was. */
+const encodingOf = c => c.resource?.encoding ?? c.model
+/** An input declared by the provider is only complete when every attempt of the call declared its own: a sum of some of them is partial, and stays unknown as a whole. */
+const complete = c => typeof c.usage?.input === 'number' && (!c.usage.composition || (c.usage.composition.requests > 0 && c.usage.composition.declared === c.usage.composition.requests))
+
+/**
+ * The input declared by the providers, one figure per encoding: tokens of different tokenizers are not added. `value` is null as soon as one call of the encoding
+ * did not declare its input, or declared it for only some of its attempts (`partial`); `known` is what was declared.
+ */
+function declared(list) {
+  return Object.fromEntries(Object.entries(groups(list, encodingOf)).map(([encoding, same]) => {
+    const seen = same.filter(c => typeof c.usage?.input === 'number')
+    const sum = total(same.map(c => complete(c) ? c.usage.input : null))
+    return [encoding, { calls: same.length, value: sum.value, known: seen.reduce((n, c) => n + c.usage.input, 0), missing: same.length - seen.length, partial: seen.filter(c => !complete(c)).length }]
+  }))
+}
+
+/** The calls that only say how long their prompt was (journals from before the blocks were measured): the length of the FINAL prompt, not what was sent in all. */
 function totalOnly(list) {
-  const chars = list.reduce((n, c) => n + c.usage.promptChars, 0)
-  const measured = total(list.map(c => c.usage.input))
-  return { calls: list.length, chars, estimatedTokens: estimateTokens(chars), measuredInput: measured, remainder: measured.value === null || !list.length ? null : measured.value - estimateTokens(chars),
-    note: 'the length of the prompt of one request is exact; a call that asked for files may have sent it more than once, which this length does not say' }
+  const input = declared(list)
+  const byEncoding = Object.fromEntries(Object.entries(groups(list, encodingOf)).map(([encoding, same]) => {
+    const chars = same.reduce((n, c) => n + c.usage.promptChars, 0)
+    const measured = input[encoding]
+    // Valid only if each call made ONE request: with several, what was sent in all is more than this length, and an old journal does not say how many there were.
+    return [encoding, { calls: same.length, chars, estimatedTokens: estimateTokens(chars), measuredInput: measured, providerContext: total(same.map(c => c.usage.providerContext)),
+      remainderIfOneRequestEach: measured.value === null ? null : measured.value - estimateTokens(chars) }]
+  }))
+  return { calls: list.length, chars: list.reduce((n, c) => n + c.usage.promptChars, 0), byEncoding,
+    note: 'the length of the final prompt is exact; the volume sent in all is not known (a call may have made several requests); equal lengths do not mean equal texts' }
 }
 
 /**
  * What the input of the calls is made of, from the compositions the adapter journaled (`usage.composition`).
- * Exact: characters of each block, since they are the text sent. Estimated: tokens, characters / 4. Unavailable: the calls with no composition (a stand-in, an older
- * journal, a client that does not go through the adapter): they are counted apart and never given a composition. The share the client or the provider adds is not
- * decomposed: `remainder` is only what is left of the measured input once the estimate of what MYRMIND sent is taken away, and it carries the error of the estimate.
+ * Exact: the characters of each block, since they are the text sent. Estimated: tokens, characters / 4. Declared: the input the provider says it measured, one figure per
+ * encoding (never added across tokenizers). Unavailable: the calls with no composition, counted apart and never given one.
+ * `remainder` is a gap between a declared measure and an estimate: it is not a measure of what the client or the provider imposes, and it is not decomposed.
  * @param {any[]} list model calls
  */
 export function compose(list) {
   const composed = list.filter(c => c.usage?.composition)
-  const sum = pick => composed.reduce((n, c) => n + pick(c.usage.composition), 0)
-  const chars = Object.fromEntries(INPUT_CLASSES.map(k => [k, sum(x => x.chars[k] ?? 0)]))
-  const total = sum(x => x.total)
-  const measured = total_(composed.map(c => c.usage.input))
-  const sentChars = sum(x => x.sentChars)
+  const sum = (items, pick) => items.reduce((n, c) => n + pick(c.usage.composition), 0)
+  const chars = Object.fromEntries(INPUT_CLASSES.map(k => [k, sum(composed, x => x.chars[k] ?? 0)]))
+  const grand = sum(composed, x => x.total)
+  const sentChars = sum(composed, x => x.sentChars)
   const context = composed.filter(c => typeof c.contextAdded === 'number' && c.usage.composition.contextChars > 0)
+  const input = declared(composed)
+  const byEncoding = Object.fromEntries(Object.entries(groups(composed, encodingOf)).map(([encoding, same]) => {
+    const sent = sum(same, x => x.sentChars)
+    const measured = input[encoding]
+    return [encoding, { calls: same.length, chars: sum(same, x => x.total), sentChars: sent, estimatedSentTokens: estimateTokens(sent), measuredInput: measured,
+      providerContext: total(same.map(c => c.usage.providerContext)), remainder: measured.value === null ? null : measured.value - estimateTokens(sent) }]
+  }))
   return {
-    basis: 'characters are exact (the text sent); tokens are characters / 4, an estimate, not a tokenizer',
+    basis: 'characters are exact (the text sent); tokens are characters / 4, an estimate, not a tokenizer; declared input is one figure per encoding',
     calls: list.length, composed: composed.length, unavailable: list.length - composed.length,
-    classes: Object.fromEntries(INPUT_CLASSES.map(k => [k, { chars: chars[k], tokens: estimateTokens(chars[k]), share: total ? chars[k] / total : null }])),
-    separators: sum(x => x.separators), chars: total, estimatedTokens: estimateTokens(total),
-    // Requests the adapter made, not the internal requests of a provider, which are not observable; a request that asked for files carries the prompt again.
-    requests: sum(x => x.requests), sentChars, resentChars: sum(x => x.resentChars), estimatedSentTokens: estimateTokens(sentChars),
-    measuredInput: measured, providerContext: total_(composed.map(c => c.usage.providerContext)),
-    remainder: measured.value === null ? null : measured.value - estimateTokens(sentChars),
-    remainderNote: 'measured input minus the estimate of what MYRMIND sent: the client\'s own instructions, tools, session history, provider context and the error of the estimate; not decomposed',
-    // Journals from before the blocks were measured only have the length of the prompt: its total is exact, its parts are not available (and are not guessed).
-    totalOnly: totalOnly(list.filter(c => !c.usage?.composition && typeof c.usage?.promptChars === 'number')),
+    // The prompt as it ended: its blocks and separators ARE the prompt, counted once.
+    classes: Object.fromEntries(INPUT_CLASSES.map(k => [k, { chars: chars[k], tokens: estimateTokens(chars[k]), share: grand ? chars[k] / grand : null }])),
+    separators: sum(composed, x => x.separators), chars: grand, estimatedTokens: estimateTokens(grand),
+    // Everything the client was asked: the attempts of the adapter (not the internal requests of a provider, which are not observable). An attempt that failed is an attempt,
+    // not a confirmed reception. What was sent again is told by class, so that one can see what the repetition is made of.
+    requests: { attempts: sum(composed, x => x.requests), answered: sum(composed, x => x.answered), unconfirmed: sum(composed, x => x.requests - x.answered), declaredInput: sum(composed, x => x.declared) },
+    sent: { chars: sentChars, estimatedTokens: estimateTokens(sentChars), unconfirmedChars: sum(composed, x => x.unconfirmedChars), separators: sum(composed, x => x.sentSeparators),
+      byClass: Object.fromEntries(INPUT_CLASSES.map(k => [k, { sent: sum(composed, x => x.sentByClass[k] ?? 0), resent: sum(composed, x => x.resentByClass[k] ?? 0) }])),
+      resent: { chars: sum(composed, x => x.resentChars), separators: sum(composed, x => x.resentSeparators) } },
+    // Per encoding, because tokens of different tokenizers are not the same unit.
+    byEncoding,
     // The context packet counts its own text (`contextAdded`); the blocks that make it up must give the same number, or one of the two is wrong.
     contextAgrees: { compared: context.length, equal: context.filter(c => estimateTokens(c.usage.composition.contextChars) === c.contextAdded).length },
+    // Journals from before the blocks were measured only have the length of the prompt.
+    totalOnly: totalOnly(list.filter(c => !c.usage?.composition && typeof c.usage?.promptChars === 'number')),
+    remainderNote: 'a gap between the input a provider declares and the estimate of what MYRMIND sent: it is not a measure of the context imposed by the client or the provider, and it carries the error of the estimate',
   }
 }
 

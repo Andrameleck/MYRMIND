@@ -78,6 +78,6 @@ export const agentCommands = {
 
 /** q = (a0 + successes) / (a0 + b0 + all), a0 = b0 = 2, for one agent with one model in one domain. */
 export function competence(db, { agent, model, domain }) {
-  const row = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS s FROM observations WHERE agent = ? AND model = ? AND domain = ?').get(agent, model, domain)
+  const row = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS s FROM observations WHERE agent = ? AND model = ? AND domain = ? AND counted = 1').get(agent, model, domain)
   return (2 + Number(row?.s)) / (4 + Number(row?.n))
 }

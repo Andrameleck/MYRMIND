@@ -124,9 +124,10 @@ test('an update of MYRMIND: an older database is migrated after a consistent bac
   seed(dir)
   const file = dbOf(dir)
   const before = claimsOf(dir)
-  // What a previous version left: schema 5, without the column of judgements.
+  // What a previous version left: schema 5, without the column of judgements nor the provenance of observations.
   const old = new DatabaseSync(file)
   old.exec('ALTER TABLE evidence DROP COLUMN judged; PRAGMA user_version = 5')
+  for (const column of ['proof', 'origin', 'certainty', 'activation', 'counted', 'excluded', 'rule']) old.exec(`ALTER TABLE observations DROP COLUMN ${column}`)
   old.close()
   assert.throws(() => new DatabaseSync(file) && migrate(file, { backups: join(dir, '.myrmind', 'backups'), target: 4 }), /newer MYRMIND/)
   const done = migrate(file, { backups: join(dir, '.myrmind', 'backups') })

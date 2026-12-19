@@ -10,13 +10,21 @@ import { MODEL_KINDS } from './state.mjs'
 /**
  * What kind of proof stands behind an acceptance. The engine cannot know what a command covers; it can only say who stood behind the command.
  *   internal-check     the command was proposed by the author of the work (or its source is not recorded): the work passed its own author's check
- *   independent-check  the command was set by the person, not by the author: it checks what the person asked, apart from the author's idea of it
+ *   independent-check  the command was chosen by the person, not by the author. This says nothing of WHO WROTE what the command runs (the author may have written the
+ *                      tests it executes) nor of what it covers: it is the proof of a command not picked by the author, not of independent content or complete requirements
  *   user               a person accepted it themselves (never decided by the loop: it is the proof of a `task.verdict` by the user)
  * None of them says the user's requirements are all met: `satisfied` means "the check passed", and `proof` says whose check it was.
  */
 export const PROOFS = ['internal-check', 'independent-check', 'user']
 const STRENGTH = { 'internal-check': 0, 'independent-check': 1, user: 2 }
 /** The proof a passed check stands for. A source not recorded (a journal before 0.5.0) counts as the author's own, the weakest. @param {{source?: string|null}} check */
+/**
+ * The proof level the journal supports for the acceptance of a revision, computed from `check.recorded` and never taken from what a caller declares: the checks of THIS
+ * revision that passed and are not trivial, the weakest of them; null when none is admissible (the level stays unknown). `user` is never produced here.
+ * @param {{revision: number, pass: boolean, trivial: boolean, source?: string|null}[]} checks @param {number} revision
+ */
+export const proofFromJournal = (checks, revision) => weakestProof(checks.filter(c => c.revision === revision && c.pass && !c.trivial))
+
 export const proofOfCheck = check => check?.source === 'person' ? 'independent-check' : 'internal-check'
 /** The weakest proof among the checks that passed on a revision: the acceptance is only as strong as that. @param {{pass: boolean, source?: string|null}[]} passed */
 export const weakestProof = passed => passed.map(proofOfCheck).sort((a, b) => STRENGTH[a] - STRENGTH[b])[0] ?? null

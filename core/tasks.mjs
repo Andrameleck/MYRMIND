@@ -6,7 +6,7 @@ import { ineligibility, inScope } from './competency.mjs'
 import { allowed, proven, METHODS } from './validation.mjs'
 import { canonical } from './util.mjs'
 import { Reject, need, id, text, list, int, number } from './validate.mjs'
-import { KINDS as LOOP_KINDS, PROOFS as LOOP_PROOFS, checkHistory } from './loop.mjs'
+import { KINDS as LOOP_KINDS, proofFromJournal, checkHistory } from './loop.mjs'
 import { judgedOrigin, originOfChecks, proofOf } from './observations.mjs'
 
 export const LEASE_MS = 120000
@@ -256,8 +256,8 @@ export const taskCommands = {
       repairs: Number.isInteger(d.repairs) ? d.repairs : 0, regressed: d.regressed === true, changeApproach: d.changeApproach === true, origin: typeof d.origin === 'string' ? d.origin : null, signature: typeof d.signature === 'string' ? d.signature.slice(0, 40) : null,
       // how sure the DIAGNOSIS was, apart from how sure the decision to repair is (`certainty`): a repair is decided on an uncertain origin, which stays uncertain
       diagnosisCertainty: typeof d.diagnosisCertainty === 'string' ? d.diagnosisCertainty : null,
-      // what kind of proof stands behind an acceptance (see core/loop.mjs); only an acceptance has one
-      proof: d.action === 'accept' && LOOP_PROOFS.includes(d.proof) ? d.proof : null } }
+      // what kind of proof stands behind an acceptance (see core/loop.mjs): computed from the checks of this revision in the journal, whatever the decision declares
+      proof: d.action === 'accept' ? proofFromJournal(checkHistory(db, mission, task.id), payload.revision) : null } }
     /** @type {import('./validate.mjs').Change[]} */
     const out = [decided]
     if (d.action === 'repair' && task.state === 'review') {

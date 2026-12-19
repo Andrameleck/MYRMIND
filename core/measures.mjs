@@ -3,6 +3,7 @@
 // money of different currencies are never added. Each dimension has its own indicator: there is no single score.
 import { summarise } from './value.mjs'
 import { WEIGHTS, weigh } from './resources.mjs'
+import { INPUT_CLASSES, estimateTokens } from './composition.mjs'
 
 export const SOURCES = ['measured', 'declared', 'estimated', 'simulated']
 export const TOKENS = ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite', 'providerContext']
@@ -49,6 +50,7 @@ const each = (keys, calls, of) => Object.fromEntries(keys.map(k => [k, total(cal
 const groups = (items, key) => items.reduce((all, x) => ((all[key(x)] ??= []).push(x), all), /** @type {Record<string, any[]>} */ (Object.create(null)))
 /** What a table says about a key that is data, not a property of the table. */
 const own = (table, key) => typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined
+const total_ = total
 const per = (sum, n) => sum.value === null || !n ? null : sum.value / n
 /** Tokens of model calls, one set per encoding: they are not the same unit. */
 const byEncoding = (list, keys) => Object.fromEntries(Object.entries(groups(list, c => c.resource?.encoding ?? c.model))
@@ -68,6 +70,46 @@ export function calls(events) {
   }
   return [...found.values()].map(c => ({ ...c, resource: resources.find(r => r.id === c.model) ?? null,
     source: c.usage ? c.usage.source ?? 'declared' : 'unknown' }))
+}
+
+/** The calls that only say how long their prompt was. */
+function totalOnly(list) {
+  const chars = list.reduce((n, c) => n + c.usage.promptChars, 0)
+  const measured = total(list.map(c => c.usage.input))
+  return { calls: list.length, chars, estimatedTokens: estimateTokens(chars), measuredInput: measured, remainder: measured.value === null || !list.length ? null : measured.value - estimateTokens(chars),
+    note: 'the length of the prompt of one request is exact; a call that asked for files may have sent it more than once, which this length does not say' }
+}
+
+/**
+ * What the input of the calls is made of, from the compositions the adapter journaled (`usage.composition`).
+ * Exact: characters of each block, since they are the text sent. Estimated: tokens, characters / 4. Unavailable: the calls with no composition (a stand-in, an older
+ * journal, a client that does not go through the adapter): they are counted apart and never given a composition. The share the client or the provider adds is not
+ * decomposed: `remainder` is only what is left of the measured input once the estimate of what MYRMIND sent is taken away, and it carries the error of the estimate.
+ * @param {any[]} list model calls
+ */
+export function compose(list) {
+  const composed = list.filter(c => c.usage?.composition)
+  const sum = pick => composed.reduce((n, c) => n + pick(c.usage.composition), 0)
+  const chars = Object.fromEntries(INPUT_CLASSES.map(k => [k, sum(x => x.chars[k] ?? 0)]))
+  const total = sum(x => x.total)
+  const measured = total_(composed.map(c => c.usage.input))
+  const sentChars = sum(x => x.sentChars)
+  const context = composed.filter(c => typeof c.contextAdded === 'number' && c.usage.composition.contextChars > 0)
+  return {
+    basis: 'characters are exact (the text sent); tokens are characters / 4, an estimate, not a tokenizer',
+    calls: list.length, composed: composed.length, unavailable: list.length - composed.length,
+    classes: Object.fromEntries(INPUT_CLASSES.map(k => [k, { chars: chars[k], tokens: estimateTokens(chars[k]), share: total ? chars[k] / total : null }])),
+    separators: sum(x => x.separators), chars: total, estimatedTokens: estimateTokens(total),
+    // Requests the adapter made, not the internal requests of a provider, which are not observable; a request that asked for files carries the prompt again.
+    requests: sum(x => x.requests), sentChars, resentChars: sum(x => x.resentChars), estimatedSentTokens: estimateTokens(sentChars),
+    measuredInput: measured, providerContext: total_(composed.map(c => c.usage.providerContext)),
+    remainder: measured.value === null ? null : measured.value - estimateTokens(sentChars),
+    remainderNote: 'measured input minus the estimate of what MYRMIND sent: the client\'s own instructions, tools, session history, provider context and the error of the estimate; not decomposed',
+    // Journals from before the blocks were measured only have the length of the prompt: its total is exact, its parts are not available (and are not guessed).
+    totalOnly: totalOnly(list.filter(c => !c.usage?.composition && typeof c.usage?.promptChars === 'number')),
+    // The context packet counts its own text (`contextAdded`); the blocks that make it up must give the same number, or one of the two is wrong.
+    contextAgrees: { compared: context.length, equal: context.filter(c => estimateTokens(c.usage.composition.contextChars) === c.contextAdded).length },
+  }
 }
 
 /** Money of a call: what the provider said, else the price applied to measured tokens, else unknown. */
@@ -135,13 +177,14 @@ export function report(events) {
   const reconciliation = { calls: Object.values(costCategories).reduce((n, c) => n + c.calls, 0) === all.length && Object.values(byTask).reduce((n, t) => n + t.calls, 0) === all.length,
     weighted: close(part.known, whole.known ?? 0) && part.missing === whole.missing && close(byTaskWeighted.known, whole.known ?? 0) && byTaskWeighted.missing === whole.missing,
     tokens: Object.values(tokenDimensions).every(Boolean), tokenDimensions }
+  const inputComposition = { ...compose(model), byCostCategory: Object.fromEntries(Object.entries(groups(model, c => costCategory(c.action, c.revision))).map(([name, list]) => [name, compose(list)])) }
   const value = summarise(events)
   const quality = { accepted, revisions: count('task.refused') + count('task.reopened'), failedCalls: all.filter(c => c.outcome && c.outcome !== 'ok').length,
     refusedDeliveries: count('task.refused'), quarantines: count('task.quarantined'), stalls: count('task.stalled'), corrections: count('task.reopened'),
     refusedCommands: count('command.rejected'), messages: count('message.sent'), claims: count('claim.asserted') }
   return {
     calls: all.length, modelCalls: model.length, sources: Object.fromEntries(Object.entries(groups(model, c => c.source)).map(([s, l]) => [s, l.length])),
-    tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, costByTask: byTask, costReconciliation: reconciliation, value, quality,
+    tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, costByTask: byTask, costReconciliation: reconciliation, inputComposition, value, quality,
     // Per accepted task, one indicator per dimension, unknown as soon as something is missing.
     efficiency: {
       tokens: Object.fromEntries(Object.entries(tokens).map(([encoding, t]) => [encoding, { input: per(t.input, accepted), output: per(t.output, accepted) }])),

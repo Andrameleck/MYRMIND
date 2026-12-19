@@ -11,6 +11,7 @@ import { MODEL_KINDS } from '../core/state.mjs'
 import { testsArgs, run, confined } from './sandbox.mjs'
 import { describeFailure, signature, measure } from '../core/diagnosis.mjs'
 import { keepSessions, scrub } from '../core/secrets.mjs'
+import { composition, splitPrompt } from '../core/composition.mjs'
 
 export const IGNORED = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__', 'dist', 'build', 'target']
 // Never shown to a model, never written by one.
@@ -190,18 +191,20 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     /** @type {string[]} */
     const delivered = call.action === 'verify' ? touched.get(call.task) ?? [] : []
     const shown = show(workspace, [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])], MAX_SHOWN)
-    const head = [call.prompt, call.brief, call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize, call.vocabulary,
-      kind === 'plan' || kind === 'planDirected' ? offered(call.configuration?.modality ?? 'managed') : '',
-      'You have no tool and can not run anything. To see files, put their paths in "read" and leave the rest empty: they will be given to you.',
-      kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "check": only when the change is software that the project's own tools can test, the one command that proves it (it runs on a copy, in a sandbox, without network); empty for a conversation, an analysis, a search or a text, and whenever no software check applies. Do what the user asked for in validation. "tasks": sub-problems that need their own task, usually none.` : '',
-      refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : '',
-      delivered.length ? `Files delivered: ${delivered.join(', ')}` : '',
-      call.action === 'verify' && measured.has(String(call.task)) ? `A check run by the engine on a copy (not by the author): \`${measured.get(String(call.task))?.command}\` ${measured.get(String(call.task))?.pass ? 'passed' : `failed (exit ${measured.get(String(call.task))?.code})`}. It shows only what that command covers.\n${measured.get(String(call.task))?.pass ? measured.get(String(call.task))?.output.slice(-1200) : (measured.get(String(call.task))?.told || measured.get(String(call.task))?.output || '').slice(-1800)}` : '',
-      kind === 'verify' ? '' : RULES,
-      skills?.catalogue(`${call.prompt ?? ''} ${call.brief ?? ''}`) ?? '',
-      kind === 'plan' || kind === 'planDirected' || kind === 'direct' ? profiles?.sheet() ?? '' : '',
-      kind === 'work' ? profiles?.workRules?.() ?? '' : '',
-      `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, shown.text].filter(Boolean).join('\n\n')
+    /** @type {[string, string][]} */
+    const pieces = /** @type {any} */ ([...splitPrompt(call), [call.action === 'repair' ? 'history' : 'organisation', call.brief], ['engine', call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize], ['organisation', call.vocabulary],
+      ['engine', kind === 'plan' || kind === 'planDirected' ? offered(call.configuration?.modality ?? 'managed') : ''],
+      ['engine', 'You have no tool and can not run anything. To see files, put their paths in "read" and leave the rest empty: they will be given to you.'],
+      ['engine', kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "check": only when the change is software that the project's own tools can test, the one command that proves it (it runs on a copy, in a sandbox, without network); empty for a conversation, an analysis, a search or a text, and whenever no software check applies. Do what the user asked for in validation. "tasks": sub-problems that need their own task, usually none.` : ''],
+      ['history', refusals.has(call.task) && call.action === 'repair' ? `What the check said:\n${refusals.get(call.task)}` : ''],
+      ['code', delivered.length ? `Files delivered: ${delivered.join(', ')}` : ''],
+      ['history', call.action === 'verify' && measured.has(String(call.task)) ? `A check run by the engine on a copy (not by the author): \`${measured.get(String(call.task))?.command}\` ${measured.get(String(call.task))?.pass ? 'passed' : `failed (exit ${measured.get(String(call.task))?.code})`}. It shows only what that command covers.\n${measured.get(String(call.task))?.pass ? measured.get(String(call.task))?.output.slice(-1200) : (measured.get(String(call.task))?.told || measured.get(String(call.task))?.output || '').slice(-1800)}` : ''],
+      ['engine', kind === 'verify' ? '' : RULES],
+      ['skills', skills?.catalogue(`${call.prompt ?? ''} ${call.brief ?? ''}`) ?? ''],
+      ['organisation', kind === 'plan' || kind === 'planDirected' || kind === 'direct' ? profiles?.sheet() ?? '' : ''],
+      ['organisation', kind === 'work' ? profiles?.workRules?.() ?? '' : ''],
+      ['code', `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`], ['code', shown.text]]).filter(([, text]) => text)
+    const head = pieces.map(([, text]) => text).join('\n\n')
 
     const modality = call.configuration?.modality ?? 'managed'
     const tools = modality !== 'managed' && kind === 'work'
@@ -210,6 +213,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       ? 'You have your own tools, in a private copy of the project. Change the files there directly; what you changed is compared with the original afterwards and only what this task may write is kept. Leave "files" empty.'
       : 'You have your own tools to read, search and run commands in a private copy of the project, which you can not change. Give the changes as "files", as above.'
     let prompt = note ? `${head}\n\n${note}` : head
+    if (note) pieces.push(['engine', note])
+    const sent = [prompt.length] // what each request to the client carried: the whole prompt again, with what was read since
     let room = shown.room
     const copy = modality !== 'managed' ? copyOf() : null
     const before = copy ? snapshot(copy, IGNORED) : null
@@ -218,6 +223,9 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const held = sessionOf(mine)
     const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume && held !== undefined, provider: held } : undefined
     const usage = {}
+    // What the input is made of, as MYRMIND composes it: kept with the call, also when the call fails. The text itself is not touched.
+    const stamp = () => { usage.composition = composition(pieces, sent) }
+    stamp()
     const add = u => { for (const [k, v] of Object.entries(u ?? {})) usage[k] = typeof v === 'number' ? (usage[k] ?? 0) + v : v }
     /** @type {any} */
     let answer = null
@@ -248,6 +256,9 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       const more = show(workspace, answer.read.slice(0, 40), room, skills)
       room = more.room
       prompt = `${prompt}\n\nThe files you asked for:\n${more.text}`
+      pieces.push(['code', `The files you asked for:\n${more.text}`])
+      sent.push(prompt.length)
+      stamp()
     }
     usage.promptChars = prompt.length
     onEvent({ type: 'answer', activation: call.activation, action: call.action, task: call.task ?? null, summary: String(answer?.summary ?? answer?.text ?? answer?.reasons ?? '').slice(0, 600) })

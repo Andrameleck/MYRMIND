@@ -89,23 +89,23 @@ const appliers = {
   'task.reopened': (db, e, p) => db.prepare("UPDATE tasks SET state = 'ready', revision = ?, result = NULL, producer = NULL, overtaken = NULL WHERE mission = ? AND id = ?").run(p.revision, e.mission, p.task),
   'claim.asserted': (db, e, p) => {
     db.prepare('INSERT INTO claims VALUES (?,1,?,?,?,?,?,?,?,?,?,NULL,0,NULL,NULL,?,?)').run(p.claim, e.mission, p.batch ?? null, p.author,
-      p.scope, p.kind, p.text, json(p.conditions), json(p.files), 'candidate', p.reviewAfter ?? null, e.seq)
-    db.prepare('INSERT INTO claim_history VALUES (?,1,?,?,?)').run(p.claim, e.seq, p.text, json(p.conditions))
+      p.scope, p.kind, p.text, json(p.conditions), json(p.files), 'candidate', p.reviewAfter ?? null, (e.lseq ?? e.seq))
+    db.prepare('INSERT INTO claim_history VALUES (?,1,?,?,?)').run(p.claim, (e.lseq ?? e.seq), p.text, json(p.conditions))
   },
   'claim.revised': (db, e, p) => {
     db.prepare('UPDATE claims SET revision = ?, text = ?, conditions = ?, files = ?, review = NULL, stale = NULL, seq = ? WHERE id = ?')
-      .run(p.revision, p.text, json(p.conditions), json(p.files), e.seq, p.claim)
-    db.prepare('INSERT INTO claim_history VALUES (?,?,?,?,?)').run(p.claim, p.revision, e.seq, p.text, json(p.conditions))
+      .run(p.revision, p.text, json(p.conditions), json(p.files), (e.lseq ?? e.seq), p.claim)
+    db.prepare('INSERT INTO claim_history VALUES (?,?,?,?,?)').run(p.claim, p.revision, (e.lseq ?? e.seq), p.text, json(p.conditions))
   },
   'evidence.attached': (db, e, p) => db.prepare('INSERT INTO evidence (id, claim, revision, type, ref, author, strength, judged) VALUES (?,?,?,?,?,?,?,?)').run(p.evidence, p.claim, p.revision, p.type, p.ref, p.author, p.strength, p.judged ?? null),
   'evidence.judged': (db, e, p) => db.prepare('UPDATE evidence SET judged = ? WHERE id = ?').run(p.verdict, p.evidence),
   'claim.linked': (db, e, p) => db.prepare('INSERT OR IGNORE INTO links VALUES (?,?,?)').run(p.from, p.type, p.to),
-  'claim.reviewed': (db, e, p) => db.prepare('UPDATE claims SET review = ?, seq = ? WHERE id = ?').run(json(p.review), e.seq, p.claim),
-  'claim.rejected': (db, e, p) => db.prepare('UPDATE claims SET rejected = 1, seq = ? WHERE id = ?').run(e.seq, p.claim),
-  'claim.staled': (db, e, p) => db.prepare('UPDATE claims SET stale = ?, seq = ? WHERE id = ?').run(p.reason, e.seq, p.claim),
-  'claim.superseded': (db, e, p) => db.prepare('UPDATE claims SET superseded_by = ?, seq = ? WHERE id = ?').run(p.by, e.seq, p.claim),
+  'claim.reviewed': (db, e, p) => db.prepare('UPDATE claims SET review = ?, seq = ? WHERE id = ?').run(json(p.review), (e.lseq ?? e.seq), p.claim),
+  'claim.rejected': (db, e, p) => db.prepare('UPDATE claims SET rejected = 1, seq = ? WHERE id = ?').run((e.lseq ?? e.seq), p.claim),
+  'claim.staled': (db, e, p) => db.prepare('UPDATE claims SET stale = ?, seq = ? WHERE id = ?').run(p.reason, (e.lseq ?? e.seq), p.claim),
+  'claim.superseded': (db, e, p) => db.prepare('UPDATE claims SET superseded_by = ?, seq = ? WHERE id = ?').run(p.by, (e.lseq ?? e.seq), p.claim),
   'claim.status': (db, e, p) => db.prepare('UPDATE claims SET status = ? WHERE id = ?').run(p.status, p.claim),
-  'claim.promoted': (db, e, p) => db.prepare('UPDATE claims SET scope = ?, seq = ? WHERE id = ?').run(p.scope, e.seq, p.claim),
+  'claim.promoted': (db, e, p) => db.prepare('UPDATE claims SET scope = ?, seq = ? WHERE id = ?').run(p.scope, (e.lseq ?? e.seq), p.claim),
   'batch.opened': (db, e, p) => {
     db.prepare("INSERT INTO batches VALUES (?,?,'open',?)").run(e.mission, p.batch, e.seq)
     for (const task of p.tasks) db.prepare('INSERT INTO batch_tasks VALUES (?,?,?)').run(e.mission, p.batch, task)
@@ -113,7 +113,7 @@ const appliers = {
   },
   'batch.entered': (db, e, p) => db.prepare('INSERT OR IGNORE INTO batch_agents VALUES (?,?,?)').run(e.mission, p.batch, p.agent),
   'batch.joined': (db, e, p) => db.prepare("UPDATE batches SET state = 'joined' WHERE mission = ? AND id = ?").run(e.mission, p.batch),
-  'claim.published': (db, e, p) => db.prepare('UPDATE claims SET batch = NULL, seq = ? WHERE id = ?').run(e.seq, p.claim),
+  'claim.published': (db, e, p) => db.prepare('UPDATE claims SET batch = NULL, seq = ? WHERE id = ?').run(e.lseq ?? e.seq, p.claim),
   'message.sent': (db, e, p) => {
     db.prepare("INSERT OR IGNORE INTO threads VALUES (?,?,'open')").run(e.mission, p.thread)
     db.prepare('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0,?)').run(p.message, e.mission, p.thread, p.from, p.to, p.intent,

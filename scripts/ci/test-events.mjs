@@ -11,7 +11,12 @@ import { runMission, open } from '../../app/mission.mjs'
 import { replay } from '../../core/engine.mjs'
 import { dump } from '../../core/db.mjs'
 import { report, operationsOf } from '../../core/measures.mjs'
-import { EVENT_FORMATS, formatOf, efficiencyDecisions, instrumented } from '../../core/events.mjs'
+import { EVENT_FORMATS, formatOf, efficiencyDecisions, instrumented, settledOperations } from '../../core/events.mjs'
+import { DESCRIPTIVE_EVENTS, logicalSeq } from '../../core/sequence.mjs'
+import { createEngine } from '../../core/engine.mjs'
+import { simulate } from '../../sim/run.mjs'
+import { createAgentAdapter } from '../../adapters/agent.mjs'
+import { fakeBackend } from '../../adapters/backends/fake.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
 
 const KEY = 'sk-FAKEKEYFORTESTS0123456789abcdef'
@@ -131,7 +136,7 @@ test('operation.result: the engine records it once; the causes are established, 
   s.deliver('t1', 'a', 'act-1')
   const send = (payload, key, author = 'engine') => s.engine.execute({ key, type: 'operation.record', mission: 'm', author, payload: { operation: 'check', scope: 'embedded', activation: 'act-1', task: 't1', revision: 1, ...payload } })
   const last = () => s.engine.events().filter(e => e.type === 'operation.result').at(-1).payload
-  assert.equal(send({ outcome: 'completed', result: { pass: false, code: 1 }, cause: { origin: 'product', certainty: 'established' }, command: 'npm test', resources: { durationMs: 120 } }, 'o1').ok, true)
+  assert.equal(send({ outcome: 'completed', result: { pass: false, code: 1 }, cause: { origin: 'product', certainty: 'established' }, commandRef: 'abcdef0123456789', resources: { durationMs: 120 } }, 'o1').ok, true)
   assert.deepEqual([last().cause.origin, last().cause.established, last().resources.durationMs], ['product', true, 120])
   assert.equal(last().commandRef.length, 12)
   send({ outcome: 'completed', result: { pass: false }, cause: { origin: 'environment', certainty: 'uncertain' } }, 'o2')
@@ -156,7 +161,7 @@ test('operation.result: the engine records it once; the causes are established, 
   assert.match(send({ outcome: 'completed', result: { pass: true } }, 'o13', 'a').why, /reserved to the engine|only the engine/)
   // idempotence
   const before = s.engine.events().length
-  assert.equal(send({ outcome: 'completed', result: { pass: false, code: 1 }, cause: { origin: 'product', certainty: 'established' }, command: 'npm test', resources: { durationMs: 120 } }, 'o1').duplicate, true)
+  assert.equal(send({ outcome: 'completed', result: { pass: false, code: 1 }, cause: { origin: 'product', certainty: 'established' }, commandRef: 'abcdef0123456789', resources: { durationMs: 120 } }, 'o1').duplicate, true)
   assert.equal(s.engine.events().length, before)
   assert.deepEqual(dump(replay(s.engine.events())), dump(s.engine.db))
   // and a secret that reaches it is not kept
@@ -184,7 +189,7 @@ test('a check refused because it holds a secret is journaled as refused: no resu
 
 test('a check the person gave, which holds a secret by the time it is run, is refused before it runs and journaled as refused (deterministic verification), in the four organisations', { skip: !confined() }, async () => {
   const marker = 'pretend-secret-value-9f3a7c1e'
-  for (const mode of ['agent', 'subagents', 'squad']) {
+  for (const mode of MODES) {
     const dir = project()
     const inner = model()
     // the value becomes a secret of the environment while the mission runs (a key that is set after the command was written)
@@ -200,4 +205,147 @@ test('a check the person gave, which holds a secret by the time it is run, is re
     assert.equal(operationsOf(events).findings.failed, 0)
     assert.ok(events.filter(e => e.type === 'operation.result').every(e => !JSON.stringify(e).includes(marker)))
   }
+})
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Review of the first version of this issue: neutrality of the instrumentation, interruption, meaning of an operation.
+
+const KINDS = ['mixed', 'interdisciplinary']
+/** A journal as the decisions see it: no physical number, no identifier of the journal, and none of the events that only describe. */
+const seen = journal => journal.filter(e => !DESCRIPTIVE_EVENTS.includes(e.type)).map(e => {
+  const payload = e.type === 'mission.created' ? { ...e.payload, params: { ...e.payload.params, journalFormat: undefined } } : e.payload
+  return JSON.stringify([e.type, e.mission, e.mode, e.author, e.at, e.version, payload])
+})
+
+for (const mode of MODES) {
+  test(`${mode}: the same scenario, seed and logical clock give the same assignments, recipients, recruitments, arbitrations, revisions and results in journal formats 1 and 2`, async () => {
+    for (const shape of KINDS) for (const seed of [1, 2]) {
+      const peerShare = mode === 'squad' && shape === 'interdisciplinary' ? 0.3 : 0
+      const options = { seed, shape, tasks: 8, peerShare }
+      const one = await simulate(mode, options)
+      const two = await simulate(mode, { ...options, params: { journalFormat: 2 } })
+      try {
+        const described = two.journal.filter(e => DESCRIPTIVE_EVENTS.includes(e.type)).length
+        if (mode === 'subagents' || mode === 'hive') assert.ok(described > 0, `${mode} ${shape} s${seed}: format 2 does journal more (the comparison is not empty)`)
+        else assert.ok(two.journal.length >= one.journal.length)
+        assert.equal(one.journal.some(e => DESCRIPTIVE_EVENTS.includes(e.type)), false)
+        const a = seen(one.journal), b = seen(two.journal)
+        const at = a.findIndex((x, i) => x !== b[i])
+        assert.equal(at === -1 && a.length === b.length, true, `${mode} ${shape} s${seed}: first difference at event ${at}: ${a[at]} / ${b[at]}`)
+        // and what it ended on: the tasks, who produced them, with which model, how many revisions, the agents, the metrics
+        const state = r => JSON.stringify([r.engine.view(r.mission).tasks.map(t => [t.id, t.state, t.revision, t.producer, t.model, t.assignee]), r.engine.view(r.mission).agents.map(x => [x.id, x.role, x.state]), r.metrics])
+        assert.equal(state(two), state(one))
+      } finally { one.engine.close(); two.engine.close() }
+    }
+  })
+}
+
+test('what decides reads the logical sequence: identifiers and the draw of an addressee do not move when events that only describe come in between', () => {
+  const build = describe => {
+    const s = setup({ mode: 'hive', agents: ['a', 'b', 'c', 'd'], tasks: [{}, {}], params: { journalFormat: 2 } })
+    s.deliver('t1', 'a', 'act-1')
+    if (describe) for (let i = 0; i < 3; i++) s.run('operation.record', 'engine', { operation: 'check', scope: 'embedded', activation: 'act-1', task: 't1', revision: 1, outcome: 'unavailable', reason: 'x' })
+    const sent = s.run('message.send', 'a', { to: { domain: 'general' }, intent: 'REQUEST', content: 'help', task: 't1', replyExpected: true })
+    const m = s.engine.events().filter(e => e.type === 'message.sent').at(-1)
+    return { s, ok: sent.ok, id: m?.payload.message, thread: m?.payload.thread, to: m?.payload.to, logical: logicalSeq(s.engine.db) }
+  }
+  const plain = build(false), described = build(true)
+  assert.equal(plain.ok, true)
+  assert.deepEqual([described.id, described.thread, described.to], [plain.id, plain.thread, plain.to], 'same identifiers, same addressee')
+  assert.equal(described.logical, plain.logical)
+  assert.ok(described.s.engine.lastSeq() > plain.s.engine.lastSeq(), 'the journal itself is longer')
+})
+
+test('an interruption between the end of an activation and what it ran can not lose or double anything: they are stored together, or not at all', () => {
+  let armed = true
+  const s = setup({ mode: 'hive', agents: ['a'], tasks: [{}], params: { journalFormat: 2 }, hooks: { beforeCommit: c => { if (armed && c.type === 'activation.finish') { armed = false; throw new Error('interrupted') } } } })
+  const token = s.lease('t1', 'a')
+  s.start('act-1', 'a', 't1')
+  const ops = [{ operation: 'check', outcome: 'completed', scope: 'embedded', result: { pass: false, code: 1, trivial: false }, cause: { origin: 'product', certainty: 'established' }, source: 'author' },
+    { operation: 'check', outcome: 'refused', scope: 'embedded', source: 'author', reason: 'the command holds a secret: it was not run' }]
+  const finish = () => s.engine.execute({ key: 'finish:m:act-1', type: 'activation.finish', mission: 'm', author: 'engine', payload: { activation: 'act-1', outcome: 'ok', usage: { input: 5, output: 1 }, operations: ops } })
+  const before = s.engine.events().length
+  assert.throws(finish, /interrupted/)
+  assert.equal(s.engine.events().length, before, 'nothing of it is kept: neither the end nor the operations')
+  assert.equal(s.engine.view('m').activation('act-1').state, 'running', 'the activation is still open, so it is settled again')
+  const done = finish()
+  assert.equal(done.ok, true)
+  const after = s.engine.events()
+  assert.equal(after.length, before + 3, 'the end, and each operation once')
+  assert.deepEqual(after.slice(-3).map(e => e.type), ['activation.finished', 'operation.result', 'operation.result'])
+  assert.equal(finish().duplicate, true, 'settled again: a duplicate')
+  assert.equal(s.engine.events().length, before + 3, 'no operation twice')
+  assert.deepEqual(dump(replay(s.engine.events())), dump(s.engine.db))
+  void token
+})
+
+test('an end that the engine refuses keeps none of the operations that came with it', () => {
+  const s = setup({ mode: 'hive', agents: ['a'], tasks: [{}], params: { journalFormat: 2 } })
+  s.lease('t1', 'a')
+  s.start('act-1', 'a', 't1')
+  const bad = s.engine.execute({ key: 'f', type: 'activation.finish', mission: 'm', author: 'engine', payload: { activation: 'act-1', outcome: 'ok', operations: [{ operation: 'check', outcome: 'completed', scope: 'embedded' }] } })
+  assert.equal(bad.ok, false)
+  assert.match(bad.why, /says what it found/)
+  assert.equal(s.engine.events().filter(e => e.type === 'operation.result' || e.type === 'activation.finished').length, 0)
+  const wrongKind = s.engine.execute({ key: 'g', type: 'activation.finish', mission: 'm', author: 'engine', payload: { activation: 'act-1', outcome: 'error', operations: [{ operation: 'activation', outcome: 'completed', scope: 'standalone', result: { pass: true } }] } })
+  assert.match(wrongKind.why, /only a check has a finding/)
+})
+
+test('a journal that is not of format 2 ignores the operations an activation brings: nothing is stored that the format does not know', () => {
+  const s = setup({ mode: 'hive', agents: ['a'], tasks: [{}] })
+  s.lease('t1', 'a')
+  s.start('act-1', 'a', 't1')
+  const done = s.engine.execute({ key: 'f', type: 'activation.finish', mission: 'm', author: 'engine', payload: { activation: 'act-1', outcome: 'ok', usage: { input: 1, output: 1 }, operations: [{ operation: 'check', outcome: 'unavailable', scope: 'embedded', reason: 'x' }] } })
+  assert.equal(done.ok, true)
+  assert.equal(s.engine.events().some(e => e.type === 'operation.result'), false)
+})
+
+test('an operation says what it is: a failed deterministic activation is not a check, a trivial pass is not a proof, a technical failure is not a finding, an activation lost is unknown', () => {
+  const a = { kind: 'deterministic', action: 'verify', task: 't1', revision: 1 }
+  // a deterministic activation that fails
+  const failed = settledOperations(a, { status: 'error', why: 'no deterministic action: x' })
+  assert.deepEqual(failed.map(o => [o.operation, o.outcome, o.action, o.scope]), [['activation', 'failed', 'verify', 'standalone']])
+  assert.equal(failed[0].result, undefined)
+  const timed = settledOperations(a, { status: 'timeout' })
+  assert.deepEqual(timed.map(o => [o.operation, o.outcome]), [['activation', 'unknown']], 'no answer: what it found is unknown, not failed and not passed')
+  // a model call that fails has no operation of its own: nothing says it ran a check
+  assert.deepEqual(settledOperations({ kind: 'cognitive', action: 'produce' }, { status: 'error', why: 'boom' }), [])
+  // checks: the execution passed, and whether it can stand as a proof is another matter
+  const checks = settledOperations(a, { status: 'ok', output: { checks: [{ command: 'true', pass: true, code: 0, trivial: true }, { command: 'npm test', pass: true, code: 0, trivial: false }, { command: 'npm test', pass: false, code: 1, origin: 'environment', certainty: 'uncertain' }] } })
+  assert.deepEqual(checks.map(o => [o.result.pass, o.result.trivial]), [[true, true], [true, false], [false, false]])
+  const engine = createEngine()
+  const s = setup({ mode: 'hive', agents: ['a'], tasks: [{}], params: { journalFormat: 2 } })
+  s.lease('t1', 'a'); s.start('act-1', 'a', 't1')
+  const stored = checks.map((o, i) => s.engine.execute({ key: `o${i}`, type: 'operation.record', mission: 'm', author: 'engine', payload: { ...o, activation: 'act-1' } }).ok)
+  assert.deepEqual(stored, [true, true, true])
+  const results = s.engine.events().filter(e => e.type === 'operation.result').map(e => e.payload)
+  assert.deepEqual(results.map(o => o.result.admissible), [false, true, false], 'a trivial pass and a failure are not admissible as proof; a real pass is')
+  assert.match(results[0].result.inadmissibleBecause, /trivial/)
+  assert.equal(results[1].result.inadmissibleBecause, undefined)
+  assert.deepEqual([results[2].cause.origin, results[2].cause.established], ['environment', false], 'an uncertain cause is not an established one')
+  assert.equal(results[0].cause, null)
+  void engine
+})
+
+test('a check of the author that could not be carried out (not refused) is journaled as failed, without any result of a test, and the delivery is not turned into a failure', { skip: !confined() }, async () => {
+  const dir = project()
+  const exec = async () => { throw new Error('the sandbox could not start') }
+  const adapter = createAgentAdapter({ workspace: dir, exec, backends: { x: fakeBackend({ answer: () => ({ ...empty, check: '[ 1 = 1 ] && echo fine', files: [{ path: 'sum.sh', content: 'echo $(( $1 + $2 ))\n' }] }) }) } })
+  adapter.start({ activation: 'a1', agent: 'solo', task: 't', action: 'produce', kind: 'cognitive', model: 'x', prompt: 'p', writeSet: ['sum.sh'], revision: 1, configuration: { group: 'x', modality: 'managed' } })
+  let done = null
+  while (!done) done = await adapter.next(Date.now() + 1000)
+  assert.equal(done.status, 'ok')
+  assert.equal(done.output.checks, undefined, 'no result of any test')
+  const ops = settledOperations({ kind: 'cognitive', action: 'produce', task: 't', revision: 1 }, done)
+  assert.deepEqual(ops.map(o => [o.operation, o.outcome, o.source, o.scope, o.result]), [['check', 'failed', 'author', 'embedded', undefined]])
+  assert.match(ops[0].reason, /could not be carried out: the sandbox could not start/)
+})
+
+test('a trivial command of the author is kept trivial and is not admissible as proof, through a whole mission', { skip: !confined() }, async () => {
+  const dir = project()
+  await go(dir, 'agent', { check: 'true' })
+  const ops = open(dir).events().filter(e => e.type === 'operation.result').map(e => e.payload)
+  const done = ops.filter(o => o.outcome === 'completed')
+  assert.ok(done.length >= 1)
+  assert.ok(done.every(o => o.scope === 'embedded' && o.result.pass === true && o.result.trivial === true && o.result.admissible === false && /trivial/.test(o.result.inadmissibleBecause)))
 })

@@ -3,6 +3,7 @@
 import { openDb, transaction, SCHEMA_VERSION } from './db.mjs'
 import { apply, events, view, toEvent } from './state.mjs'
 import { assertPlain, hash } from './util.mjs'
+import { logicalSeq, DESCRIPTIVE_EVENTS } from './sequence.mjs'
 import { eventCommands, decisionOf, DECISION_SOURCES, instrumented } from './events.mjs'
 import { protect, redact, scrub } from './secrets.mjs'
 import { Reject, need, text } from './validate.mjs'
@@ -79,7 +80,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
           const forbidden = RULES[state.mode].check({ ...command, payload }, state)
           need(!forbidden, forbidden ?? '')
         }
-        produced = handler({ state, payload, author: command.author, mission: command.mission, now, db, seq: Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n) })
+        produced = handler({ state, payload, author: command.author, mission: command.mission, now, db, seq: logicalSeq(db) })
       } catch (error) {
         if (!(error instanceof Reject)) throw error
         why = error.message
@@ -96,8 +97,11 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
         return d ? [{ type: 'efficiency.decision', version: 1, payload: redact(d) }] : []
       })]
       const last = Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n)
+      // The logical position of each event, counted without the ones that only describe: what a projection records of "when" (see core/sequence.mjs).
+      let counted = logicalSeq(db)
+      const lseqs = []
       const event = (p, i) => ({
-        id: `ev-${last + i + 1}`, seq: last + i + 1, at: now, run: command.mission, type: p.type, mission: command.mission,
+        id: `ev-${last + i + 1}`, seq: last + i + 1, lseq: lseqs[i] ??= DESCRIPTIVE_EVENTS.includes(p.type) ? counted : ++counted, at: now, run: command.mission, type: p.type, mission: command.mission,
         mode: p.mode ?? state?.mode ?? 'none', schemaVersion: SCHEMA_VERSION, idempotencyKey: `${command.key}#${i}`,
         commandKey: command.key, commandHash, author: command.author, causedBy: command.causedBy,
         correlation: command.correlation, version: p.version, payload: p.payload,
@@ -131,6 +135,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
     execute,
     view: mission => view(db, mission),
     events: (after = 0) => events(db, after),
+    logicalSeq: () => logicalSeq(db),
     lastSeq: () => Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n),
     close: () => db.close(),
   }
@@ -139,6 +144,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
 /** Rebuilds a state from a journal, without any model. */
 export function replay(journal, path = ':memory:') {
   const db = openDb(path)
-  transaction(db, () => { for (const event of journal) apply(db, event) })
+  let counted = 0
+  transaction(db, () => { for (const event of journal) apply(db, { ...event, lseq: DESCRIPTIVE_EVENTS.includes(event.type) ? counted : ++counted }) })
   return db
 }

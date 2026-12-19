@@ -51,3 +51,13 @@ Pour un journal d'avant, `efficiencyDecisions(événements)` relit les mêmes d�
 - Dans un journal de format 2, les décisions de la boucle ne se trouvent que dans les organisations qui s'en servent ; les autres journalisent leurs routages et leurs décisions propres.
 
 Tests : `scripts/ci/test-events.mjs` (quatre organisations, rejeu, reprise, formats, projections, journaux d'avant, causes, refus, secret) ; références expérimentales inchangées.
+
+## Révision de la PR #21 : neutralité, atomicité, sens des opérations
+
+**Séquence logique (`core/sequence.mjs`).** Les événements purement descriptifs (`operation.result`, `efficiency.decision`) allongent le journal mais ne décident rien. Tout ce qui décide ou s'identifie par une position lit la séquence **logique** (la position parmi les événements non descriptifs) : identifiants `message-N`, `claim-N`, `evidence-N`, `thread-N`, `act-N`, tirage du destinataire (`draw(seed, seq, agent)`), fraîcheur d'une revendication (colonne `seq` des revendications, portée par `event.lseq`, recalculé à l'identique au `replay`). Les clés de commande restent sur la séquence physique (unicité seulement). Test : mêmes scénarios, graines et horloge logique en format 1 et 2 dans les quatre organisations → journaux identiques une fois les événements descriptifs retirés (affectations, destinataires, recrutements, révisions, résultats).
+
+**Atomicité.** Les opérations accompagnent `activation.finish` / `activation.lost` dans la même commande, donc la même transaction : fin et opérations sont enregistrées ensemble ou pas du tout (test d'interruption à ce point précis : rien perdu, rien en double, aucun adaptateur ni exécuteur relancé). Une fin refusée ne garde aucune opération.
+
+**Sens des opérations.** `operation` ∈ `check` | `activation`; `outcome` ∈ `completed` | `failed` | `refused` | `unavailable` | `unknown`. Seule une vérification terminée a un `result` (`pass`, `code`, `trivial`, `admissible` = réussie et non triviale). Une activation déterministe en échec n'est pas transformée en vérification : c'est une opération `activation` (`failed`, ou `unknown` si aucune réponse). Un échec technique d'une vérification embarquée est journalisé `failed` sans résultat de test ni cause inventée. Une cause n'est « établie » que si l'origine est connue et la certitude établie.
+
+**Limites.** Une activation de modèle perdue sans sortie n'est pas censée avoir exécuté de vérification; une activation déterministe perdue est relancée comme une nouvelle activation, son premier résultat restant `unknown`.

@@ -3,7 +3,7 @@
 import { LEASE_MS } from './tasks.mjs'
 import { unmet, failedMandatory } from './missions.mjs'
 import { buildContext } from './context.mjs'
-import { instrumented } from './events.mjs'
+import { instrumented, settledOperations } from './events.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { WORK } from './activations.mjs'
 import { incident } from './plan.mjs'
@@ -38,26 +38,6 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     if (changes) run('changes.record', 'engine', { activation: a.id, changes }, `changes:${mission}:${a.id}`)
   }
 
-  /**
-   * What the engine itself ran in this activation, in the journal as `operation.result`: the checks it ran (inside a production activation, or as an activation of its own), the checks
-   * it refused or could not run, and an operation that failed. One event per operation, with a key made of the activation and the rank: a call settled again records nothing twice.
-   * The time an operation took is inside the time of the activation that ran it: it is told, and never added to it.
-   */
-  function recordOperations(a, done) {
-    const standalone = !MODEL_KINDS.includes(a.kind)
-    const output = done.output ?? {}
-    const found = []
-    if (done.status !== 'ok') { if (standalone) found.push({ operation: 'check', outcome: 'failed', source: 'engine', reason: String(done.why ?? 'the operation did not end') }) }
-    else {
-      for (const c of Array.isArray(output.checks) ? output.checks : []) found.push({ operation: 'check', outcome: 'completed', result: { pass: !!c.pass, code: c.code ?? null }, command: c.command, source: c.source ?? 'engine',
-        cause: c.pass ? null : { origin: c.origin, certainty: c.certainty, signals: c.signals }, resources: { durationMs: c.ms } })
-      const said = Array.isArray(output.operations) ? output.operations : []
-      found.push(...said)
-      if (output.unavailable && !said.some(o => o.outcome === 'refused')) found.push({ operation: 'check', outcome: 'unavailable', source: 'engine', reason: String(output.unavailable) })
-    }
-    for (const [i, o] of found.entries()) run('operation.record', 'engine', { ...o, scope: standalone ? 'standalone' : 'embedded', activation: a.id, task: a.task ?? null, revision: a.revision ?? null }, `op:${mission}:${a.id}:${i}`)
-  }
-
   /** A call that says it can not go on: the task waits, and the request goes up, sideways or to the user. */
   function block(a, task, token, reason) {
     if (!run('task.block', a.agent, { task: task.id, token, reason }, `block:${mission}:${a.id}`).ok) return
@@ -74,8 +54,9 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     const task = a.task ? view().task(a.task) : null
     const held = task?.lease?.agent === a.agent && task.revision === a.revision ? task.lease.token : null
     observe(a)
-    run('activation.finish', 'engine', { activation: a.id, outcome: done.status, usage: done.usage ?? null, verdict: done.output?.verdict }, `finish:${mission}:${a.id}`)
-    if (instrumented(view())) recordOperations(a, done)
+    // What the engine ran goes with the end of the activation, in the same command (see settledOperations)
+    const ops = instrumented(view()) ? settledOperations(a, done) : undefined
+    run('activation.finish', 'engine', { activation: a.id, outcome: done.status, usage: done.usage ?? null, verdict: done.output?.verdict, ...ops ? { operations: ops } : {} }, `finish:${mission}:${a.id}`)
     if (done.status !== 'ok') return
     const output = done.output ?? {}
     const after = a.follow?.then
@@ -149,8 +130,10 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     for (const a of view().inFlight()) {
       const status = adapter.probe(a.id)
       if (status === 'ended') observe(a)
-      if (status === 'ended') run('activation.finish', 'engine', { activation: a.id, outcome: 'ended', usage: null }, `finish:${mission}:${a.id}`)
-      else if (status === 'unknown' && a.state === 'running') run('activation.lost', 'engine', { activation: a.id, reason: 'no handle' }, `lost:${mission}:${a.id}`)
+      // The call is over (or gone) and what it found was never seen: for a deterministic one that is said, as unknown. A model call may or may not have run a check: nothing is claimed.
+      const gone = !MODEL_KINDS.includes(a.kind) && instrumented(view()) ? { operations: [{ operation: 'activation', action: a.action, outcome: 'unknown', source: 'engine', scope: 'standalone', task: a.task ?? null, revision: a.revision ?? null, reason: 'the activation ended while the engine was not watching: what it found was not recovered' }] } : {}
+      if (status === 'ended') run('activation.finish', 'engine', { activation: a.id, outcome: 'ended', usage: null, ...gone }, `finish:${mission}:${a.id}`)
+      else if (status === 'unknown' && a.state === 'running') run('activation.lost', 'engine', { activation: a.id, reason: 'no handle', ...gone }, `lost:${mission}:${a.id}`)
     }
   }
 
@@ -195,7 +178,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       if (!leased.ok) return leased.why
       token = view().task(request.task).lease.token
     }
-    const activation = `act-${engine.lastSeq() + 1}`
+    // the position among the events that decide: an identifier does not change because the journal also describes
+    const activation = `act-${engine.logicalSeq() + 1}`
     const { thread, then, ...asked } = request
     // The route is chosen here, the same way for every mode; a strategy only says that a model is needed.
     let routing = null

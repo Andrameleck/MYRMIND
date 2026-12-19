@@ -3,7 +3,7 @@
 // A format number is carried by the payload (`format`); an event without one is format 1, which is what every older journal holds. A newer format only ADDS optional fields, so a
 // reader of an older one is not broken and an older journal is read by the newer code as it is. Nothing is rewritten. A field a mechanism can not state is `null` with a reason, never invented.
 // Every event type has a projection in core/state.mjs (these two have an empty one): an event without one would break the replay.
-import { need, text, int } from './validate.mjs'
+import { need, text } from './validate.mjs'
 import { hash } from './util.mjs'
 
 /** The events of ADAPTIVE (§17): their current format, and what each format added to the one before. */
@@ -27,45 +27,94 @@ export const instrumented = state => Number(state?.params?.journalFormat ?? 1) >
 /** The format an event was written in: the one it says, else the first (every event of an older journal). */
 export const formatOf = event => Number.isInteger(event?.payload?.format) && event.payload.format > 0 ? event.payload.format : 1
 
-export const OPERATIONS = ['check']
-export const OUTCOMES = ['completed', 'failed', 'refused', 'unavailable']
+/** `check`: a command the engine ran (or refused, or could not run) on a copy of the project. `activation`: a deterministic activation of the engine that ended without telling what it did,
+ *  which is not the same as a check: it says nothing about the work. */
+export const OPERATIONS = ['check', 'activation']
+export const OUTCOMES = ['completed', 'failed', 'refused', 'unavailable', 'unknown']
 export const SCOPES = ['standalone', 'embedded']
 export const ORIGINS = ['product', 'environment', 'unknown']
 export const CERTAINTIES = ['established', 'uncertain', 'unknown']
+/** An operation that did not run to a finding has none. */
+const NO_RESULT = ['failed', 'refused', 'unavailable', 'unknown']
 
 /**
- * What a deterministic operation did, in the journal.
+ * One `operation.result`, from what the engine says it did. Used by the command `operation.record` and by the commands that end an activation (`activation.finish`, `activation.lost`),
+ * so that what an activation ended with and what it ran are stored together, or neither.
+ *
  * `outcome` is about the OPERATION: `completed` it ran to an end (whatever it found: the finding is `result`), `failed` it could not be carried out, `refused` it was not run
- * (a command that holds a secret), `unavailable` it could not be run here. A refusal or an unavailable operation has NO result: none is made up.
+ * (a command that holds a secret), `unavailable` it could not be run here, `unknown` it may have run but what it found was not recovered. Only a completed operation has a result; none is made up.
+ * A passing execution is not a proof: `result.admissible` is true only for a completed pass of a command that is not trivial (`trivial` is kept as it was found).
  * `cause` tells where a failed finding comes from; what is not established is `unknown`, never guessed. `resources`: what the operation took; it happens inside an activation
  * (`accountedIn`), whose own time already contains it, so it is never added to the time of calls.
+ * @param {any} state @param {any} payload @returns {import('./validate.mjs').Change}
  */
+export function operationChange(state, payload) {
+  need(OPERATIONS.includes(payload.operation), `operation: one of ${OPERATIONS.join(', ')}`)
+  need(OUTCOMES.includes(payload.outcome), `operation: outcome is one of ${OUTCOMES.join(', ')}`)
+  need(SCOPES.includes(payload.scope), `operation: scope is one of ${SCOPES.join(', ')}`)
+  const activation = text(payload.activation, 'activation')
+  need(state.activation(activation), 'operation: unknown activation')
+  const ran = payload.outcome === 'completed'
+  need(!ran || typeof payload.result?.pass === 'boolean', 'operation: a completed operation says what it found')
+  need(ran || payload.result === undefined || payload.result === null, 'operation: an operation that did not run has no result')
+  need(payload.operation === 'check' || !ran, 'operation: only a check has a finding')
+  const failed = ran && payload.result.pass === false
+  const origin = failed ? (ORIGINS.includes(payload.cause?.origin) ? payload.cause.origin : 'unknown') : null
+  const certainty = failed ? (CERTAINTIES.includes(payload.cause?.certainty) ? payload.cause.certainty : 'unknown') : null
+  const reason = ran ? null : text(payload.reason, 'reason').slice(0, 300)
+  const ms = Number.isFinite(payload.resources?.durationMs) && payload.resources.durationMs >= 0 ? payload.resources.durationMs : null
+  const trivial = ran ? payload.result.trivial === true : null
+  const admissible = ran ? payload.result.pass === true && !trivial : null
+  return { type: 'operation.result', version: 1, payload: {
+    format: 1, operation: payload.operation, scope: payload.scope, outcome: payload.outcome, activation, task: payload.task ?? null, revision: payload.revision ?? null,
+    action: typeof payload.action === 'string' ? payload.action : null,
+    result: ran ? { pass: payload.result.pass, code: Number.isInteger(payload.result.code) ? payload.result.code : null, trivial, admissible,
+      ...(admissible ? {} : { inadmissibleBecause: failed ? 'the check failed' : 'the command is trivial: it shows nothing about the work' }) } : null,
+    cause: failed ? { origin, certainty, established: certainty === 'established' && origin !== 'unknown', signals: Array.isArray(payload.cause?.signals) ? payload.cause.signals.slice(0, 8).map(String) : [] } : null,
+    reason, source: ['author', 'person', 'engine'].includes(payload.source) ? payload.source : null,
+    // the command is not repeated here (it is in `check.recorded`, and a command that holds a secret is never kept): only a short fingerprint, taken by the caller, when it ran
+    commandRef: ran && typeof payload.commandRef === 'string' ? payload.commandRef.slice(0, 12) : null,
+    resources: { durationMs: ms, source: ms === null ? null : 'measured', accountedIn: activation, additive: false, tokens: null, tokensReason: 'a deterministic operation uses no model',
+      ...(ms === null ? { unavailable: 'the duration was not measured' } : {}) },
+  } }
+}
+
+/** The operations an activation ended with, as events: nothing when the journal is not of format 2. @param {any} state @param {string} activation @param {any} operations */
+export function endedWith(state, activation, operations) {
+  if (!instrumented(state) || operations === undefined || operations === null) return []
+  need(Array.isArray(operations) && operations.length <= 50, 'operations: a list of at most 50')
+  return operations.map(o => operationChange(state, { ...o, activation }))
+}
+
+
+/**
+ * What the engine ran in an activation, as the operations that go with its end: the checks it ran (inside a production activation, or as an activation of its own), the checks it refused
+ * or could not run, a technical failure, and, for a deterministic activation that ended without telling, that what it found is unknown. Pure: it reads the activation and what it returned.
+ * Nothing is made up. A check that did not run has no result; a deterministic activation that fails is NOT turned into a check (nothing says a command was run): it is an `activation`
+ * operation, failed or unknown; the triviality of a command is kept as the adapter found it.
+ * @param {{kind?: string, action?: string, task?: string | null, revision?: number | null}} a @param {{status: string, why?: string, output?: any}} done
+ */
+export function settledOperations(a, done) {
+  const standalone = !['cognitive', 'hybrid'].includes(String(a.kind ?? 'cognitive'))
+  const output = done.output ?? {}
+  const found = []
+  if (done.status !== 'ok') {
+    if (standalone) found.push({ operation: 'activation', action: a.action, outcome: done.status === 'error' ? 'failed' : 'unknown', source: 'engine',
+      reason: done.status === 'error' ? String(done.why ?? 'the activation failed') : `the activation ended without an answer (${done.status}): what it found was not recovered` })
+  } else {
+    for (const c of Array.isArray(output.checks) ? output.checks : []) found.push({ operation: 'check', outcome: 'completed', result: { pass: !!c.pass, code: c.code ?? null, trivial: c.trivial === true },
+      commandRef: typeof c.command === 'string' ? hash(c.command).slice(0, 12) : null, source: c.source ?? 'engine', cause: c.pass ? null : { origin: c.origin, certainty: c.certainty, signals: c.signals }, resources: { durationMs: c.ms } })
+    const said = Array.isArray(output.operations) ? output.operations : []
+    found.push(...said)
+    if (output.unavailable && !said.some(o => o.outcome === 'refused')) found.push({ operation: 'check', outcome: 'unavailable', source: 'engine', reason: String(output.unavailable) })
+  }
+  return found.map(o => ({ ...o, scope: standalone ? 'standalone' : 'embedded', task: a.task ?? null, revision: a.revision ?? null }))
+}
+
 export const eventCommands = {
   'operation.record'({ state, payload, author }) {
     need(author === 'engine', 'operation: only the engine records what it ran')
-    need(OPERATIONS.includes(payload.operation), `operation: one of ${OPERATIONS.join(', ')}`)
-    need(OUTCOMES.includes(payload.outcome), `operation: outcome is one of ${OUTCOMES.join(', ')}`)
-    need(SCOPES.includes(payload.scope), `operation: scope is one of ${SCOPES.join(', ')}`)
-    const activation = text(payload.activation, 'activation')
-    need(state.activation(activation), 'operation: unknown activation')
-    const ran = payload.outcome === 'completed'
-    need(!ran || typeof payload.result?.pass === 'boolean', 'operation: a completed operation says what it found')
-    need(ran || payload.result === undefined || payload.result === null, 'operation: an operation that did not run has no result')
-    const failed = ran && payload.result.pass === false
-    const origin = failed ? (ORIGINS.includes(payload.cause?.origin) ? payload.cause.origin : 'unknown') : null
-    const certainty = failed ? (CERTAINTIES.includes(payload.cause?.certainty) ? payload.cause.certainty : 'unknown') : null
-    const reason = ran ? null : text(payload.reason, 'reason').slice(0, 300)
-    const ms = Number.isFinite(payload.resources?.durationMs) && payload.resources.durationMs >= 0 ? payload.resources.durationMs : null
-    return [{ type: 'operation.result', version: 1, payload: {
-      format: 1, operation: payload.operation, scope: payload.scope, outcome: payload.outcome, activation, task: payload.task ?? null, revision: payload.revision ?? null,
-      result: ran ? { pass: payload.result.pass, code: Number.isInteger(payload.result.code) ? payload.result.code : null } : null,
-      cause: failed ? { origin, certainty, established: certainty === 'established' && origin !== 'unknown', signals: Array.isArray(payload.cause?.signals) ? payload.cause.signals.slice(0, 8).map(String) : [] } : null,
-      reason, source: ['author', 'person', 'engine'].includes(payload.source) ? payload.source : null,
-      // the command is not repeated here (it is in `check.recorded`, and a command that holds a secret is never kept): only a short fingerprint, when it ran
-      commandRef: ran && typeof payload.command === 'string' ? hash(payload.command).slice(0, 12) : null,
-      resources: { durationMs: ms, source: ms === null ? null : 'measured', accountedIn: activation, additive: false, tokens: null, tokensReason: 'a deterministic operation uses no model',
-        ...(ms === null ? { unavailable: 'the duration was not measured' } : {}) },
-    } }]
+    return [operationChange(state, payload)]
   },
 }
 

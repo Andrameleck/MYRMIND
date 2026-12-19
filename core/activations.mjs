@@ -4,6 +4,7 @@ import { notEnforced } from './permissions.mjs'
 import { eligibility, KINDS } from './router.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { need, id, text, number, list } from './validate.mjs'
+import { endedWith } from './events.mjs'
 import { SOURCES, HARDWARE } from './measures.mjs'
 
 const ACTIONS = ['explore', 'produce', 'verify', 'repair', 'consolidate', 'reply', 'discuss', 'organize', 'integrate', 'steer', 'decide', 'split']
@@ -77,7 +78,7 @@ export const activationCommands = {
   'activation.lost'({ state, payload }) {
     const a = open(state, payload.activation)
     need(a.state === 'running', 'activation: already unknown')
-    return [{ type: 'activation.lost', version: 1, payload: { activation: a.id, reason: text(payload.reason ?? 'no handle', 'reason') } }]
+    return [{ type: 'activation.lost', version: 1, payload: { activation: a.id, reason: text(payload.reason ?? 'no handle', 'reason') } }, ...endedWith(state, a.id, payload.operations)]
   },
 
   'activation.finish'({ state, payload }) {
@@ -96,7 +97,9 @@ export const activationCommands = {
     /** @type {import('./validate.mjs').Change[]} */
     const out = [{ type: 'activation.finished', version: 1, payload: {
       activation: a.id, outcome: payload.outcome, usage, measured: measured !== null, charged: measured ?? a.estimate,
-      verdict: (a.action === 'verify' || a.action === 'integrate') && payload.outcome === 'ok' && ['pass', 'fail'].includes(payload.verdict) ? payload.verdict : null } }]
+      verdict: (a.action === 'verify' || a.action === 'integrate') && payload.outcome === 'ok' && ['pass', 'fail'].includes(payload.verdict) ? payload.verdict : null } },
+      // what the activation ran is stored with its end, in the same transaction: an interruption can not keep one and lose the other
+      ...endedWith(state, a.id, payload.operations)]
     const task = a.task ? state.task(a.task) : null
     // A call that failed gives its task back; a quota or a vanished process is not the fault of the task.
     if (task && WORK.includes(a.action) && payload.outcome !== 'ok' && task.lease?.agent === a.agent && task.revision === a.revision) {

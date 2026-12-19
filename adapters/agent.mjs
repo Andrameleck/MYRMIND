@@ -329,6 +329,10 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const wanted = String(answer.check ?? '').trim().slice(0, 300)
     if (!test && wanted && delivery.length && call.task && confined() && !abort.signal.aborted) {
       const done = await tests(`${call.activation}-check`, wanted).catch(error => {
+        if (!(/** @type {any} */ (error)?.refused)) {
+          // A technical failure of the check (the sandbox, the copy): no result of any test, and it is not hidden. The reason is scrubbed by the engine.
+          operations.push({ operation: 'check', outcome: 'failed', source: 'author', reason: `the check could not be carried out: ${String(error?.message ?? error).slice(0, 200)}` })
+        }
         if (/** @type {any} */ (error)?.refused) {
           onEvent({ type: 'warning', text: 'the check proposed holds a secret: it was refused and not run' })
           // Said in the journal too (operation.result): that a check was refused, never what it said, and no result of any kind.

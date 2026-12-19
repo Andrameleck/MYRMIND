@@ -24,7 +24,7 @@ vscode/engine/
 vscode/LICENSE
 dsh/agents.patch.yml
 
-# Demos and mission outputs live outside the repository (curia-demos/).
+# Demos and mission outputs live outside the repository (myrmind-demos/).
 # A mission that writes in the repository does so in demos/<name>/, never at the root.
 demos/
 coeur-de-jade/

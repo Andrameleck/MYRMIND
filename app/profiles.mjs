@@ -1,5 +1,5 @@
 // Profiles of agents: the usual roles of a team (app/roles.json) and those the user defines or adjusts
-// (~/.config/curia/profiles.json, by id). The strategies that plan (team, hive, delegation) give the sheet of roles to the
+// (~/.config/myrmind/profiles.json, by id). The strategies that plan (team, hive, delegation) give the sheet of roles to the
 // agent that organises; a profile can only describe a post, it grants no right, no budget and no model.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

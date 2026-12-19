@@ -1,4 +1,4 @@
-// Agent skills: the bundled ones (vendor/mattpocock-skills) and the user's own, one folder each in ~/.config/curia/skills.
+// Agent skills: the bundled ones (vendor/mattpocock-skills) and the user's own, one folder each in ~/.config/myrmind/skills.
 // Every agent of every mode sees the catalogue (name and one line) and may ask for the text of a skill, as it asks for a
 // file of the project; the clients with tools of their own also find them in their login folder (link), as before.
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, unlinkSync } from 'node:fs'

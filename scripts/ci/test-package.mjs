@@ -17,7 +17,7 @@ for (const old of ['forum', 'lib', 'plugins', 'dsh', 'config', 'scripts']) asser
 for (const old of ['session.js', 'solo.js', 'setup.js', 'experimental.js', 'root.txt']) assert.ok(!existsSync(join(ext, old)), `${old} is not shipped`)
 assert.ok(existsSync(join(engine, 'vendor', 'mattpocock-skills', '.claude-plugin', 'plugin.json')), 'the bundled skills are shipped')
 assert.ok(!existsSync(join(engine, 'node_modules')) && !manifest.dependencies, 'no dependency')
-assert.deepEqual(manifest.contributes.commands.map(c => c.command), ['curia.open'], 'one command')
+assert.deepEqual(manifest.contributes.commands.map(c => c.command), ['myrmind.open'], 'one command')
 assert.ok(!JSON.stringify(manifest.contributes.configuration).includes('experimental'), 'no experimental switch')
 assert.ok(!JSON.stringify(manifest).includes('newCore'))
 

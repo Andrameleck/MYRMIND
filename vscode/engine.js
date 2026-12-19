@@ -17,7 +17,7 @@ function findNode(wanted) {
       if (major > 22 || (major === 22 && minor >= 13)) return file
     } catch {}
   }
-  throw new Error('MYRMIND needs Node.js 22.13 or later (setting “curia.node”).')
+  throw new Error('MYRMIND needs Node.js 22.13 or later (setting “myrmind.node”).')
 }
 
 /** Declared accesses, with the login directory MYRMIND keeps for itself when none is given. */
@@ -47,13 +47,12 @@ function call(node, engine, request, onEvent = () => {}) {
   return { done, stop: () => child.kill('SIGTERM'), pause: () => child.kill('SIGUSR2') }
 }
 
-/** A setting of the extension. The first versions kept them under curia.experimental.*: they are still read, never the other way. */
+/** A setting of the extension. It was called "curia" until 0.4.0 and kept under curia.experimental.* before: the old names are still read when the person set
+ *  them, never written, and the new name wins. */
 function setting(vscode, key) {
-  const now = vscode.workspace.getConfiguration('curia').inspect(key)
-  const set = now && (now.globalValue ?? now.workspaceValue ?? now.workspaceFolderValue)
-  if (set !== undefined) return set
-  const old = vscode.workspace.getConfiguration('curia.experimental').inspect(key)
-  return old && (old.globalValue ?? old.workspaceValue ?? old.workspaceFolderValue) !== undefined ? (old.globalValue ?? old.workspaceValue ?? old.workspaceFolderValue) : now?.defaultValue
+  const userSet = section => { const x = vscode.workspace.getConfiguration(section).inspect(key); return x && (x.globalValue ?? x.workspaceValue ?? x.workspaceFolderValue) }
+  for (const section of ['myrmind', 'curia', 'curia.experimental']) { const found = userSet(section); if (found !== undefined) return found }
+  return vscode.workspace.getConfiguration('myrmind').inspect(key)?.defaultValue
 }
 
 module.exports = { findNode, accessesOf, call, setting }

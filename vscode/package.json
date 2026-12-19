@@ -1,5 +1,5 @@
 {
-  "name": "curia",
+  "name": "myrmind",
   "displayName": "MYRMIND",
   "description": "MYRMIND — orchestrate AI agents on your project: Solo, Delegation, Team and Hive, one engine with proofs, a journal and a shared memory",
   "icon": "media/logo.png",
@@ -7,7 +7,7 @@
     "AI",
     "Other"
   ],
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "Andrameleck",
   "preview": true,
   "license": "AGPL-3.0-only",
@@ -25,7 +25,7 @@
   "contributes": {
     "commands": [
       {
-        "command": "curia.open",
+        "command": "myrmind.open",
         "title": "MYRMIND: Open",
         "icon": "$(organization)"
       }
@@ -33,17 +33,17 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "curia",
+          "id": "myrmind",
           "title": "MYRMIND",
           "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
-      "curia": [
+      "myrmind": [
         {
           "type": "webview",
-          "id": "curia.view",
+          "id": "myrmind.view",
           "name": "Orchestrator"
         }
       ]
@@ -51,13 +51,13 @@
     "configuration": {
       "title": "MYRMIND",
       "properties": {
-        "curia.root": {
+        "myrmind.root": {
           "type": "string",
           "default": "",
           "scope": "machine",
           "description": "Optional: path of a cloned MYRMIND repository, used instead of the engine installed by the extension"
         },
-        "curia.accesses": {
+        "myrmind.accesses": {
           "type": "array",
           "default": [],
           "scope": "machine",
@@ -114,7 +114,7 @@
           },
           "markdownDescription": "Optional: model accesses declared by hand, which take the place of those of the configuration (MYRMIND view → Settings). Leave empty to use the providers and models you configured there."
         },
-        "curia.modality": {
+        "myrmind.modality": {
           "type": "string",
           "enum": [
             "auto",
@@ -126,13 +126,13 @@
           "scope": "machine",
           "markdownDescription": "How a model acts. `managed`: it only proposes, MYRMIND executes. `native`: the client's own tools, in a private copy of the project inside MYRMIND's sandbox. `hybrid`: its tools to look around, MYRMIND to change. `auto`: the router chooses among what each access offers (`modalities` of an access)."
         },
-        "curia.routing": {
+        "myrmind.routing": {
           "type": "object",
           "default": {},
           "scope": "machine",
           "markdownDescription": "Routing policy: `policy` is `first`, `fixed` (with `fixed`: an access or configuration id), `multi` or `adaptive`. Eligibility (capabilities, confinement, budget) always comes first."
         },
-        "curia.sessions": {
+        "myrmind.sessions": {
           "type": "string",
           "enum": [
             "stateless",
@@ -143,31 +143,31 @@
           "scope": "machine",
           "description": "Whether an agent continues its provider session (stateful) or each call is told where things stand (stateless)."
         },
-        "curia.cognition": {
+        "myrmind.cognition": {
           "type": "object",
           "default": {},
           "scope": "machine",
           "markdownDescription": "Who decides the organisation: for `team`, `hive` and `delegation`, `rules` (deterministic only), `adaptive` (a model is asked when the situation is unclear, the default) or `always`. Also `maxSteers`, `maxDecisions`."
         },
-        "curia.delegation": {
+        "myrmind.delegation": {
           "type": "object",
           "default": {},
           "scope": "machine",
           "markdownDescription": "Weights of the estimate of what delegation saves: `timeValue`, `setup`; `direct: false` forces delegation."
         },
-        "curia.budget": {
+        "myrmind.budget": {
           "type": "object",
           "default": {},
           "scope": "machine",
           "markdownDescription": "Caps of one mission: `tokens` (weighted), `maxModelCalls`, `maxActivations`, `maxConcurrent`."
         },
-        "curia.node": {
+        "myrmind.node": {
           "type": "string",
           "default": "",
           "scope": "machine",
           "description": "Path of Node.js 22.13 or later, if the one on the PATH is older."
         },
-        "curia.approval": {
+        "myrmind.approval": {
           "type": "string",
           "enum": [
             "costly",

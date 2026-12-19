@@ -48,7 +48,7 @@ the profiles agents are built from, and read the quotas of your Codex and Claude
 
 ## What the extension writes
 
-Your settings in `~/.config/curia/` (keys in a file only you can read), logins of its own under `~/.local/share/myrmind/`,
+Your settings in `~/.config/myrmind/` (keys in a file only you can read), logins of its own under `~/.local/share/myrmind/`,
 and the memory of each project where you decided. Nothing else, and nothing in a project before you answer.
 
 Source and documentation: <https://github.com/Andrameleck/MYRMIND> — AGPL-3.0.

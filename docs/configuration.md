@@ -1,6 +1,6 @@
 # Configuration
 
-Everything you set is in the view, **Settings** (the gear), and kept in `~/.config/curia/` — never in a project, never
+Everything you set is in the view, **Settings** (the gear), and kept in `~/.config/myrmind/` — never in a project, never
 in Git:
 
 | File | Contents |
@@ -41,7 +41,7 @@ itself); the equivalence here is deliberately stricter.
 
 ## Your own skills
 
-A skill is a folder with a `SKILL.md`. **Add a skill** copies the folder to `~/.config/curia/skills/`; yours replaces an
+A skill is a folder with a `SKILL.md`. **Add a skill** copies the folder to `~/.config/myrmind/skills/`; yours replaces an
 included one with the same name. Every agent of every mode sees the list and can read any skill with `skill:<name>`.
 
 ## Quotas
@@ -51,7 +51,7 @@ An API is billed by use and has no gauge.
 
 ## Mission settings (VS Code settings, "MYRMIND")
 
-`curia.budget` (weighted tokens, model calls, activations, simultaneous calls), `curia.routing`, `curia.modality`, `curia.approval` (whether the plan of a team or hive is shown before it runs: costly, always, never),
-`curia.sessions`, `curia.cognition` (who decides the organisation: rules, adaptive, always), `curia.delegation`,
-`curia.node`, `curia.root`, and `curia.accesses` to declare accesses by hand instead of using the
-configuration. The earlier names `curia.experimental.*` are still read.
+`myrmind.budget` (weighted tokens, model calls, activations, simultaneous calls), `myrmind.routing`, `myrmind.modality`, `myrmind.approval` (whether the plan of a team or hive is shown before it runs: costly, always, never),
+`myrmind.sessions`, `myrmind.cognition` (who decides the organisation: rules, adaptive, always), `myrmind.delegation`,
+`myrmind.node`, `myrmind.root`, and `myrmind.accesses` to declare accesses by hand instead of using the
+configuration. The earlier names `curia.*` (up to 0.4.0) and `curia.experimental.*` are still read; the folder `~/.config/curia/` is copied once to `~/.config/myrmind/` and left untouched.

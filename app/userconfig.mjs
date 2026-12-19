@@ -1,5 +1,5 @@
 // What the user configures once for every project: providers (subscription accounts and API servers), models, the
-// orchestrator, the permission level. One file, ~/.config/curia/config.json, with no secret in it (a key goes to the key
+// orchestrator, the permission level. One file, ~/.config/myrmind/config.json, with no secret in it (a key goes to the key
 // store, app/keys.mjs). The single core reads it as `accesses`. The file of the original extension is read to migrate, never
 // changed or removed.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'

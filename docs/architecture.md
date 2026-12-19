@@ -26,7 +26,7 @@ VS Code view ──► extension (vscode/) ──► engine process (app/cli.mjs
 | Where | What |
 |---|---|
 | the memory of the project (`.myrmind/` or outside, your choice) | database, knowledge, conversations, attachments, scratch, backups; private by default |
-| `~/.config/curia/` | configuration, keys, skills, profiles (never in a project) |
+| `~/.config/myrmind/` | configuration, keys, skills, profiles (never in a project) |
 | `~/.local/share/myrmind/` | registry of memories, logins of MYRMIND's own |
 
 Nothing is created in a project before you answer the consent question. Two clones of a repository never share a memory

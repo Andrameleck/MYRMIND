@@ -10,8 +10,8 @@ function activate(context) {
   const defaultRoot = () => { try { return fs.readFileSync(path.join(__dirname, 'root.txt'), 'utf8').trim() } catch { return '' } }
   const bundled = () => (fs.existsSync(path.join(__dirname, 'engine', 'app', 'cli.mjs')) ? path.join(__dirname, 'engine') : '')
   const engine = () => {
-    const root = vscode.workspace.getConfiguration('curia').get('root') || defaultRoot() || bundled()
-    if (!root || !fs.existsSync(path.join(root, 'app', 'cli.mjs'))) throw new Error('MYRMIND engine not found: reinstall the extension, or set “curia.root” to the repository')
+    const root = vscode.workspace.getConfiguration('myrmind').get('root') || vscode.workspace.getConfiguration('curia').get('root') || defaultRoot() || bundled()
+    if (!root || !fs.existsSync(path.join(root, 'app', 'cli.mjs'))) throw new Error('MYRMIND engine not found: reinstall the extension, or set “myrmind.root” to the repository')
     return root
   }
   const memory = require('./memory').create({ engine })
@@ -19,12 +19,12 @@ function activate(context) {
   let tab
 
   context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider('curia.view', {
+    vscode.window.registerWebviewViewProvider('myrmind.view', {
       resolveWebviewView(view) { const detach = panel.attach(view.webview); view.onDidDispose(detach) },
     }, { webviewOptions: { retainContextWhenHidden: true } }),
-    vscode.commands.registerCommand('curia.open', () => {
+    vscode.commands.registerCommand('myrmind.open', () => {
       if (tab) return tab.reveal()
-      tab = vscode.window.createWebviewPanel('curia', 'MYRMIND', vscode.ViewColumn.One, { retainContextWhenHidden: true })
+      tab = vscode.window.createWebviewPanel('myrmind', 'MYRMIND', vscode.ViewColumn.One, { retainContextWhenHidden: true })
       const detach = panel.attach(tab.webview)
       tab.onDidDispose(() => { detach(); tab = undefined })
     }),

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the self-contained extension (the engine inside it): dist/curia-<version>.vsix
+# Build the self-contained extension (the engine inside it): dist/myrmind-<version>.vsix
 # The engine is only what the single core needs: core, strategies, adapters, app and the bundled skills. No dependency.
 # Set MYRMIND_OUT to build elsewhere (a folder): nothing is published by this script.
 set -euo pipefail
@@ -22,4 +22,4 @@ mkdir -p "vscode/engine/$SKILLS"
 cp -r "$SKILLS/LICENSE" "$SKILLS/.claude-plugin" "$SKILLS/skills" "vscode/engine/$SKILLS/"
 VERSION="$(node -p 'require("./vscode/package.json").version')"
 cd vscode
-npx --yes @vscode/vsce package --allow-missing-repository -o "$OUT/curia-$VERSION.vsix"
+npx --yes @vscode/vsce package --allow-missing-repository -o "$OUT/myrmind-$VERSION.vsix"

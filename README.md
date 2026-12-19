@@ -92,7 +92,7 @@ yours ([configuration.md](docs/configuration.md#your-own-skills)).
 - No measured benefit, on quality or tokens.
 - Native clients (Codex, Claude) work in a private copy of the project; what they changed is compared with the original and only what a task may write is kept.
 - The API backend speaks four protocols (chat completions, OpenAI responses, Anthropic messages, Google generative AI); the key is read from the environment and sent in a header, never in an address.
-- Credentials of subscriptions are never extracted or copied; API keys stay outside the repository and the project (`~/.config/curia/keys.env`).
+- Credentials of subscriptions are never extracted or copied; API keys stay outside the repository and the project (`~/.config/myrmind/keys.env`).
 - The view has been exercised against a stand-in for VS Code and two real runs of the adapter; it is young.
 
 ## Licence

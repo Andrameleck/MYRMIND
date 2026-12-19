@@ -7,7 +7,7 @@ import { allowed, proven, METHODS } from './validation.mjs'
 import { canonical } from './util.mjs'
 import { Reject, need, id, text, list, int, number } from './validate.mjs'
 import { KINDS as LOOP_KINDS, checkHistory } from './loop.mjs'
-import { proofOf } from './observations.mjs'
+import { judgedOrigin, originOfChecks, proofOf } from './observations.mjs'
 
 export const LEASE_MS = 120000
 const MAX_ATTEMPTS = 3
@@ -41,13 +41,12 @@ function release(task, counts) {
  * checks of this revision, and when they disagree or none was diagnosed it stays unknown. A refusal by another agent or by the person is a judgement of the deliverable.
  * A success has no origin. Nothing is guessed.
  */
-function failureOrigin({ db, mission, task, method, passed }) {
+function failureOrigin({ db, mission, task, method, passed, claim }) {
   if (passed || method === 'self') return { origin: null, certainty: null }
-  if (method !== 'test') return { origin: 'product', certainty: 'judged' }
   const failed = checkHistory(db, mission, task.id).filter(c => c.revision === task.revision && !c.pass && !c.trivial)
-  const origins = new Set(failed.map(c => c.origin ?? 'unknown'))
-  if (origins.size === 1 && failed.every(c => c.certainty === 'established')) return { origin: [...origins][0], certainty: 'established' }
-  return { origin: 'unknown', certainty: 'uncertain' }
+  if (method === 'test') return failed.length ? originOfChecks(failed) : { origin: 'unknown', certainty: 'uncertain' }
+  // A refusal by a reviewer or the person is recorded whatever it says; it is blamed on the product only when it says so with grounds.
+  return judgedOrigin({ ...claim, established: failed.length ? originOfChecks(failed) : null })
 }
 
 /** Refused deliveries and failed calls of one agent on one task. Attempts are counted whatever the origin: this is a limit on tries, not an estimate of competence. */
@@ -299,7 +298,7 @@ export const taskCommands = {
     const observed = task.model ? [{ type: 'competency.observed', version: task.revision, payload: {
       agent: task.producer, model: task.model, domain: task.domain, difficulty: task.difficulty, ok: passed,
       quality: payload.quality === undefined ? null : number(payload.quality, 'quality', 0), method, task: task.id, revision: task.revision,
-      proof: proofOf(method), ...failureOrigin({ db, mission, task, method, passed }), activation: typeof payload.execution === 'string' ? payload.execution : null } }] : []
+      proof: proofOf(method), ...failureOrigin({ db, mission, task, method, passed, claim: { origin: payload.origin, rationale: payload.rationale } }), activation: execution } }] : []
     if (passed) {
       /** @type {import('./validate.mjs').Change[]} */
       const out = [{ type: 'task.accepted', version: task.revision, payload: { task: task.id, proof: { method, reviewer: author, evidence, execution, revision: task.revision } } }, ...observed, ...method === 'test' ? resultClaim(db, { state, task, mission, execution }) : []]

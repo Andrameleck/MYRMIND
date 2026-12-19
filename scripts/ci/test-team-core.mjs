@@ -61,7 +61,9 @@ test('only a strict competence forbids; required, declared and observed stay apa
   assert.equal(entry.declared.hydrology, 0.85)
   assert.deepEqual(entry.observed, {})
   s.deliver('t1', 'h', 'a1')
-  s.ok(...s.verdict('t1', 'r', 'independent_review', 'fail'))
+  // A refusal counts against the model only when the reviewer blames the product and argues it (issue #2); the bare refusal is recorded, not counted.
+  const [type, who, refusal] = s.verdict('t1', 'r', 'independent_review', 'fail')
+  s.ok(type, who, { ...refusal, origin: 'product', rationale: 'the recession constant is applied to the wrong unit' })
   const [after] = directory(s.engine.db, s.view())
   assert.deepEqual(after.observed.hydrology, { n: 1, successes: 0 })
   assert.equal(after.declared.hydrology, 0.85)

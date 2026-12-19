@@ -100,7 +100,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       const author = test ? 'engine' : a.agent
       const method = test ? 'test' : a.agent === task.producer ? 'self' : 'independent_review'
       run('task.verdict', author, { task: a.task, revision: a.revision, method, execution: a.id, verdict: done.output.verdict,
-        evidence: done.output.evidence, artifacts: task.result?.artifacts }, `verdict:${mission}:${a.id}`)
+        evidence: done.output.evidence, artifacts: task.result?.artifacts, origin: done.output.origin, rationale: done.output.rationale }, `verdict:${mission}:${a.id}`)
     }
   }
 

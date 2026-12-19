@@ -4,10 +4,19 @@ import { DatabaseSync } from 'node:sqlite'
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { SCHEMA_VERSION, TABLES } from './db.mjs'
+import { backfill } from './observations.mjs'
 
 /** From a version, the step that brings the schema to the next. Each step only adds: nothing is dropped or reset. */
 export const MIGRATIONS = {
   5: db => db.exec('ALTER TABLE evidence ADD COLUMN judged TEXT'),
+  // Observations of competence keep their provenance and whether they count in an estimate. Rows are kept, never dropped: the rule of core/observations.mjs fills the new columns.
+  6: db => {
+    const have = new Set(db.prepare('PRAGMA table_info(observations)').all().map(c => String(c.name)))
+    for (const column of ["proof TEXT NOT NULL DEFAULT 'unknown'", 'origin TEXT', 'certainty TEXT', 'activation TEXT', 'counted INTEGER NOT NULL DEFAULT 1', 'excluded TEXT', 'rule INTEGER NOT NULL DEFAULT 1']) {
+      if (!have.has(column.split(' ')[0])) db.exec(`ALTER TABLE observations ADD COLUMN ${column}`)
+    }
+    backfill(db)
+  },
 }
 
 const version = db => Number(db.prepare('PRAGMA user_version').get()?.user_version)

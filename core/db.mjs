@@ -5,7 +5,7 @@ const { DatabaseSync } = await import('node:sqlite')
 
 // The version of the database schema, independent of the version of MYRMIND. A newer schema is never written by an older
 // core; an older one is migrated (core/migrate.mjs) before it is opened.
-export const SCHEMA_VERSION = 6
+export const SCHEMA_VERSION = 7
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS activations (
   started INTEGER NOT NULL, ended INTEGER, verdict TEXT, changes TEXT, follow TEXT, PRIMARY KEY (mission, id));
 CREATE TABLE IF NOT EXISTS observations (
   seq INTEGER PRIMARY KEY, mission TEXT NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL, domain TEXT NOT NULL,
-  difficulty REAL NOT NULL, ok INTEGER NOT NULL, quality REAL, method TEXT NOT NULL, task TEXT NOT NULL, revision INTEGER NOT NULL);
+  difficulty REAL NOT NULL, ok INTEGER NOT NULL, quality REAL, method TEXT NOT NULL, task TEXT NOT NULL, revision INTEGER NOT NULL,
+  proof TEXT NOT NULL DEFAULT 'unknown', origin TEXT, certainty TEXT, activation TEXT, counted INTEGER NOT NULL DEFAULT 1, excluded TEXT, rule INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS signals (
   mission TEXT NOT NULL, node TEXT NOT NULL, channel TEXT NOT NULL, value REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (mission, node, channel));
 CREATE TABLE IF NOT EXISTS population (mission TEXT PRIMARY KEY, epoch TEXT NOT NULL, target INTEGER NOT NULL, above INTEGER NOT NULL, below INTEGER NOT NULL);

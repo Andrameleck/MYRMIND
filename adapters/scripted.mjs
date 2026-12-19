@@ -60,7 +60,7 @@ export function createScripted({ clock, seed, world = {}, problem = {} }) {
     if (call.action === 'verify') {
       const right = truth.get(call.result?.artifact) === true
       const pass = right ? u('reject') >= w.falseReject : u('detect') >= w.detect
-      return { durationMs, status: 'ok', usage, output: { verdict: pass ? 'pass' : 'fail', evidence: [`check:${call.activation}`] } }
+      return { durationMs, status: 'ok', usage, output: { verdict: pass ? 'pass' : 'fail', evidence: [`check:${call.activation}`], ...pass ? {} : { origin: 'product', rationale: `scripted review of ${call.activation}: a defect of the deliverable` } } }
     }
     if (call.action === 'reply' || call.action === 'discuss' || call.action === 'organize' || call.action === 'consolidate') {
       return { durationMs, status: 'ok', usage, output: { text: `answer:${call.activation}` } }

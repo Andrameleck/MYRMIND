@@ -21,7 +21,7 @@ export const stakes = d => Math.min(2, 0.5 + (d.critical ? 0.5 : 0) + Math.min(0
 function quality(db, resource, domain, learn) {
   const prior = resource.quality ?? 0.5
   if (!learn) return prior
-  const row = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS s FROM observations WHERE model = ? AND domain = ?').get(resource.id, domain)
+  const row = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS s FROM observations WHERE model = ? AND domain = ? AND counted = 1').get(resource.id, domain)
   return (PRIOR * prior + Number(row?.s)) / (PRIOR + Number(row?.n))
 }
 

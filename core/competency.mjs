@@ -8,7 +8,8 @@ export const DEFAULT_LEVEL = 0.6
 
 export const required = task => Object.keys(task.requirements?.competencies ?? {}).length ? task.requirements.competencies : { [task.domain]: DEFAULT_LEVEL }
 
-const observed = (db, agent, domain) => db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS s FROM observations WHERE agent = ? AND domain = ?').get(agent, domain)
+// Only admissible observations enter an estimate (core/observations.mjs); the others stay on record.
+const observed = (db, agent, domain) => db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS s FROM observations WHERE agent = ? AND domain = ? AND counted = 1').get(agent, domain)
 
 /** q = (PRIOR·declared + successes) / (PRIOR + all), for this agent in this domain. */
 export function level(db, agent, domain) {
@@ -45,9 +46,11 @@ export const directory = (db, view) => view.agents.filter(a => a.role === 'membe
   agent: a.id, position: a.profile?.position, state: a.state,
   required: a.profile?.requires ?? {},
   declared: a.profile?.competencies ?? {},
-  observed: Object.fromEntries(db.prepare('SELECT domain, COUNT(*) AS n, SUM(ok) AS s FROM observations WHERE agent = ? GROUP BY domain').all(a.id).map(r => [String(r.domain), { n: Number(r.n), successes: Number(r.s) }])),
+  observed: Object.fromEntries(db.prepare('SELECT domain, COUNT(*) AS n, SUM(ok) AS s FROM observations WHERE agent = ? AND counted = 1 GROUP BY domain').all(a.id).map(r => [String(r.domain), { n: Number(r.n), successes: Number(r.s) }])),
   estimate: Object.fromEntries(Object.keys(a.profile?.competencies ?? {}).map(d => [d, level(db, a, d)])),
   load: view.tasks.filter(t => t.assignee === a.id && !['done', 'failed', 'cancelled'].includes(t.state)).length,
+  // what was seen and does not count, by reason: never hidden
+  excluded: Object.fromEntries(db.prepare('SELECT excluded AS reason, COUNT(*) AS n FROM observations WHERE agent = ? AND counted = 0 GROUP BY excluded').all(a.id).map(r => [String(r.reason), Number(r.n)])),
 }))
 
 /** Share of the requirements the team covers, and how much two vectors overlap. */

@@ -1,6 +1,8 @@
 // Projections: apply(db, event) is the only writer. It reads the event and the current rows, nothing else, so that
 // replaying the journal rebuilds the same state.
 
+import { judge, RULE } from './observations.mjs'
+
 const json = value => value === undefined ? null : JSON.stringify(value)
 const parse = text => text === null || text === undefined ? null : JSON.parse(text)
 
@@ -51,8 +53,12 @@ const appliers = {
     .run(json(p.proof), e.mission, p.task),
   'task.refused': (db, e, p) => db.prepare('UPDATE tasks SET state = ?, revision = ?, attempts = ?, result = NULL WHERE mission = ? AND id = ?')
     .run(p.state, p.revision, p.attempts, e.mission, p.task),
-  'competency.observed': (db, e, p) => db.prepare('INSERT INTO observations VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-    .run(e.seq, e.mission, p.agent, p.model, p.domain, p.difficulty, p.ok ? 1 : 0, p.quality ?? null, p.method, p.task, p.revision),
+  // Every observation is kept. `counted` says whether it enters an estimate of competence, `excluded` why not (core/observations.mjs).
+  'competency.observed': (db, e, p) => {
+    const v = judge(db, e)
+    db.prepare('INSERT INTO observations (seq, mission, agent, model, domain, difficulty, ok, quality, method, task, revision, proof, origin, certainty, activation, counted, excluded, rule) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(e.seq, e.mission, p.agent, p.model, p.domain, p.difficulty, p.ok ? 1 : 0, p.quality ?? null, p.method, p.task, p.revision, v.proof, v.origin, v.certainty, p.activation ?? null, v.counted ? 1 : 0, v.reason, RULE)
+  },
   'activation.started': (db, e, p) => db.prepare('INSERT INTO activations VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL,?,NULL,NULL,NULL,?)')
     .run(e.mission, p.activation, p.agent, p.task ?? null, p.revision ?? null, p.action, p.model, p.kind, p.estimateMs, 'running', p.estimate, e.at, json(p.follow)),
   'activation.lost': (db, e, p) => {

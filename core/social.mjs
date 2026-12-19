@@ -21,7 +21,7 @@ function addressee(db, state, author, domain, seq) {
   const others = state.agents.filter(a => a.id !== author && a.role !== 'orchestrator' && !['dormant', 'archived'].includes(a.state))
   need(others.length, 'message: no one to address')
   const rank = a => {
-    const row = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS s FROM observations WHERE agent = ? AND domain = ?').get(a.id, domain)
+    const row = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(ok), 0) AS s FROM observations WHERE agent = ? AND domain = ? AND counted = 1').get(a.id, domain)
     const load = Number(db.prepare("SELECT COUNT(*) AS n FROM messages WHERE mission = ? AND recipient = ? AND intent = 'REQUEST' AND read = 0").get(state.mission, a.id)?.n)
     return [((a.profile?.competencies?.[domain] ?? 0.5) * 4 + Number(row?.s)) / (4 + Number(row?.n)), -load, draw(state.seed, seq, a.id)]
   }

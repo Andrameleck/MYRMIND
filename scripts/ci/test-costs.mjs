@@ -11,6 +11,9 @@ import { runMission, open } from '../../app/mission.mjs'
 import { report, costCategory, COST_CATEGORY } from '../../core/measures.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
 
+/** The partition holds on every count and on every token dimension, each on its own. */
+const coherent = r => { assert.equal(r.costReconciliation.calls, true); assert.equal(r.costReconciliation.weighted, true); assert.equal(r.costReconciliation.tokens, true)
+  assert.deepEqual(Object.keys(r.costReconciliation.tokenDimensions).sort(), ['cacheRead', 'cacheWrite', 'input', 'output', 'providerContext', 'reasoning']) }
 const MODES = ['agent', 'subagents', 'squad', 'hive']
 const empty = { read: [], files: [], summary: 'done', lesson: '', blocked: '', tasks: [] }
 const project = () => { const dir = mkdtempSync(join(tmpdir(), 'myrmind-c-')); writeFileSync(join(dir, 'sum.sh'), 'echo $(( $1 - $2 ))\n'); authorise(dir); return dir }
@@ -41,7 +44,7 @@ for (const mode of MODES) {
     assert.equal(c.unknown, undefined, 'every action of this mode has a category: nothing is left unknown')
     if (mode !== 'agent') assert.ok(c.coordination?.calls >= 1, 'the organisation coordinated')
     // a partition: each call once, and what is known adds up
-    assert.deepEqual(r.costReconciliation, { calls: true, weighted: true, tokens: true })
+    coherent(r)
     assert.equal(Object.values(c).reduce((n, x) => n + x.calls, 0), r.calls)
     // per task: the repair is on the task that was repaired, and the revisions say so
     const repaired = Object.values(r.costByTask).filter(t => t.categories.repairs)
@@ -87,7 +90,69 @@ test('an unknown measure stays unknown in its category and in the total; what is
   assert.equal(c.unknown.weighted.internalTotal.value, null)
   assert.equal(r.weightedTokens.internalTotal.value, null, 'the whole is unknown as soon as one term is')
   assert.equal(r.weightedTokens.internalTotal.known, 150 + 75 + 45 + 30, 'what is known is kept, and says it is only part')
-  assert.deepEqual(r.costReconciliation, { calls: true, weighted: true, tokens: true }, 'the partition holds with missing measures too')
+  coherent(r)
   assert.deepEqual(Object.keys(r.costByTask).sort(), ['(mission)', 't1'])
   assert.equal(r.costByTask.t1.revisions, 2)
+})
+
+/** Two tokenizers, partial measures, and reasoning and cache tokens known on some calls only. */
+const mixed = () => {
+  let t = 0
+  const e = (type, payload) => ({ seq: ++t, at: 1000 + t, type, mission: 'm', payload })
+  const call = (activation, model, action, task, revision, usage) => [e('activation.started', { activation, agent: 'x', task, revision, action, kind: 'cognitive', model, estimate: 1 }), e('activation.finished', { activation, outcome: 'ok', usage })]
+  return [e('mission.created', { params: { resources: [{ id: 'a', encoding: 'enc-a' }, { id: 'b', encoding: 'enc-b' }] } }),
+    ...call('c1', 'a', 'produce', 't1', 1, { source: 'measured', input: 100, output: 10, reasoning: 40, cacheRead: 1000, cacheWrite: 20, providerContext: 7 }),
+    ...call('c2', 'b', 'produce', 't1', 2, { source: 'measured', input: 60, output: 6, cacheRead: 300 }), // reasoning, cacheWrite, providerContext unknown
+    ...call('c3', 'b', 'organize', null, null, { source: 'measured', input: 30, output: 3, reasoning: 5, cacheRead: 100, cacheWrite: 10, providerContext: 2 }),
+    ...call('c4', 'a', 'verify', 't1', 2, { source: 'measured', input: 10 })]
+}
+
+test('every token dimension is broken down and reconciled on its own, per tokenizer; unknown stays unknown; the weighting travels with the figure', () => {
+  const r = report(mixed())
+  coherent(r)
+  const prod = r.costCategories.production.tokens, rep = r.costCategories.repairs.tokens
+  assert.equal(prod['enc-a'].reasoning.value, 40, 'reasoning, known')
+  assert.equal(prod['enc-a'].cacheRead.value, 1000)
+  assert.equal(rep['enc-b'].reasoning.value, null, 'reasoning of the repair was not said: unknown, not zero')
+  assert.equal(rep['enc-b'].cacheRead.value, 300)
+  assert.equal(r.costCategories.coordination.tokens['enc-b'].reasoning.value, 5)
+  assert.equal(r.tokens['enc-b'].reasoning.value, null, 'the whole is unknown for reasoning on enc-b, though one call said it')
+  assert.equal(r.tokens['enc-b'].reasoning.known, 5)
+  assert.deepEqual(Object.keys(r.tokens).sort(), ['enc-a', 'enc-b'], 'never merged across tokenizers')
+  assert.equal(r.costCategories.verification.tokens['enc-a'].input.value, 10)
+  assert.equal(r.costCategories.verification.weighted.internalTotal.value, null, 'a verification without its output is unknown')
+  // per task, the weighting convention and the nature of the figure
+  const t1 = r.costByTask.t1.weighted
+  assert.equal(t1.policy.id, 'myrmind-weights-1')
+  assert.deepEqual(t1.policy.coefficients, { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1 })
+  assert.match(t1.internalTotalNote, /internal budget figure, not a physical measure/)
+  assert.equal(r.costByTask.t1.categories.repairs.weighted.policy.id, 'myrmind-weights-1')
+  assert.ok(r.costByTask.t1.categories.production.tokens['enc-a'].cacheRead.value === 1000)
+})
+
+test('a task, an action or a model called like a property of an object is data, not a property', () => {
+  for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    const events = journal().map(e => e.payload.task === 't1' ? { ...e, payload: { ...e.payload, task: name } } : e.payload.action === 'teleport' ? { ...e, payload: { ...e.payload, action: name } } : e)
+    const r = report(events)
+    coherent(r)
+    assert.ok(Object.hasOwn(r.costByTask, name), `${name}: a task of that name is its own group`)
+    assert.equal(r.costByTask[name].calls, 4)
+    assert.equal(r.costCategories.unknown.calls, 1, `${name}: an action of that name is unknown`)
+    assert.equal(costCategory(name), 'unknown')
+  }
+  for (const a of [undefined, null, 7, '', 'constructor', '__proto__', 'PRODUCE', {}, []]) assert.equal(costCategory(a), 'unknown', String(a))
+})
+
+test('a new attempt on the same revision after a failed call is production, never a repair: only a refusal opens a later revision', () => {
+  let t = 0
+  const e = (type, payload) => ({ seq: ++t, at: 1000 + t, type, mission: 'm', payload })
+  const events = [e('mission.created', { params: { resources: [{ id: 'a', encoding: 'enc' }] } }),
+    e('activation.started', { activation: 'c1', agent: 'x', task: 't1', revision: 1, action: 'produce', kind: 'cognitive', model: 'a', estimate: 1 }),
+    e('activation.finished', { activation: 'c1', outcome: 'error', usage: { source: 'measured', input: 10, output: 1 } }), // an environment failure, say
+    e('activation.started', { activation: 'c2', agent: 'x', task: 't1', revision: 1, action: 'produce', kind: 'cognitive', model: 'a', estimate: 1 }),
+    e('activation.finished', { activation: 'c2', outcome: 'ok', usage: { source: 'measured', input: 10, output: 1 } })]
+  const r = report(events)
+  assert.equal(r.costCategories.production.calls, 2)
+  assert.equal(r.costCategories.repairs, undefined, 'nothing says a defect was established')
+  assert.equal(r.quality.failedCalls, 1, 'the failed call is kept, and counted as failed')
 })

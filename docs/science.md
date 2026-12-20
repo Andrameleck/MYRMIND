@@ -1,6 +1,6 @@
 # Research basis and limits
 
-MYRMIND compares organisations of LLM agents. No controlled comparison of its four modes is available, and no cited study evaluated MYRMIND. The literature below motivates hypotheses; it does not establish a preferred mode. This is a focused selection, not a systematic review. See the [benchmark protocol](benchmark.md) for experiments and [modes](modes.md) for implemented behaviour.
+MYRMIND compares organisations of LLM agents. No controlled comparison of its four modes is available, and no cited study evaluated MYRMIND. The literature below motivates hypotheses; it does not establish a preferred mode. This is a focused selection, not a systematic review. See the [benchmark protocol](benchmark.md) for experiments and [modes](historique/modes.md) for implemented behaviour.
 
 ## Concepts and their implementation
 
@@ -17,7 +17,7 @@ The distinction between an executable rule and a prompt instruction matters more
 | Model routing [11] | Orchestrator selects from model profiles; Hive queue uses declared model tiers | No trained router or empirical allocation optimiser; provider diversity does not establish model diversity | Does profile-based allocation beat a fixed model at matched resources? |
 | Independent validation [1, 2] | Hive requires a different declared checker name; Team requests cross-provider review in its policy | Checker names are not authenticated; another agent may use the same model. A declared command is not executed by the server; a pass does not prove correctness | Does independent checking catch more defects than self-review with tests? |
 
-Implementation anchors: [`claimable`, `sense`, `evolve`, `check` in `forum/hive.mjs`](../forum/hive.mjs), [`forum_team` and board records in `forum/server.mjs`](../forum/server.mjs), [model profiles and tiers in `lib/config.js`](../lib/config.js), and the [enforcement table](architecture.md#enforced-or-asked). The [mode diagrams](modes.md) describe these mechanisms without implying their effectiveness.
+Implementation anchors: `claimable`, `sense`, `evolve`, `check` in `forum/hive.mjs` *(code retiré avec l'ancienne architecture)*, `forum_team` and board records in `forum/server.mjs` *(code retiré avec l'ancienne architecture)*, model profiles and tiers in `lib/config.js` *(code retiré avec l'ancienne architecture)*, and the [enforcement table](architecture.md#enforced-or-asked). The [mode diagrams](historique/modes.md) describe these mechanisms without implying their effectiveness.
 
 ## Findings and counterevidence
 

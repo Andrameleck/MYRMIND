@@ -1,6 +1,6 @@
 # Propositions d'amélioration des quatre organisations
 
-**Statut : SOLO est implémenté en 0.4.0 ([solo-boucle.md](solo-boucle.md)) ; Délégation, Team et Hive restent des propositions** (non implémentées). Rédigées après le palier 1 de MYRMIND-BENCH (une création complète d'HydroSim par organisation, `gpt-6.1-sol`, effort `low`, un run par cellule) et le lot 1 d'infrastructure. Elles restent sous les définitions de [conception-modes.md](conception-modes.md) et l'architecture de [architecture.md](architecture.md) : le cœur reste déterministe, les stratégies décident seulement, les adaptateurs exécutent, et ce qui est exigé par le code (budget, droits d'écriture, preuve, indépendance du contrôle) n'est jamais demandé par un prompt.
+**Statut : SOLO est implémenté en 0.4.0 ([solo-boucle.md](../solo-boucle.md)) ; Délégation, Team et Hive restent des propositions** (non implémentées). Rédigées après le palier 1 de MYRMIND-BENCH (une création complète d'HydroSim par organisation, `gpt-6.1-sol`, effort `low`, un run par cellule) et le lot 1 d'infrastructure. Elles restent sous les définitions de [conception-modes.md](../conception-modes.md) et l'architecture de [architecture.md](../architecture.md) : le cœur reste déterministe, les stratégies décident seulement, les adaptateurs exécutent, et ce qui est exigé par le code (budget, droits d'écriture, preuve, indépendance du contrôle) n'est jamais demandé par un prompt.
 
 ## Règles communes à toutes les propositions
 

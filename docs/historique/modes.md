@@ -1,25 +1,25 @@
 # The four modes
 
-> **Historical.** This document describes the original implementation (dsh, forum server). The four modes now run on one engine: see [conception-modes.md](conception-modes.md) and [architecture.md](architecture.md).
+> **Historical.** This document describes the original implementation (dsh, forum server). The four modes now run on one engine: see [conception-modes.md](../conception-modes.md) and [architecture.md](../architecture.md).
 
 
 MYRMIND runs one orchestrator model in one of four organisations, chosen under the message box
 (`orchestrator.mode`: `agent`, `subagents`, `squad`, `hive`; `hive` when unset, `lib/config.js:27-32`). The default says
-nothing about performance: no benchmark has compared the modes ([benchmark.md](benchmark.md)).
+nothing about performance: no benchmark has compared the modes ([benchmark.md](../benchmark.md)).
 
 **Reading key.** Each rule carries its status:
 
 - **code**: enforced by a program path, whatever the model does;
 - **prompt**: an instruction given to a model (`dsh/*.md`, tool descriptions); models usually follow it, nothing forces them;
-- **idea**: not implemented ([roadmap.md](roadmap.md)).
+- **idea**: not implemented ([roadmap.md](../roadmap.md)).
 
 Sources are given as `file:line`; lines drift when the code changes, so function names are given too.
 
 ## Comparison
 
-![The four modes side by side](diagrams/overview.svg)
+![The four modes side by side](../diagrams/overview.svg)
 
-In the diagrams, blue is a model, which consumes tokens, green a program or a file, which consumes none, and orange is you. Sources: [diagrams/](diagrams/), drawn by `node scripts/docs-diagrams.mjs`.
+In the diagrams, blue is a model, which consumes tokens, green a program or a file, which consumes none, and orange is you. Sources: [diagrams/](../diagrams/), drawn by `node scripts/docs-diagrams.mjs`.
 
 Legend: amber, you; purple, the orchestrator; blue, agents; teal, shared state. A plain arrow assigns or reports, a double
 arrow reads and writes shared state.
@@ -37,7 +37,7 @@ arrow reads and writes shared state.
 | Automated test | CI mission (`scripts/ci/test-extension.js`) | none | none | none |
 
 The modes differ in several variables at once, so a difference between two of them is not attributable to one factor
-([benchmark.md](benchmark.md#confounders)).
+([benchmark.md](../benchmark.md#confounders)).
 
 ## Solo
 
@@ -47,11 +47,11 @@ The modes differ in several variables at once, so a difference between two of th
 
 **How it runs**
 
-![Solo: how it runs](diagrams/solo-run.svg)
+![Solo: how it runs](../diagrams/solo-run.svg)
 
 **Life of a request**
 
-![Solo: life of a request](diagrams/solo-life.svg)
+![Solo: life of a request](../diagrams/solo-life.svg)
 
 | Rule | Status | Source |
 |---|---|---|
@@ -69,11 +69,11 @@ orchestrator answers and relaunches it.
 
 **How it runs**
 
-![Delegation: how it runs](diagrams/delegation-run.svg)
+![Delegation: how it runs](../diagrams/delegation-run.svg)
 
 **Life of a sub-task**
 
-![Delegation: life of a sub-task](diagrams/delegation-life.svg)
+![Delegation: life of a sub-task](../diagrams/delegation-life.svg)
 
 | Rule | Status | Source |
 |---|---|---|
@@ -99,11 +99,11 @@ tickets.
 
 **How it runs**
 
-![Team: the orchestrator assigns the work](diagrams/team-run.svg)
+![Team: the orchestrator assigns the work](../diagrams/team-run.svg)
 
 **Life of a member's ticket**
 
-![Team: life of a member's ticket](diagrams/team-life.svg)
+![Team: life of a member's ticket](../diagrams/team-life.svg)
 
 **Operation.**
 

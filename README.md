@@ -67,7 +67,7 @@ yours ([configuration.md](docs/configuration.md#your-own-skills)).
 
 | Document | Contents |
 |---|---|
-| [docs/modes.md](docs/modes.md) | the four modes: objective, operation, code or prompt status of each rule, five diagrams |
+| [docs/modes.md](docs/historique/modes.md) | the four modes: objective, operation, code or prompt status of each rule, five diagrams |
 | [docs/architecture.md](docs/architecture.md) | layers, components, enforced or asked, memory files, tokens, permissions, limits |
 | [docs/configuration.md](docs/configuration.md) | providers, models, orchestrator, reasoning levels, skills |
 | [docs/installation.md](docs/installation.md) | Marketplace and repository install, accounts, historical identifiers |

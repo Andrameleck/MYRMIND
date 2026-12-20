@@ -23,6 +23,8 @@ const MAX_LISTED = 800
 /** What the configuration offers, in a line a planner can use: no need to ask for what is given, no use asking for what is not. */
 const offered = modality => { const { given, missing } = describeFor(modality); return `Operations offered in this configuration: ${given.join(', ')}. Not offered: ${missing.join(', ')}. Plan only work that fits.` }
 const ROUNDS = 3
+/** The most a wait for the end of a call may last, in milliseconds (the runtime never asks for more than 40 000). */
+const MAX_WAIT = 60000
 
 const object = properties => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties })
 const str = { type: 'string' }
@@ -438,7 +440,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     },
     async next(until) {
       if (!finished.length) await new Promise(resolve => {
-        const timer = setTimeout(resolve, Math.max(0, running.size ? until - Date.now() : Math.min(1000, until - Date.now())))
+        // The longest wait the runtime asks for is 40 s (a third of a lease): the cap changes nothing there. A timer past 2^31 ms is silently made 1 ms by Node, which would make this return at once, again and again.
+        const timer = setTimeout(resolve, Math.max(0, Math.min(MAX_WAIT, running.size ? until - Date.now() : Math.min(1000, until - Date.now()))))
         wake = () => { clearTimeout(timer); resolve(undefined) }
       })
       return finished.shift() ?? null

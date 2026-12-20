@@ -47,7 +47,7 @@ jobs:
   # The single engine (no model): types, invariants, simulator, services, extension. Needs Node.js 22.13 or later.
   core:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,4 +55,5 @@ jobs:
           node-version: 22
       - run: npm ci --prefix tools/typecheck --no-audit --no-fund
       - run: npm run --prefix tools/typecheck check
-      - run: node --test scripts/ci/test-docs.mjs scripts/ci/test-core.mjs scripts/ci/test-sim.mjs scripts/ci/test-knowledge.mjs scripts/ci/test-hive-core.mjs scripts/ci/test-team-core.mjs scripts/ci/test-invariants.mjs scripts/ci/test-runtime.mjs scripts/ci/test-contracts.mjs scripts/ci/test-registry.mjs scripts/ci/test-mission.mjs scripts/ci/test-extension.mjs scripts/ci/test-modalities.mjs scripts/ci/test-organisation.mjs scripts/ci/test-storage.mjs scripts/ci/test-memory-modes.mjs scripts/ci/test-userconfig.mjs scripts/ci/test-conversations.mjs
+      # Every deterministic test of scripts/ci, found by name: no list to keep up to date (scripts/ci/test-ci-coverage.mjs checks it). No test calls a real model; real-model experiments live outside this folder.
+      - run: node --test "scripts/ci/test-*.mjs"

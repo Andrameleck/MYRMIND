@@ -80,6 +80,8 @@ const appliers = {
   // Journaled for the measures and the comparison of organisations: no state follows from them.
   'operation.result': () => {},
   'efficiency.decision': () => {},
+  'recommendation.recorded': () => {},
+  'recommendation.outcome': () => {},
   'plan.noted': () => {},
   'intent.chosen': () => {},
   'directive.refused': () => {},

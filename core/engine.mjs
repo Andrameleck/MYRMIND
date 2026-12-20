@@ -3,6 +3,7 @@
 import { openDb, transaction, SCHEMA_VERSION } from './db.mjs'
 import { apply, events, view, toEvent } from './state.mjs'
 import { assertPlain, hash } from './util.mjs'
+import { observe, outcomes } from './adaptive.mjs'
 import { logicalSeq, DESCRIPTIVE_EVENTS } from './sequence.mjs'
 import { eventCommands, decisionOf, DECISION_SOURCES, instrumented } from './events.mjs'
 import { protect, redact, scrub } from './secrets.mjs'
@@ -96,6 +97,8 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
         const d = DECISION_SOURCES.includes(p.type) ? decisionOf(p, { mode: p.mode ?? state?.mode, author: command.author, sourceKey: `${command.key}#${i}` }) : null
         return d ? [{ type: 'efficiency.decision', version: 1, payload: redact(d) }] : []
       })]
+      // Observation mode: what a mechanism would recommend, and what became of it, written after the decision and read by nothing (see core/adaptive.mjs).
+      if (!why && instrumented(state)) produced = [...produced, ...redact([...observe({ state, db, produced, key: command.key }), ...outcomes({ state, db, produced, mission: command.mission })])]
       const last = Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n)
       // The logical position of each event, counted without the ones that only describe: what a projection records of "when" (see core/sequence.mjs).
       let counted = logicalSeq(db)

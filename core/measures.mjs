@@ -128,6 +128,27 @@ export function operationsOf(events) {
 }
 
 /**
+ * The order of the blocks of the prompts (issue #28), from what each call journaled about itself (`usage.order`). Three things, never merged:
+ * the VOLUME sent (characters of the head of the prompt: the same in every order, nothing is removed), the COMMON PREFIX with the previous call on the same task
+ * (exact characters; what the order gives, or would have given, in the historical and in the stable order; a condition for a cache, not a cache), and the CACHE the provider
+ * declared reading (tokens, per encoding, never added across tokenizers). No economy is stated: it would be read on the weighted tokens of a comparison, not here.
+ * @param {any[]} list model calls
+ */
+export function contextOrder(list) {
+  const ordered = list.filter(c => c.usage?.order)
+  const next = ordered.filter(c => c.usage.order.prefix)
+  const sum = (items, pick) => items.reduce((n, c) => n + pick(c.usage.order), 0)
+  return {
+    calls: ordered.length, withoutMeasure: list.length - ordered.length, byMode: Object.fromEntries(Object.entries(groups(ordered, c => c.usage.order.mode)).map(([m, same]) => [m, same.length])),
+    volume: { headChars: sum(ordered, o => o.chars), note: 'the same text in every order: this does not change' },
+    prefix: { comparedCalls: next.length, historicalChars: sum(next, o => o.prefix.historical), stableChars: sum(next, o => o.prefix.stable),
+      note: 'characters two successive calls on the same task have in common from the start; exact; a condition for the provider to reuse what it read, not a reuse' },
+    cache: Object.fromEntries(Object.entries(groups(ordered, encodingOf)).map(([encoding, same]) => [encoding, { cacheReadTokens: total(same.map(c => c.usage?.cacheRead)), inputTokens: total(same.map(c => c.usage?.input)) }])),
+    economy: { claimed: false, note: 'no economy is stated here: the cache is the provider\'s, and an economy is read on the weighted tokens of a comparison between off and on (same missions, same seeds), with quality and retries alongside' },
+  }
+}
+
+/**
  * What the input of the calls is made of, from the compositions the adapter journaled (`usage.composition`).
  * Exact: the characters of each block, since they are the text sent. Estimated: tokens, characters / 4. Declared: the input the provider says it measured, one figure per
  * encoding (never added across tokenizers). Unavailable: the calls with no composition, counted apart and never given one.
@@ -246,6 +267,7 @@ export function report(events) {
     refusedCommands: count('command.rejected'), messages: count('message.sent'), claims: count('claim.asserted') }
   return {
     calls: all.length, modelCalls: model.length, sources: Object.fromEntries(Object.entries(groups(model, c => c.source)).map(([s, l]) => [s, l.length])),
+    contextOrder: contextOrder(model),
     tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, costByTask: byTask, costReconciliation: reconciliation, inputComposition, operations: operationsOf(events), decisions: decisionReport, value, quality,
     // Per accepted task, one indicator per dimension, unknown as soon as something is missing.
     efficiency: {

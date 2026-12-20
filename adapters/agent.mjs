@@ -13,7 +13,7 @@ import { describeFailure, signature, measure } from '../core/diagnosis.mjs'
 import { keepSessions, scrub } from '../core/secrets.mjs'
 import { composition, splitPrompt } from '../core/composition.mjs'
 import { stableOrder, orderOf } from '../core/context-order.mjs'
-import { decide as selectContext, manifest } from '../core/context-selection.mjs'
+import { decide as selectContext, manifest, MIN_CODE_CHARS } from '../core/context-selection.mjs'
 
 export const IGNORED = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__', 'dist', 'build', 'target']
 // Never shown to a model, never written by one.
@@ -252,8 +252,10 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume && held !== undefined, provider: held } : undefined
     const usage = {}
     /** @type {any} */
-    const chosen = selected ? { mode: selectionMode, action: call.action, decision: selected.reduce ? 'reduce' : 'full', reason: selected.reason, applied: reduced, shownChars: selected.shownChars, files: shown.files.length, withheldChars: selected.reduce ? Math.max(0, shown.text.length - manifestOf(false).length) : 0, readAsked: false, restored: false, rounds: /** @type {any[]} */ ([]) } : null
+    const chosen = selected ? { mode: selectionMode, action: call.action, decision: selected.reduce ? 'reduce' : 'full', reason: selected.reason, applied: reduced, shownChars: selected.shownChars, minChars: MIN_CODE_CHARS, files: shown.files.length, withheldChars: selected.reduce ? Math.max(0, shown.text.length - manifestOf(false).length) : 0, readAsked: false, restored: false, rounds: /** @type {any[]} */ ([]) } : null
     if (chosen) usage.selection = chosen
+    /** The files whose content a call that had its code withheld has been given since. */
+    const given = new Set()
     if (ordered) usage.order = { mode: order, applied: order === 'on', chars: head.length, previous: !!ordered.prefix, prefix: ordered.prefix }
     // What the input is made of, as MYRMIND composes it: kept with the call, also when the call fails. The text itself is not touched.
     const stamp = () => { usage.composition = composition(pieces, attempts) }
@@ -303,9 +305,14 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       if (!answer || !answer.read?.length || answer.files?.length || answer.tasks?.length || round === ROUNDS - 1) break
       if (chosen) chosen.readAsked = true
       // A reading asked for by a call that had its code withheld gives ALL of it back, with what was asked: that call is then what it would have been without the mechanism, plus this one turn.
+      const asked = answer.read.slice(0, 40)
       const restore = reduced && !chosen.restored
+      // After the restoration the call holds all its code: a file asked for again is not sent a second time, it is said to be there.
+      const again = reduced && !restore ? asked.filter(n => given.has(n)) : []
       if (restore) chosen.restored = true
-      const more = show(workspace, restore ? [...new Set([...toShow, ...answer.read.slice(0, 40)])] : answer.read.slice(0, 40), restore ? MAX_SHOWN : room, skills)
+      const more = show(workspace, restore ? [...new Set([...toShow, ...asked])] : asked.filter(n => !again.includes(n)), restore ? MAX_SHOWN : room, skills)
+      if (reduced) for (const f of more.files) given.add(f.name)
+      if (again.length) more.text = [more.text, ...again.map(n => `--- ${n}\n(already shown above)`)].filter(Boolean).join('\n')
       room = more.room
       prompt = `${prompt}\n\nThe files you asked for:\n${more.text}`
       pieces.push(['code', `The files you asked for:\n${more.text}`])

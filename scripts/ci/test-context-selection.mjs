@@ -119,7 +119,7 @@ test('the first reading of a call that had its code withheld gives all of it bac
   const off = await replyCall({})
   const on = await replyCall({ selection: 'on', answers: [{ ...empty, read: ['a.js'] }, { ...empty, text: 'ok' }] })
   assert.equal(on.prompts.length, 2, 'one reading turn')
-  assert.equal(hasCode(on.prompts[1]), 4000, 'every file is back, in the historical order')
+  assert.equal(hasCode(on.prompts[1]), 4000, 'every file is back, once, in the historical order')
   const back = on.prompts[1].slice(on.prompts[1].indexOf('The files you asked for:'))
   for (const n of ['z.js', 'b.js', 'm.js', 'a.js']) assert.ok(back.includes(`--- ${n}\n`), n)
   assert.ok(back.indexOf('--- z.js') < back.indexOf('--- b.js') && back.indexOf('--- b.js') < back.indexOf('--- m.js'), 'historical order')
@@ -130,7 +130,10 @@ test('the first reading of a call that had its code withheld gives all of it bac
   // A second request to read does not withhold anything again.
   const twice = await replyCall({ selection: 'on', answers: [{ ...empty, read: ['a.js'] }, { ...empty, read: ['z.js'] }, { ...empty, text: 'ok' }] })
   assert.equal(twice.usage.selection.restored, true)
-  assert.equal(hasCode(twice.prompts[2]), hasCode(twice.prompts[1]) + 1000, 'the second reading adds only what was asked (one file)')
+  assert.equal(hasCode(twice.prompts[2]), hasCode(twice.prompts[1]), 'a file asked for again is not sent a second time: the code is in the call once')
+  assert.match(twice.prompts[2], /--- z\.js\n\(already shown above\)/)
+  const other = await replyCall({ selection: 'on', answers: [{ ...empty, read: ['a.js'] }, { ...empty, read: ['README.md'] }, { ...empty, text: 'ok' }] })
+  assert.match(other.prompts[2], /--- README\.md\n\(not a readable file of the project\)/, 'a file that was not given is handled as always')
   assert.ok(off.prompts[0].length > 0)
 })
 
@@ -218,26 +221,53 @@ for (const mode of MODES) {
 
 // ---------------------------------------------------------------- the measures
 
-test('the report counts the reading turns: the rate of reading, their prompt and their weighted tokens, and states no economy', () => {
-  const sel = (over, rounds) => ({ usage: { selection: { mode: 'on', action: 'reply', decision: 'reduce', reason: 'answer-from-task-and-wiki', applied: true, shownChars: 30000, files: 2, withheldChars: 29000, readAsked: false, restored: false, rounds, ...over } } })
+test('the report counts the whole cost of reading: the turn that asks, the turn that carries the code again, and every round of the calls; it states no economy', () => {
+  const sel = (over, rounds) => ({ usage: { selection: { mode: 'on', action: 'reply', decision: 'reduce', reason: 'answer-from-task-and-wiki', applied: true, minChars: 20000, shownChars: 30000, files: 2, withheldChars: 29000, readAsked: false, restored: false, rounds, ...over } } })
   const one = [{ chars: 1000, input: 300, output: 10, cacheRead: 0 }]
-  const two = [...one, { chars: 31000, input: 9000, output: 12, cacheRead: 100 }]
+  const two = [{ chars: 1000, input: 300, output: 20, cacheRead: 0 }, { chars: 31000, input: 9000, output: 12, cacheRead: 100 }]
   const m = contextSelection([sel({}, one), sel({ readAsked: true, restored: true }, two), { usage: { input: 5 } }, sel({ mode: 'observe', applied: false, readAsked: false }, one)])
   assert.equal(m.calls, 3)
   assert.equal(m.withoutMeasure, 1)
   assert.deepEqual(m.byMode, { on: 2, observe: 1 })
+  assert.deepEqual(m.threshold.minChars, [20000], 'the threshold used is in the report')
   assert.equal(m.applied.calls, 2)
   assert.equal(m.applied.readCalls, 1)
   assert.equal(m.applied.readRate, 0.5)
   assert.equal(m.applied.withheldChars, 58000)
-  assert.equal(m.applied.readTurns.count, 1)
-  assert.equal(m.applied.readTurns.chars, 31000)
-  assert.equal(m.applied.readTurns.weightedTokens, 9000 + 5 * 12 + 0.1 * 100, 'the turn is paid at the weights of the policy: its whole prompt, which carries the code again')
+  const w = r => r.input + 5 * r.output + 0.1 * r.cacheRead
+  assert.deepEqual(m.applied.readCost.askTurns, { count: 1, chars: 1000, weightedTokens: w(two[0]) }, 'the turn that asks exists only because the code was withheld')
+  assert.deepEqual(m.applied.readCost.carryingTurns, { count: 1, chars: 31000, weightedTokens: w(two[1]) }, 'the turn that carries the code again: its whole prompt')
+  assert.equal(m.applied.readCost.allRoundsOfReadCalls.weightedTokens, w(two[0]) + w(two[1]))
+  assert.equal(m.applied.allRoundsOfAppliedCalls.count, 3, 'every round of every applied call, to set against the same calls in off')
+  assert.equal(m.applied.allRoundsOfAppliedCalls.weightedTokens, w(one[0]) + w(two[0]) + w(two[1]))
   assert.equal(m.observed.wouldWithholdCalls, 1)
   assert.equal(m.economy.claimed, false)
   const undeclared = contextSelection([sel({ readAsked: true }, [{ chars: 1, input: null, output: null, cacheRead: null }, { chars: 2, input: null, output: null, cacheRead: null }])])
-  assert.equal(undeclared.applied.readTurns.weightedTokens, null, 'a turn the provider did not declare is not guessed')
+  assert.equal(undeclared.applied.readCost.carryingTurns.weightedTokens, null, 'a turn the provider did not declare is not guessed')
+  assert.equal(undeclared.applied.allRoundsOfAppliedCalls.weightedTokens, null)
   assert.equal(contextSelection([]).applied.readRate, null)
+})
+
+test('the threshold of the policy is journaled with each decision, and a code below it is never withheld', async () => {
+  const on = await replyCall({ selection: 'on' })
+  assert.equal(on.usage.selection.minChars, MIN_CODE_CHARS)
+  assert.equal(MIN_CODE_CHARS, 20000)
+  assert.equal(decide({ action: 'reply', hasTask: true, pieces: messages('how long?'), files: [{ name: 'a.js', chars: MIN_CODE_CHARS }] }).reduce, true, 'at the threshold: withheld')
+  assert.equal(decide({ action: 'reply', hasTask: true, pieces: messages('how long?'), files: [{ name: 'a.js', chars: MIN_CODE_CHARS - 1 }] }).reduce, false, 'under it: the whole context')
+})
+
+test('the historical gap of `split`: it carries no code of its own, and what the journals show (30 000 to 51 000 characters) is the turn of reading the model asks for', async () => {
+  // The split of a delegation has no task: the call below is the same without one. The model asks to read the project, and the second request carries the code.
+  const dir = mkdtempSync(join(tmpdir(), 'myrmind-split-'))
+  for (const n of ['a.js', 'b.js', 'c.js']) writeFileSync(join(dir, n), `// ${n}\n${'const x = 1\n'.repeat(1500)}`)
+  const prompts = []
+  const adapter = createAgentAdapter({ workspace: dir, backends: { x: fakeBackend({ answer: ({ prompt }) => { prompts.push(prompt.length); return prompts.length === 1 ? { ...empty, read: ['a.js', 'b.js', 'c.js'] } : { ...empty, tasks: [] } } }) } })
+  adapter.start({ activation: 'split-1', agent: 'orch', kind: 'cognitive', model: 'x', action: 'split', revision: 1, brief: 'Task t was refused 3 times as it stands.\nFiles it may write: a.js', thread: 'split-t', writeSet: [], configuration: { group: 'x', modality: 'managed' }, prompt: 'Objective: o', promptParts: [{ name: 'objective', chars: 12 }] })
+  let done = null
+  while (!done) done = await adapter.next(Date.now() + 1000)
+  assert.equal(prompts.length, 2, 'two requests')
+  assert.ok(prompts[0] < 5000 && prompts[1] > 40000, 'a split has no task, so no code is shown with it: the first request is small; the second carries the code the model asked for')
+  assert.equal(done.usage.promptChars, prompts[1], 'the journal keeps the length of the LAST request: that is the 30 000 to 51 000 characters seen in the journals of the benchmark')
 })
 
 test('manifest: the files and their sizes, nothing of their content', () => {

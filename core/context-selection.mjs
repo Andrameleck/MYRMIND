@@ -26,7 +26,14 @@ export const NEEDS = {
   integrate: { code: 'none', why: 'run by the engine, no model' },
 }
 
-/** Below this many characters of code, withholding it saves less than the turn that may be needed to read it back (a call costs about 10 000 tokens, about 40 000 characters, before it carries anything). */
+/**
+ * Below this many characters of code, the code is never withheld. A chosen first value, NOT a measured optimum; it is journaled with every decision (`usage.selection.minChars`)
+ * and reported (`contextSelection().threshold`), so that a later value can be compared with this one.
+ * Where it comes from (docs/connaissance/contexte-selon-l-action.md, audit §2.4): 20 000 characters are about 5 000 tokens at 4 characters per token. Withholding C tokens pays only if the
+ * share p of the calls that then read stays under C / (F + P), where F is the fixed cost of a call (the client adds a median 10 348 tokens, p10 4 426, p90 17 688) and P the prompt that
+ * carries the code again (P >= C). At 5 000 tokens this gives p < 0.33 at the very best with the median F (0.53 with the p10 F): below it, even a model that never reads saves less than half
+ * the median fixed cost of the call it may cost, and the break-even drops under a third. Above it, the room grows (40 000 characters: p < 0.49 at best).
+ */
 export const MIN_CODE_CHARS = 20000
 
 /**

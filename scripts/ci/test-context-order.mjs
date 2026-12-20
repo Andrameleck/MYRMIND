@@ -218,3 +218,51 @@ test('a mission asking for an unknown mode or mechanism is refused; observe and 
   assert.throws(() => checkAdaptive({ context: 'sometimes' }), /one of off, observe, on/)
   assert.throws(() => checkAdaptive({ routing: 'on' }), /not implemented/)
 })
+
+/** One produce call on a workspace with big files, in a given mode; the first answer asks to read a file when `readFirst` is given. */
+async function bigCall(contextOrder, { readFirst } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'myrmind-order-big-'))
+  const names = ['z.txt', 'y.txt', 'b.txt', 'a.txt']   // not alphabetical: the historical order of the write set
+  for (const n of names) writeFileSync(join(dir, n), `${n}\n${'x'.repeat(59000)}\n`)
+  writeFileSync(join(dir, 'README.md'), 'Read me.\n')
+  const prompts = []
+  const answer = ({ prompt }) => {
+    prompts.push(prompt.split(dir).join('<workspace>'))
+    return { ...empty, read: readFirst && prompts.length === 1 ? [readFirst] : [] }
+  }
+  const adapter = createAgentAdapter({ workspace: dir, backends: { x: fakeBackend({ answer }) } })
+  adapter.start({ activation: 'big-1', agent: 'a', kind: 'cognitive', model: 'x', action: 'produce', task: 't1', revision: 1, brief: 'b', prompt: 'Objective: o\n\nTask t1 (revision 1): t', promptParts: [{ name: 'objective', chars: 12 }, { name: 'task', chars: 22 }], writeSet: names, configuration: { group: 'x', modality: 'managed' }, ...(contextOrder ? { contextOrder } : {}) })
+  let done = null
+  while (!done) done = await adapter.next(Date.now() + 1000)
+  return { prompts, usage: done.usage }
+}
+const shownNames = prompt => [...prompt.matchAll(/^--- (\S+)\n(\(too large[^\n]*\)|\(binary\))?/gm)].map(m => `${m[1]}${m[2] ? ' ' + m[2] : ''}`)
+
+test('past the 200 000 characters of the room, the files chosen are the historical ones; only their order changes (non-regression)', async () => {
+  const off = await bigCall(undefined)
+  const on = await bigCall('on')
+  const observed = await bigCall('observe')
+  const a = shownNames(off.prompts[0]), b = shownNames(on.prompts[0])
+  assert.deepEqual(a.slice(0, 4), ['z.txt', 'y.txt', 'b.txt', 'a.txt (too large to be shown: 59007 bytes)'], 'historical: the room is spent in the order of the write set')
+  assert.deepEqual([...b].sort(), [...a].sort(), 'the same files shown, the same files refused')
+  assert.deepEqual(b.slice(0, 4), ['b.txt', 'y.txt', 'z.txt', 'a.txt (too large to be shown: 59007 bytes)'].sort((x, y) => (x < y ? -1 : 1)), 'on: the chosen ones in alphabetical order')
+  assert.equal(on.prompts[0].length, off.prompts[0].length, 'the same volume')
+  assert.equal(observed.prompts[0], off.prompts[0], 'observe sends the historical text')
+  assert.ok(!/--- a\.txt\nx/.test(on.prompts[0]), 'a.txt is not shown: the sorted order did not let it take the room of z.txt')
+})
+
+test('the reading turn is the model\'s request, not an instruction of the mechanism: same text, same volume, one instruction about reading in every mode', async () => {
+  const runs = {}
+  for (const mode of [undefined, 'observe', 'on']) runs[mode ?? 'off'] = await bigCall(mode, { readFirst: 'README.md' })
+  const tail = p => p.slice(p.indexOf('The files you asked for:'))
+  for (const mode of ['off', 'observe', 'on']) {
+    const [first, second] = runs[mode].prompts
+    assert.equal(runs[mode].prompts.length, 2, `${mode}: one reading turn, as the model asked`)
+    assert.equal(tail(second), 'The files you asked for:\n--- README.md\nRead me.\n', `${mode}: the added text is the file asked for, and nothing else`)
+    assert.equal(second, `${first}\n\n${tail(second)}`, `${mode}: the second request is the first one plus that text`)
+    assert.equal(first.split('put their paths in "read"').length - 1, 1, `${mode}: the instruction about reading exists once, in the first block, as before`)
+  }
+  assert.equal(tail(runs.on.prompts[1]), tail(runs.off.prompts[1]), 'the same added text in every mode')
+  assert.equal(runs.on.prompts[1].length, runs.off.prompts[1].length, 'the same volume in every mode')
+  assert.equal(runs.observe.prompts[1], runs.off.prompts[1], 'observe: the historical text')
+})

@@ -40,7 +40,8 @@ La ligne de tâche passe après les fichiers parce qu'elle nomme la révision, q
 
 ## Limites
 
-- Les fichiers sont montrés dans l'ordre alphabétique en `on` ; au-delà de 200 000 caractères de code, l'espace manque et des fichiers sont annoncés « too large to be shown » : le sous-ensemble montré peut différer de celui de l'ordre historique (même quantité, annoncé comme avant).
+- **Sélection avant ordre.** Les fichiers sont *choisis* selon la règle historique dans tous les modes (la place de 200 000 caractères est dépensée dans l'ordre historique du `writeSet`) ; en `on`, seuls les fichiers retenus (et les annonces « too large to be shown ») sont ensuite *écrits* par ordre alphabétique. Le sous-ensemble montré est donc identique à celui de `off` ; test de non-régression au-delà de la limite.
+- **Tour de lecture.** Le texte « The files you asked for » ajouté après un `read` du modèle est identique dans les trois modes (même contenu, même volume) ; l'unique consigne sur `read` est dans le premier prompt, comme avant. Le mécanisme n'ajoute aucune consigne.
 - Un tour de lecture ajoute le texte demandé en fin de prompt, après les blocs : il n'est pas réordonné.
 - La mesure compare deux appels consécutifs **de la même tâche** (ou du même agent sans tâche) ; une session reprise chez le fournisseur n'est pas observable.
 - Le préfixe commun est mesuré en caractères, pas en jetons.

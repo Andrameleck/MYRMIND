@@ -58,28 +58,29 @@ export function refused(workspace, path, writeSet) {
 /** The files of the project a model may be shown, by name. */
 export const listing = workspace => [...snapshot(workspace, IGNORED).entries()].filter(([p, h]) => !PRIVATE.test(p) && !h.startsWith('link:')).map(([p]) => p).sort()
 
-/** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] */
-function show(workspace, names, room, skills = null) {
+/** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] @param {boolean} [sorted] the entries are chosen in the order given (the room is spent in that order), then written in alphabetical order */
+function show(workspace, names, room, skills = null, sorted = false) {
   const known = new Set(listing(workspace))
-  const parts = []
+  const parts = []   // [name, text]
   for (const name of names) {
     // A skill is asked for like a file; only a name of the catalogue opens one.
     if (typeof name === 'string' && name.startsWith('skill:')) {
       const body = skills?.text(name.slice(6))
-      if (body === null || body === undefined) parts.push(`--- ${name}\n(no such skill)`)
-      else if (body.length > room) parts.push(`--- ${name}\n(too large to be shown now)`)
-      else { room -= body.length; parts.push(`--- ${name}\n${body}`) }
+      if (body === null || body === undefined) parts.push([name, `--- ${name}\n(no such skill)`])
+      else if (body.length > room) parts.push([name, `--- ${name}\n(too large to be shown now)`])
+      else { room -= body.length; parts.push([name, `--- ${name}\n${body}`]) }
       continue
     }
-    if (!known.has(name)) { parts.push(`--- ${name}\n(not a readable file of the project)`); continue }
+    if (!known.has(name)) { parts.push([name, `--- ${name}\n(not a readable file of the project)`]); continue }
     const size = statSync(join(workspace, name)).size
-    if (size > MAX_FILE || size > room) { parts.push(`--- ${name}\n(too large to be shown: ${size} bytes)`); continue }
+    if (size > MAX_FILE || size > room) { parts.push([name, `--- ${name}\n(too large to be shown: ${size} bytes)`]); continue }
     const content = readFileSync(join(workspace, name))
-    if (content.includes(0)) { parts.push(`--- ${name}\n(binary)`); continue }
+    if (content.includes(0)) { parts.push([name, `--- ${name}\n(binary)`]); continue }
     room -= size
-    parts.push(`--- ${name}\n${content.toString('utf8')}`)
+    parts.push([name, `--- ${name}\n${content.toString('utf8')}`])
   }
-  return { text: parts.join('\n'), room }
+  if (sorted) parts.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
+  return { text: parts.map(x => x[1]).join('\n'), room }
 }
 
 const parse = text => { try { return JSON.parse(String(text).replace(/^[^{]*/, '').replace(/[^}]*$/, '')) } catch { return null } }
@@ -194,10 +195,10 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     /** @type {string[]} */
     const delivered = call.action === 'verify' ? touched.get(call.task) ?? [] : []
     // The order of the blocks (issue #28): `off` is the historical order, untouched; `observe` sends it and measures what the stable one would have given; `on` sends the stable one.
-    // In `on` the files are shown in alphabetical order, so that two calls that show the same files show them the same way: the same files, the same content.
+    // The files are CHOSEN by the historical rules in every mode (the room of MAX_SHOWN is spent in the historical order); in `on` the chosen ones are then WRITTEN in alphabetical order, so that two calls that show the same files show them the same way: the same files, the same content.
     const order = call.contextOrder ?? 'off'
     const toShow = [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])]
-    const shown = show(workspace, order === 'on' ? toShow.sort() : toShow, MAX_SHOWN)
+    const shown = show(workspace, toShow, MAX_SHOWN, null, order === 'on')
     /** @type {[string, string][]} */
     const built = /** @type {any} */ ([...splitPrompt(call), [call.action === 'repair' ? 'history' : 'organisation', call.brief], ['engine', call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize], ['organisation', call.vocabulary],
       ['engine', kind === 'plan' || kind === 'planDirected' ? offered(call.configuration?.modality ?? 'managed') : ''],

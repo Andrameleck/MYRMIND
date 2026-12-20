@@ -24,4 +24,6 @@ Les documents de ce dossier qui ne sont pas encore rangés dans `connaissance/` 
 
 **Expériences et validation.** [protocoles](protocoles-experimentation.md), [missions expérimentales](missions-experimentales.md), [références expérimentales](references-experimentales.md), [analyse du palier 0](analyse-palier0.md), [benchmark](benchmark.md), [validation de l'adaptateur de l'extension](validation-adaptateur-extension.md), [tests instables](tests-instables.md), [science](science.md).
 
+**Phase 2 (économies de tokens).** [audit du contexte transmis aux modèles](audit-contexte-phase-2.md) : constats chiffrés, cartographie, candidates classées par bénéfice, risque et coût.
+
 **Bilans et plans encore actifs.** [plan d'intégration cognitive](plan-integration-cognitive.md), [feuille de route](roadmap.md), [revue de cohérence des stratégies](revue-coherence-strategies.md), [matrice de parité](matrice-parite.md), [bilan SOLO, DELEGATION, registre](bilan-solo-delegation-registre.md), [bilan de la version expérimentale](bilan-version-experimentale.md).

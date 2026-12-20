@@ -316,7 +316,7 @@ export const taskCommands = {
     const observed = task.model ? [{ type: 'competency.observed', version: task.revision, payload: {
       agent: task.producer, model: task.model, domain: task.domain, difficulty: task.difficulty, ok: passed,
       quality: payload.quality === undefined ? null : number(payload.quality, 'quality', 0), method, task: task.id, revision: task.revision,
-      proof: proofOf(method), ...failureOrigin({ db, mission, task, method, passed, claim: { origin: payload.origin, rationale: payload.rationale } }), activation: execution } }] : []
+      format: 2, evidence: { activation: execution ?? null, method, revision: task.revision }, proof: proofOf(method), ...failureOrigin({ db, mission, task, method, passed, claim: { origin: payload.origin, rationale: payload.rationale } }), activation: execution } }] : []
     if (passed) {
       /** @type {import('./validate.mjs').Change[]} */
       const out = [{ type: 'task.accepted', version: task.revision, payload: { task: task.id, proof: { method, reviewer: author, evidence, execution, revision: task.revision } } }, ...observed, ...method === 'test' ? resultClaim(db, { state, task, mission, execution }) : []]

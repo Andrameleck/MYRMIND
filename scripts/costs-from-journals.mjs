@@ -29,6 +29,8 @@ for (const file of walk(root).filter(f => /events-[a-z]+\.jsonl$/.test(f)).sort(
     row.tokensAgree = Object.entries(before).every(([enc, t]) => ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite'].every(k => (t[k]?.known ?? null) === (r.tokens[enc]?.[k]?.known ?? null)))
     row.encodings = Object.keys(r.tokens)
     row.input = { composed: r.inputComposition.composed, totalOnly: r.inputComposition.totalOnly }
+    row.decisions = r.decisions
+    row.operations = r.operations
     row.repairs = r.costCategories.repairs?.calls ?? 0
   } catch (error) { row.compatible = false; row.why = String(error?.message ?? error) }
   rows.push(row)

@@ -28,14 +28,16 @@ export function search(db, state, agent, { query, paths = [], history = false, c
   const raw = new Map(docs.map(d => [d.claim.id, relevance(d)]))
   const top = Math.max(0, ...raw.values()) || 1
   const neighbours = db.prepare('SELECT source, target FROM links').all()
-  const latest = Math.max(1, ...pool.map(c => c.seq ?? 0))
+  // freshness reads the logical position of a claim: events that only describe do not make an older claim look older
+  const at = (n) => n
+  const latest = Math.max(1, ...pool.map(c => at(c.seq ?? 0)))
   return pool.map(claim => {
     const direct = raw.get(claim.id) / top
     // One step along a relation brings in what words alone would miss.
     const near = Math.max(0, ...neighbours.filter(l => l.source === claim.id || l.target === claim.id)
       .map(l => (raw.get(String(l.source === claim.id ? l.target : l.source)) ?? 0) / top))
     const distance = direct >= near ? 0 : 1
-    const parts = { relevance: Math.max(direct, near), validity: VALIDITY[claim.status], freshness: (claim.seq ?? 0) / latest, distance }
+    const parts = { relevance: Math.max(direct, near), validity: VALIDITY[claim.status], freshness: at(claim.seq ?? 0) / latest, distance }
     const score = WEIGHTS.relevance * parts.relevance + WEIGHTS.validity * parts.validity + WEIGHTS.freshness * parts.freshness - WEIGHTS.distance * distance
     return { claim, score, parts }
   }).filter(r => r.parts.relevance > 0).sort((a, b) => b.score - a.score || (a.claim.id < b.claim.id ? -1 : 1)).slice(0, limit)

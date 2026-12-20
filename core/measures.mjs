@@ -4,6 +4,7 @@
 import { summarise } from './value.mjs'
 import { WEIGHTS, weigh } from './resources.mjs'
 import { INPUT_CLASSES, estimateTokens } from './composition.mjs'
+import { efficiencyDecisions } from './events.mjs'
 
 export const SOURCES = ['measured', 'declared', 'estimated', 'simulated']
 export const TOKENS = ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite', 'providerContext']
@@ -100,6 +101,29 @@ function totalOnly(list) {
   }))
   return { calls: list.length, chars: list.reduce((n, c) => n + c.usage.promptChars, 0), byEncoding,
     note: 'the length of the final prompt is exact; the volume sent in all is not known (a call may have made several requests); equal lengths do not mean equal texts' }
+}
+
+/**
+ * The deterministic operations the engine ran (`operation.result`), apart from the calls to models: they have no tokens, and their time is inside the activation that ran them,
+ * so it is told here and never added to the latency of the calls. A journal from before them has none: `recorded` is then 0, which is not "no operation was run".
+ * @param {any[]} events
+ */
+export function operationsOf(events) {
+  const ops = events.filter(e => e.type === 'operation.result').map(e => e.payload)
+  const count = (items, key) => items.reduce((all, x) => { const k = String(key(x)); all[k] = (all[k] ?? 0) + 1; return all }, /** @type {Record<string, number>} */ (Object.create(null)))
+  const failed = ops.filter(o => o.result?.pass === false)
+  return {
+    recorded: ops.length, byOutcome: count(ops, o => o.outcome), byScope: count(ops, o => o.scope), byOperation: count(ops, o => o.operation), bySource: count(ops, o => o.source ?? 'unknown'),
+    // A refusal or an operation that could not be run has no result: it is neither a pass nor a failure of the product.
+    findings: { passed: ops.filter(o => o.result?.pass === true).length, failed: failed.length, none: ops.filter(o => !o.result).length },
+    // Where the failures come from: established or not, product or environment; what is not established stays unknown.
+    causes: { product: failed.filter(o => o.cause?.origin === 'product').length, environment: failed.filter(o => o.cause?.origin === 'environment').length, unknown: failed.filter(o => !o.cause || o.cause.origin === 'unknown').length,
+      established: failed.filter(o => o.cause?.established).length, notEstablished: failed.filter(o => !o.cause?.established).length },
+    refused: ops.filter(o => o.outcome === 'refused').length, unavailable: ops.filter(o => o.outcome === 'unavailable').length,
+    durationMs: { embedded: total(ops.filter(o => o.scope === 'embedded').map(o => o.resources?.durationMs ?? null)), standalone: total(ops.filter(o => o.scope === 'standalone').map(o => o.resources?.durationMs ?? null)),
+      note: 'inside the time of the activation that ran each operation: not added to the latency of the calls' },
+    activations: new Set(ops.map(o => o.activation)).size,
+  }
 }
 
 /**
@@ -211,13 +235,17 @@ export function report(events) {
     weighted: close(part.known, whole.known ?? 0) && part.missing === whole.missing && close(byTaskWeighted.known, whole.known ?? 0) && byTaskWeighted.missing === whole.missing,
     tokens: Object.values(tokenDimensions).every(Boolean), tokenDimensions }
   const inputComposition = { ...compose(model), byCostCategory: Object.fromEntries(Object.entries(groups(model, c => costCategory(c.action, c.revision))).map(([name, list]) => [name, compose(list)])) }
+  const decisions = efficiencyDecisions(events)
+  const tally = (items, key) => items.reduce((all, x) => { const k = String(key(x)); all[k] = (all[k] ?? 0) + 1; return all }, /** @type {Record<string, number>} */ (Object.create(null)))
+  const decisionReport = { count: decisions.length, recorded: decisions.filter(d => !d.derived).length, derived: decisions.filter(d => d.derived).length, byOrganisation: tally(decisions, d => d.organisation), byKind: tally(decisions, d => d.decision),
+    note: 'derived: read back from the events of the mechanisms in a journal from before efficiency.decision' }
   const value = summarise(events)
   const quality = { accepted, revisions: count('task.refused') + count('task.reopened'), failedCalls: all.filter(c => c.outcome && c.outcome !== 'ok').length,
     refusedDeliveries: count('task.refused'), quarantines: count('task.quarantined'), stalls: count('task.stalled'), corrections: count('task.reopened'),
     refusedCommands: count('command.rejected'), messages: count('message.sent'), claims: count('claim.asserted') }
   return {
     calls: all.length, modelCalls: model.length, sources: Object.fromEntries(Object.entries(groups(model, c => c.source)).map(([s, l]) => [s, l.length])),
-    tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, costByTask: byTask, costReconciliation: reconciliation, inputComposition, value, quality,
+    tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, costByTask: byTask, costReconciliation: reconciliation, inputComposition, operations: operationsOf(events), decisions: decisionReport, value, quality,
     // Per accepted task, one indicator per dimension, unknown as soon as something is missing.
     efficiency: {
       tokens: Object.fromEntries(Object.entries(tokens).map(([encoding, t]) => [encoding, { input: per(t.input, accepted), output: per(t.output, accepted) }])),

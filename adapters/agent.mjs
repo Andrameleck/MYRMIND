@@ -322,11 +322,24 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     let report = String(answer.summary ?? '').replace(/\[Check run by the engine[^\]]*\]?/gi, '').slice(0, 2000)
     /** @type {{command: string, source?: string, pass: boolean, code: number | null, trivial?: boolean, origin?: string | null, certainty?: string | null, signals?: string[], signature?: string | null, measure?: {pass: number, fail: number} | null, ms?: number | null}[]} */
     const checks = []
+    /** @type {{operation: string, outcome: string, source: string, reason: string}[]} */
+    const operations = []
     // The author proposes how to check its work; the engine runs it, confined, and keeps what it measured. A command that
     // the sandbox can not run, or none, leaves the work to the other ways of checking.
     const wanted = String(answer.check ?? '').trim().slice(0, 300)
     if (!test && wanted && delivery.length && call.task && confined() && !abort.signal.aborted) {
-      const done = await tests(`${call.activation}-check`, wanted).catch(error => { if (/** @type {any} */ (error)?.refused) onEvent({ type: 'warning', text: 'the check proposed holds a secret: it was refused and not run' }); return null })
+      const done = await tests(`${call.activation}-check`, wanted).catch(error => {
+        if (!(/** @type {any} */ (error)?.refused)) {
+          // A technical failure of the check (the sandbox, the copy): no result of any test, and it is not hidden. The reason is scrubbed by the engine.
+          operations.push({ operation: 'check', outcome: 'failed', source: 'author', reason: `the check could not be carried out: ${String(error?.message ?? error).slice(0, 200)}` })
+        }
+        if (/** @type {any} */ (error)?.refused) {
+          onEvent({ type: 'warning', text: 'the check proposed holds a secret: it was refused and not run' })
+          // Said in the journal too (operation.result): that a check was refused, never what it said, and no result of any kind.
+          operations.push({ operation: 'check', outcome: 'refused', source: 'author', reason: 'the command holds a secret: it was not run' })
+        }
+        return null
+      })
       if (done) {
         measured.set(call.task, { command: wanted, pass: done.pass, code: done.code, output: done.output, told: done.told })
         if (done.pass) refusals.delete(call.task); else refusals.set(call.task, done.told || done.output)
@@ -336,7 +349,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       }
     }
     return { status: 'ok', usage, output: { artifacts: artifacts.length ? artifacts : [`report:${call.activation}`], fingerprint: JSON.stringify(artifacts.length ? artifacts : scrub(report)), report,
-      ...(answer.blocked ? { blocked: String(answer.blocked).slice(0, 500) } : {}), ...(checks.length ? { checks } : {}),
+      ...(answer.blocked ? { blocked: String(answer.blocked).slice(0, 500) } : {}), ...(checks.length ? { checks } : {}), ...(operations.length ? { operations } : {}),
       claims: [...(answer.lesson ? [{ kind: 'method', scope: 'mission', text: String(answer.lesson).slice(0, 600) }] : [])], discovered: planned } }
   }
 
@@ -363,7 +376,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const commands = checkCommands(call)
     // Nothing to run, or nowhere safe to run it: said, with the reason, instead of failing the whole mission or being asked again.
     if (!commands.length) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no check to run: no test command was given, and none was proposed and run for this work that shows anything about it (a trivial command such as `true` shows nothing)' } }
-    if (commands.some(holdsSecret)) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'a check holds a secret: it was refused and not run, so it shows nothing about the work' } }
+    if (commands.some(holdsSecret)) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'a check holds a secret: it was refused and not run, so it shows nothing about the work',
+      operations: [{ operation: 'check', outcome: 'refused', source: test ? 'person' : 'author', reason: 'the command holds a secret: it was not run' }] } }
     if (!confined()) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no sandbox to run the check in' } }
     const ran = []
     for (const command of commands) {

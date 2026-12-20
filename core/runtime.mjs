@@ -3,6 +3,7 @@
 import { LEASE_MS } from './tasks.mjs'
 import { unmet, failedMandatory } from './missions.mjs'
 import { buildContext } from './context.mjs'
+import { instrumented, settledOperations } from './events.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { WORK } from './activations.mjs'
 import { incident } from './plan.mjs'
@@ -53,7 +54,9 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     const task = a.task ? view().task(a.task) : null
     const held = task?.lease?.agent === a.agent && task.revision === a.revision ? task.lease.token : null
     observe(a)
-    run('activation.finish', 'engine', { activation: a.id, outcome: done.status, usage: done.usage ?? null, verdict: done.output?.verdict }, `finish:${mission}:${a.id}`)
+    // What the engine ran goes with the end of the activation, in the same command (see settledOperations)
+    const ops = instrumented(view()) ? settledOperations(a, done) : undefined
+    run('activation.finish', 'engine', { activation: a.id, outcome: done.status, usage: done.usage ?? null, verdict: done.output?.verdict, ...ops ? { operations: ops } : {} }, `finish:${mission}:${a.id}`)
     if (done.status !== 'ok') return
     const output = done.output ?? {}
     const after = a.follow?.then
@@ -127,8 +130,10 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     for (const a of view().inFlight()) {
       const status = adapter.probe(a.id)
       if (status === 'ended') observe(a)
-      if (status === 'ended') run('activation.finish', 'engine', { activation: a.id, outcome: 'ended', usage: null }, `finish:${mission}:${a.id}`)
-      else if (status === 'unknown' && a.state === 'running') run('activation.lost', 'engine', { activation: a.id, reason: 'no handle' }, `lost:${mission}:${a.id}`)
+      // The call is over (or gone) and what it found was never seen: for a deterministic one that is said, as unknown. A model call may or may not have run a check: nothing is claimed.
+      const gone = !MODEL_KINDS.includes(a.kind) && instrumented(view()) ? { operations: [{ operation: 'activation', action: a.action, outcome: 'unknown', source: 'engine', scope: 'standalone', task: a.task ?? null, revision: a.revision ?? null, reason: 'the activation ended while the engine was not watching: what it found was not recovered' }] } : {}
+      if (status === 'ended') run('activation.finish', 'engine', { activation: a.id, outcome: 'ended', usage: null, ...gone }, `finish:${mission}:${a.id}`)
+      else if (status === 'unknown' && a.state === 'running') run('activation.lost', 'engine', { activation: a.id, reason: 'no handle', ...gone }, `lost:${mission}:${a.id}`)
     }
   }
 
@@ -173,7 +178,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       if (!leased.ok) return leased.why
       token = view().task(request.task).lease.token
     }
-    const activation = `act-${engine.lastSeq() + 1}`
+    // the position among the events that decide: an identifier does not change because the journal also describes
+    const activation = `act-${engine.logicalSeq() + 1}`
     const { thread, then, ...asked } = request
     // The route is chosen here, the same way for every mode; a strategy only says that a model is needed.
     let routing = null
@@ -207,7 +213,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     // Knowledge is looked up for every call to a model, in every mode, whether the model asks or not.
     if (MODEL_KINDS.includes(request.kind ?? 'cognitive') && view().params.wiki !== false) {
       const context = buildContext(engine.db, view(), { agent: request.agent, task: request.task })
-      run('context.record', 'engine', { activation, level: context.level, claims: context.claims, messages: context.messages, tokens: context.tokens, omitted: context.omitted }, `context:${mission}:${activation}`)
+      run('context.record', 'engine', { activation, level: context.level, claims: context.claims, messages: context.messages, tokens: context.tokens, omitted: context.omitted, chars: context.text.length, parts: context.parts }, `context:${mission}:${activation}`)
       call.prompt = context.text
       call.promptParts = context.parts
       call.claims = context.claims

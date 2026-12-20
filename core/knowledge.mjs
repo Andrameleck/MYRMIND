@@ -249,7 +249,7 @@ export const knowledgeCommands = {
     need(ctx.payload.scope === 'project' || ctx.payload.scope === 'global', 'claim: promote to project or global')
     need(!claim.batch, 'claim: not integrated yet')
     need(ctx.payload.scope === 'project' || claim.status === 'validated', 'claim: only validated knowledge becomes global')
-    return [{ type: 'claim.promoted', version: claim.revision, payload: { claim: claim.id, scope: ctx.payload.scope } }]
+    return [{ type: 'claim.promoted', version: claim.revision, payload: { format: 2, claim: claim.id, scope: ctx.payload.scope, reason: 'promoted by the user', status: claim.status } }]
   },
 }
 
@@ -298,7 +298,7 @@ export function statusChanges(db) {
 /** What survives a mission: supported and validated knowledge, documented failures, open contradictions. */
 export function promotions(db, mission) {
   return allClaims(db).filter(c => c.mission === mission && c.scope === 'mission' && !c.batch && ['supported', 'validated', 'disputed'].includes(c.status))
-    .map(c => ({ type: 'claim.promoted', version: c.revision, payload: { claim: c.id, scope: 'project' } }))
+    .map(c => ({ type: 'claim.promoted', version: c.revision, payload: { format: 2, claim: c.id, scope: 'project', reason: 'kept at the close of the mission', status: c.status } }))
 }
 
 /**

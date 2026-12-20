@@ -4,9 +4,9 @@ import { createEngine } from '../../../core/engine.mjs'
 import { logicalClock } from '../../../core/util.mjs'
 
 let keys = 0
-export function setup({ mode = 'hive', budget = {}, params = {}, agents = ['a', 'b'], tasks = [{}], file } = {}) {
+export function setup({ mode = 'hive', budget = {}, params = {}, agents = ['a', 'b'], tasks = [{}], file, hooks } = {}) {
   const clock = logicalClock(1000)
-  const engine = createEngine({ path: file, clock })
+  const engine = createEngine({ path: file, clock, hooks })
   const run = (type, author, payload, key = `k${++keys}`) => engine.execute({ key, type, mission: 'm', author, payload })
   const ok = (...args) => { const r = run(...args); assert.equal(r.ok, true, r.why); return r }
   const no = (pattern, ...args) => { const r = run(...args); assert.equal(r.ok, false, `${args[0]} was accepted`); assert.match(r.why, pattern); return r }

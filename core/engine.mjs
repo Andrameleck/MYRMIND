@@ -3,6 +3,8 @@
 import { openDb, transaction, SCHEMA_VERSION } from './db.mjs'
 import { apply, events, view, toEvent } from './state.mjs'
 import { assertPlain, hash } from './util.mjs'
+import { logicalSeq, DESCRIPTIVE_EVENTS } from './sequence.mjs'
+import { eventCommands, decisionOf, DECISION_SOURCES, instrumented } from './events.mjs'
 import { protect, redact, scrub } from './secrets.mjs'
 import { Reject, need, text } from './validate.mjs'
 import { missionCommands } from './missions.mjs'
@@ -22,11 +24,11 @@ import { deposits } from '../strategies/hive/signals.mjs'
 
 const COMMANDS = { ...missionCommands, ...agentCommands, ...taskCommands, ...activationCommands,
   ...knowledgeCommands, ...batchCommands, ...socialCommands, ...contextCommands,
-  ...sessionCommands, ...routingCommands, ...perimeterCommands, ...planCommands }
+  ...sessionCommands, ...routingCommands, ...perimeterCommands, ...planCommands, ...eventCommands }
 const ENGINE_ONLY = ['task.lease', 'task.unblock', 'lease.renew', 'lease.sweep', 'task.release', 'activation.start', 'activation.lost', 'activation.finish',
-  'context.record', 'message.sweep', 'session.use', 'routing.record', 'changes.record', 'agent.wake', 'population.evaluate']
+  'context.record', 'message.sweep', 'session.use', 'routing.record', 'changes.record', 'agent.wake', 'population.evaluate', 'operation.record']
 // What a closed mission still accepts: the accounting of the calls that were in flight.
-const AFTER_CLOSE = ['activation.lost', 'activation.finish']
+const AFTER_CLOSE = ['activation.lost', 'activation.finish', 'operation.record']
 
 /**
  * @typedef {{key: string, type: string, mission: string, author: string, payload?: any, causedBy?: string, correlation?: string}} Command
@@ -78,7 +80,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
           const forbidden = RULES[state.mode].check({ ...command, payload }, state)
           need(!forbidden, forbidden ?? '')
         }
-        produced = handler({ state, payload, author: command.author, mission: command.mission, now, db, seq: Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n) })
+        produced = handler({ state, payload, author: command.author, mission: command.mission, now, db, seq: logicalSeq(db) })
       } catch (error) {
         if (!(error instanceof Reject)) throw error
         why = error.message
@@ -88,9 +90,18 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
 
       // A command with nothing to do still records its key.
       produced = redact(produced) // an error message or a derived text may carry a secret the payload did not
+      // The decisions of the existing mechanisms are also journaled in one common form (`efficiency.decision`), by the engine, whatever the organisation: the mechanisms are not touched, and
+      // the decision is part of the same command, so a command sent again (a resumed mission) is a duplicate of both.
+      if (!why && instrumented(state)) produced = [...produced, ...produced.flatMap((p, i) => {
+        const d = DECISION_SOURCES.includes(p.type) ? decisionOf(p, { mode: p.mode ?? state?.mode, author: command.author, sourceKey: `${command.key}#${i}` }) : null
+        return d ? [{ type: 'efficiency.decision', version: 1, payload: redact(d) }] : []
+      })]
       const last = Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n)
+      // The logical position of each event, counted without the ones that only describe: what a projection records of "when" (see core/sequence.mjs).
+      let counted = logicalSeq(db)
+      const lseqs = []
       const event = (p, i) => ({
-        id: `ev-${last + i + 1}`, seq: last + i + 1, at: now, run: command.mission, type: p.type, mission: command.mission,
+        id: `ev-${last + i + 1}`, seq: last + i + 1, lseq: lseqs[i] ??= DESCRIPTIVE_EVENTS.includes(p.type) ? counted : ++counted, at: now, run: command.mission, type: p.type, mission: command.mission,
         mode: p.mode ?? state?.mode ?? 'none', schemaVersion: SCHEMA_VERSION, idempotencyKey: `${command.key}#${i}`,
         commandKey: command.key, commandHash, author: command.author, causedBy: command.causedBy,
         correlation: command.correlation, version: p.version, payload: p.payload,
@@ -124,6 +135,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
     execute,
     view: mission => view(db, mission),
     events: (after = 0) => events(db, after),
+    logicalSeq: () => logicalSeq(db),
     lastSeq: () => Number(db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM events').get()?.n),
     close: () => db.close(),
   }
@@ -132,6 +144,7 @@ export function createEngine({ path = ':memory:', clock = { now: () => Date.now(
 /** Rebuilds a state from a journal, without any model. */
 export function replay(journal, path = ':memory:') {
   const db = openDb(path)
-  transaction(db, () => { for (const event of journal) apply(db, event) })
+  let counted = 0
+  transaction(db, () => { for (const event of journal) apply(db, { ...event, lseq: DESCRIPTIVE_EVENTS.includes(event.type) ? counted : ++counted }) })
   return db
 }

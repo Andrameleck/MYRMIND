@@ -17,7 +17,7 @@ import { profile } from '../../strategies/hive/profiles.mjs'
 import { post } from '../../strategies/team/posts.mjs'
 import { joinCheck } from '../../core/batches.mjs'
 import { authorise } from './core/home.mjs'
-import { runMission } from '../../app/mission.mjs'
+import { runMission } from './core/mission.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
 
 const resources = expand({ models: [{ id: 'm', capabilities: ['code'], contextWindow: 100000 }], accesses: [

@@ -33,3 +33,12 @@ test('no test calls a real model: real backends are imported only where they fac
     assert.ok(WITH_REAL_BACKENDS.has(f), `${f} imports a real backend: a test with a real model is an experiment, it belongs outside scripts/ci (experiments/, the benchmark repository)`)
   }
 })
+
+// A mission of a test reads the deterministic clock of ./core/clock.mjs: HIVE's draws hold the wall clock (issue #35), so a mission on the clock of the day ends according to the time of day.
+test('no test runs a mission on the clock of the day: runMission comes from ./core/mission.mjs', () => {
+  for (const f of tests) {
+    const text = readFileSync(join(here, f), 'utf8')
+    const own = /import \{[^}]*\brunMission\b[^}]*\} from '\.\.\/\.\.\/app\/mission\.mjs'/.test(text)
+    assert.ok(!own, `${f} imports runMission from app/mission.mjs: import it from './core/mission.mjs' (deterministic clock), or give an explicit clock`)
+  }
+})

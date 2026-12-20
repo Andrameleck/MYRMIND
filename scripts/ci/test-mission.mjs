@@ -6,7 +6,8 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { authorise } from './core/home.mjs'
-import { runMission, decide, missions } from '../../app/mission.mjs'
+import { decide, missions } from '../../app/mission.mjs'
+import { runMission } from './core/mission.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
 import { refused, listing } from '../../adapters/agent.mjs'
 

@@ -81,10 +81,11 @@ export function registryOf(accesses) {
 const LARGE_PLAN = 3
 export const stateDir = workspace => ensureStore(workspace).dir
 /** The data of a project is migrated, after a consistent backup, before it is opened; a newer schema is never touched. */
-export function open(workspace) {
+/** @param {string} workspace @param {{now(): number}} [clock] the clock of the engine: the real one unless a test supplies its own (issue #35) */
+export function open(workspace, clock) {
   const dir = stateDir(workspace)
   migrate(join(dir, 'core.sqlite'), { backups: join(dir, 'backups') })
-  return createEngine({ path: join(dir, 'core.sqlite') })
+  return createEngine({ path: join(dir, 'core.sqlite'), ...(clock ? { clock } : {}) })
 }
 
 const user = (engine, mission) => (type, payload) => engine.execute({ key: `${mission}:user:${type}:${engine.lastSeq()}`, type, mission, author: 'user', payload })
@@ -171,9 +172,9 @@ export const missions = (workspace, engine = null) => locate(workspace) || engin
 /**
  * Starts a mission, or takes an existing one up again. Returns when it ends or needs the user.
  * @param {{workspace: string, mission?: string, mode?: string, approval?: string, objective?: string, accesses: Access[], test?: string|null,
- *          routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, adaptive?: Record<string, 'off' | 'observe' | 'on'>, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
+ *          clock?: {now(): number}, routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, adaptive?: Record<string, 'off' | 'observe' | 'on'>, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
  */
-export async function runMissionUnguarded({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, adaptive, modality = 'auto', approval, budget = {}, onEvent: show = () => {}, signal }) {
+export async function runMissionUnguarded({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, adaptive, modality = 'auto', approval, budget = {}, onEvent: show = () => {}, signal, clock }) {
   // What is shown while the mission runs and what it returns never carries a secret either.
   const onEvent = e => show(redact(e))
   if (!accesses?.length) throw new Error('no access to a model is declared')
@@ -201,7 +202,7 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     return [a.id, make(/** @type {any} */ ({ homeDir: join(clientsDir(projectId(workspace)), a.id), ...a }))]
   }))
   if (test && !confined()) throw new Error('tests run only inside the Linux sandbox (bubblewrap): remove the test command to validate yourself')
-  const engine = open(workspace)
+  const engine = open(workspace, clock)
   try {
     const must = (author, type, payload) => {
       const r = engine.execute({ key: `${mission}:${type}:${engine.lastSeq()}`, type, mission, author, payload })

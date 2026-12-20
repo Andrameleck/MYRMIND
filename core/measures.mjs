@@ -149,6 +149,32 @@ export function contextOrder(list) {
 }
 
 /**
+ * What the selection of the code by the information need of the action did, or would have done (`usage.selection`, issue #29): the decisions and their reasons, the characters
+ * withheld (in `observe`, what `on` would have withheld: an upper bound), how often the model then asked to read (only `on` can tell: `observe` sends everything), and what the
+ * reading turns cost, in characters and, when the provider declared them, in weighted tokens (the turns after the first request of the call). No economy is stated: it is read
+ * on the weighted tokens of a comparison between off and on, with the reading turns counted.
+ * @param {any[]} list model calls
+ */
+export function contextSelection(list) {
+  const chosen = list.filter(c => c.usage?.selection)
+  const sel = c => c.usage.selection
+  const applied = chosen.filter(c => sel(c).applied)
+  const read = applied.filter(c => sel(c).readAsked)
+  const turns = read.flatMap(c => sel(c).rounds.slice(1))
+  const weighted = turns.map(r => (r.input === null && r.output === null ? null : weightedTokens({ usage: { input: r.input ?? 0, output: r.output ?? 0, cacheRead: r.cacheRead ?? 0 } })))
+  const count = items => Object.fromEntries(Object.entries(groups(items, c => `${sel(c).action}:${sel(c).decision}:${sel(c).reason}`)).map(([k, same]) => [k, same.length]))
+  return {
+    calls: chosen.length, withoutMeasure: list.length - chosen.length, byMode: Object.fromEntries(Object.entries(groups(chosen, c => sel(c).mode)).map(([m, same]) => [m, same.length])),
+    decisions: count(chosen),
+    observed: { wouldWithholdCalls: chosen.filter(c => sel(c).mode === 'observe' && sel(c).decision === 'reduce').length, withheldCharsUpperBound: chosen.filter(c => sel(c).mode === 'observe').reduce((n, c) => n + sel(c).withheldChars, 0),
+      note: 'what `on` would have withheld, if the model never asked to read; observe sends everything, so the reading rate is not observable there' },
+    applied: { calls: applied.length, withheldChars: applied.reduce((n, c) => n + sel(c).withheldChars, 0), readCalls: read.length, readRate: applied.length ? read.length / applied.length : null,
+      readTurns: { count: turns.length, chars: turns.reduce((n, r) => n + r.chars, 0), weightedTokens: weighted.some(w => w === null) ? null : weighted.reduce((n, w) => (n ?? 0) + (w ?? 0), 0), note: 'the requests added by a reading: their whole prompt, which carries the code again (null: a provider did not declare them)' } },
+    economy: { claimed: false, note: 'no economy is stated here: the characters not sent are paid back by the reading turns (a call carries about 10 000 tokens before its prompt); read the weighted tokens of a comparison between off and on, with the reading rate and the quality alongside' },
+  }
+}
+
+/**
  * What the input of the calls is made of, from the compositions the adapter journaled (`usage.composition`).
  * Exact: the characters of each block, since they are the text sent. Estimated: tokens, characters / 4. Declared: the input the provider says it measured, one figure per
  * encoding (never added across tokenizers). Unavailable: the calls with no composition, counted apart and never given one.
@@ -268,6 +294,7 @@ export function report(events) {
   return {
     calls: all.length, modelCalls: model.length, sources: Object.fromEntries(Object.entries(groups(model, c => c.source)).map(([s, l]) => [s, l.length])),
     contextOrder: contextOrder(model),
+    contextSelection: contextSelection(model),
     tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, costByTask: byTask, costReconciliation: reconciliation, inputComposition, operations: operationsOf(events), decisions: decisionReport, value, quality,
     // Per accepted task, one indicator per dimension, unknown as soon as something is missing.
     efficiency: {

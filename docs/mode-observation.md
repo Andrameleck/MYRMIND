@@ -1,6 +1,6 @@
 # Mode d'observation ADAPTIVE (issue #8)
 
-Chaque mécanisme adaptatif (`routing`, `context`, `estimation`, `verification`, cf. `MECHANISMS` dans `core/adaptive.mjs`) a un état par mission : `params.adaptive = { <mécanisme>: 'off' | 'observe' | 'on' }`.
+Chaque mécanisme adaptatif (`routing`, `context`, `selection`, `estimation`, `verification`, cf. `MECHANISMS` dans `core/adaptive.mjs`) a un état par mission : `params.adaptive = { <mécanisme>: 'off' | 'observe' | 'on' }`.
 
 | État | Effet |
 |---|---|
@@ -26,7 +26,7 @@ Ces deux événements sont **descriptifs** (séquence logique, `core/sequence.mj
 
 ## Limites
 
-Un seul mécanisme est implémenté depuis l'issue #28 : `context` (ordre des blocs, voir [la page](connaissance/ordre-des-blocs-du-contexte.md)). Pour les autres, aucun recommandeur n'existe en production : en `observe`, rien n'est journalisé tant qu'un mécanisme n'est pas implémenté (les tests en enregistrent un fictif). Pas d'estimation de gain, pas de routage appris (issue #16 et suivantes).
+Deux mécanismes sont implémentés : `context` (ordre des blocs, issue #28, voir [la page](connaissance/ordre-des-blocs-du-contexte.md)) et `selection` (code montré selon le besoin de l'action, issue #29, voir [la page](connaissance/contexte-selon-l-action.md)), indépendants l'un de l'autre. Pour les autres, aucun recommandeur n'existe en production : en `observe`, rien n'est journalisé tant qu'un mécanisme n'est pas implémenté (les tests en enregistrent un fictif). Pas d'estimation de gain, pas de routage appris (issue #16 et suivantes).
 
 ## Revue de la PR #22
 

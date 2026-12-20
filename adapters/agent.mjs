@@ -13,6 +13,7 @@ import { describeFailure, signature, measure } from '../core/diagnosis.mjs'
 import { keepSessions, scrub } from '../core/secrets.mjs'
 import { composition, splitPrompt } from '../core/composition.mjs'
 import { stableOrder, orderOf } from '../core/context-order.mjs'
+import { decide as selectContext, manifest } from '../core/context-selection.mjs'
 
 export const IGNORED = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__', 'dist', 'build', 'target']
 // Never shown to a model, never written by one.
@@ -62,6 +63,7 @@ export const listing = workspace => [...snapshot(workspace, IGNORED).entries()].
 function show(workspace, names, room, skills = null) {
   const known = new Set(listing(workspace))
   const parts = []   // [name, text]
+  const files = []   // the files whose content is in the text: {name, chars}
   for (const name of names) {
     // A skill is asked for like a file; only a name of the catalogue opens one.
     if (typeof name === 'string' && name.startsWith('skill:')) {
@@ -77,10 +79,11 @@ function show(workspace, names, room, skills = null) {
     const content = readFileSync(join(workspace, name))
     if (content.includes(0)) { parts.push([name, `--- ${name}\n(binary)`]); continue }
     room -= size
+    files.push({ name, chars: content.length })
     parts.push([name, `--- ${name}\n${content.toString('utf8')}`])
   }
   const sortedParts = [...parts].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
-  return { text: parts.map(x => x[1]).join('\n'), sortedText: sortedParts.map(x => x[1]).join('\n'), room }
+  return { text: parts.map(x => x[1]).join('\n'), sortedText: sortedParts.map(x => x[1]).join('\n'), files, room }
 }
 
 const parse = text => { try { return JSON.parse(String(text).replace(/^[^{]*/, '').replace(/[^}]*$/, '')) } catch { return null } }
@@ -199,7 +202,12 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const order = call.contextOrder ?? 'off'
     const toShow = [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])]
     const shown = show(workspace, toShow, MAX_SHOWN)
-    const shownPiece = ['code', shown.text, 'data']
+    // What the action needs of the code (issue #29): decided from the call alone, in every mode; only `on` withholds it. `observe` sends everything and writes down what `on` would have done.
+    const selectionMode = call.contextSelection ?? 'off'
+    const selected = selectionMode === 'off' ? null : selectContext({ action: call.action, hasTask: !!call.task, pieces: splitPrompt(call), files: shown.files })
+    const reduced = selectionMode === 'on' && !!selected?.reduce
+    const manifestOf = sort => manifest(sort ? [...shown.files].sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0)) : shown.files)
+    const shownPiece = ['code', reduced ? manifestOf(false) : shown.text, 'data']
     /** @type {[string, string][]} */
     const built = /** @type {any} */ ([...splitPrompt(call), [call.action === 'repair' ? 'history' : 'organisation', call.brief], ['engine', call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize], ['organisation', call.vocabulary],
       ['engine', kind === 'plan' || kind === 'planDirected' ? offered(call.configuration?.modality ?? 'managed') : ''],
@@ -216,7 +224,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     /** @type {[string, string, string?][]} */
     // The two representations come from ONE selection of files: `built` writes the chosen files in the historical order, `builtSorted` writes the same chosen files alphabetically.
     // `off` and `observe` send `built`; `on` sends the stable order of `builtSorted`; `observe` measures what `on` would have sent from that same `builtSorted`.
-    const builtSorted = built.map(piece => piece === shownPiece ? ['code', shown.sortedText, 'data'] : piece)
+    const builtSorted = built.map(piece => piece === shownPiece ? ['code', reduced ? manifestOf(true) : shown.sortedText, 'data'] : piece)
     const stable = stableOrder(builtSorted)
     const pieces = order === 'on' ? stable : built
     const head = pieces.map(([, text]) => text).join('\n\n')
@@ -243,6 +251,9 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const held = sessionOf(mine)
     const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume && held !== undefined, provider: held } : undefined
     const usage = {}
+    /** @type {any} */
+    const chosen = selected ? { mode: selectionMode, action: call.action, decision: selected.reduce ? 'reduce' : 'full', reason: selected.reason, applied: reduced, shownChars: selected.shownChars, files: shown.files.length, withheldChars: selected.reduce ? Math.max(0, shown.text.length - manifestOf(false).length) : 0, readAsked: false, restored: false, rounds: /** @type {any[]} */ ([]) } : null
+    if (chosen) usage.selection = chosen
     if (ordered) usage.order = { mode: order, applied: order === 'on', chars: head.length, previous: !!ordered.prefix, prefix: ordered.prefix }
     // What the input is made of, as MYRMIND composes it: kept with the call, also when the call fails. The text itself is not touched.
     const stamp = () => { usage.composition = composition(pieces, attempts) }
@@ -284,12 +295,17 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
         throw Object.assign(e, { usage: Object.keys(usage).length ? usage : null })
       }
       add(got.usage)
+      if (chosen) chosen.rounds.push({ chars: prompt.length, input: got.usage?.input ?? null, output: got.usage?.output ?? null, cacheRead: got.usage?.cacheRead ?? null })
       if (got.session && mine) remember(mine, got.session)
       record(`${call.activation}-${round}-prompt.txt`, prompt)
       record(`${call.activation}-${round}-answer.txt`, got.text)
       answer = parse(got.text)
       if (!answer || !answer.read?.length || answer.files?.length || answer.tasks?.length || round === ROUNDS - 1) break
-      const more = show(workspace, answer.read.slice(0, 40), room, skills)
+      if (chosen) chosen.readAsked = true
+      // A reading asked for by a call that had its code withheld gives ALL of it back, with what was asked: that call is then what it would have been without the mechanism, plus this one turn.
+      const restore = reduced && !chosen.restored
+      if (restore) chosen.restored = true
+      const more = show(workspace, restore ? [...new Set([...toShow, ...answer.read.slice(0, 40)])] : answer.read.slice(0, 40), restore ? MAX_SHOWN : room, skills)
       room = more.room
       prompt = `${prompt}\n\nThe files you asked for:\n${more.text}`
       pieces.push(['code', `The files you asked for:\n${more.text}`])

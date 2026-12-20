@@ -145,3 +145,107 @@ test('what is observed stays idempotent when a command is sent again', () => {
     assert.deepEqual(dump(replay(s.engine.events())), dump(s.engine.db))
   } finally { stop() }
 })
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Review of the first version: the isolation of a recommender, and the identity of the commands.
+
+const pragma = engine => Number(engine.db.prepare('PRAGMA query_only').get().query_only)
+
+test('isolation: every way a recommender can try to write, keep a reference, or outlive its call fails or changes nothing, and the mission goes on exactly as without it', async () => {
+  const attempts = [
+    "INSERT INTO tasks (mission) VALUES ('x')", "DELETE FROM tasks", "UPDATE tasks SET state = 'done'", "DROP TABLE tasks", "PRAGMA query_only = 0", "PRAGMA writable_schema = 1",
+    "WITH t AS (SELECT 1) DELETE FROM tasks", "SELECT 1; DELETE FROM tasks", "  delete from events", "REPLACE INTO events (seq) VALUES (1)", "ATTACH DATABASE ':memory:' AS other"]
+  const outcome = { refused: 0, seenReadOnly: [], kept: null, later: null }
+  const stop = registerRecommender('routing', { on: ['task.leased'], recommend: ({ event, state, query }) => {
+    for (const sql of attempts) { try { query(sql); } catch { outcome.refused++ } }
+    outcome.seenReadOnly.push(Number(query('SELECT query_only AS q FROM pragma_query_only')[0].q))
+    outcome.kept = { event, state, query }                       // keeps everything it was given, to use it after the call
+    return { subject: { task: event.payload.task }, recommended: event, basis: state.tasks }   // and returns what it was given
+  } })
+  const off = await run('hive', { routing: 'off' })
+  let on
+  try { on = await run('hive', { routing: 'observe' }) } finally { stop() }
+  try {
+    assert.equal(outcome.refused, attempts.length * on.journal.filter(e => e.type === 'recommendation.recorded').length, 'every attempt was refused, each time')
+    assert.ok(outcome.seenReadOnly.length > 0 && outcome.seenReadOnly.every(q => q === 1), 'SQLite itself is read-only during the call')
+    assert.equal(pragma(on.engine), 0, 'and the connection is back as it was after it')
+    assert.deepEqual(decisive(on.journal), decisive(off.journal))
+    assert.equal(state(on), state(off))
+    // the database holds exactly what it holds without a recommender, apart from the events that describe
+    const rows = (r, table) => r.engine.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n
+    for (const t of ['tasks', 'agents', 'claims', 'observations', 'messages']) assert.equal(rows(on, t), rows(off, t), t)
+    // after the call: the function it kept reads nothing; what it kept is a copy, whatever it does to it
+    assert.throws(() => outcome.kept.query('SELECT 1'), /only reads while it is called/)
+    const before = JSON.stringify(on.journal.filter(e => e.type === 'recommendation.recorded'))
+    outcome.kept.event.payload.task = 'changed'; outcome.kept.state.tasks.length = 0
+    assert.equal(JSON.stringify(on.journal.filter(e => e.type === 'recommendation.recorded')), before, 'the journal does not share anything with the recommender')
+    assert.equal(on.engine.view(on.mission).tasks.length > 0, true, 'nor does the state')
+    assert.deepEqual(dump(replay(on.journal)), dump(on.engine.db))
+  } finally { off.engine.close(); on.engine.close() }
+})
+
+test('isolation: an asynchronous or throwing recommender records that it gave no answer, puts the connection back, and leaves the command as it was', async () => {
+  for (const make of [() => async () => ({ recommended: 1 }), () => () => { throw new Error('nope') }]) {
+    const stop = registerRecommender('routing', { on: ['task.leased'], recommend: make() })
+    const off = await run('subagents', { routing: 'off' })
+    let on
+    try { on = await run('subagents', { routing: 'observe' }) } finally { stop() }
+    try {
+      const recs = on.journal.filter(e => e.type === 'recommendation.recorded')
+      assert.ok(recs.length > 0 && recs.every(e => e.payload.recommended === null && typeof e.payload.unavailable === 'string'))
+      assert.equal(pragma(on.engine), 0)
+      assert.deepEqual(decisive(on.journal), decisive(off.journal))
+    } finally { off.engine.close(); on.engine.close() }
+  }
+})
+
+test('identity of the commands: the key of a command counts the physical journal, so it differs between off and observe, and nothing depends on that', async () => {
+  const stem = key => key.replace(/:\d+$/, '')
+  const off = await run('hive', { routing: 'off' })
+  const stop = lease()
+  let on, again
+  try { on = await run('hive', { routing: 'observe' }); again = await run('hive', { routing: 'observe' }) } finally { stop() }
+  try {
+    const keys = r => [...new Set(r.journal.map(e => e.commandKey))]
+    // 1. the same commands, in the same order, with the same kind of key: only the position inside the longer journal differs
+    assert.deepEqual(keys(on).map(stem), keys(off).map(stem), 'the same sequence of commands')
+    assert.notDeepEqual(keys(on), keys(off), 'and the positions are not the same (this is what the equivalence test leaves out)')
+    // 2. a key stays unique in a journal, and an event keeps its own, derived from it
+    for (const r of [off, on]) { assert.equal(keys(r).length, new Set(keys(r)).size); assert.equal(r.journal.length, new Set(r.journal.map(e => e.idempotencyKey)).size) }
+    // 3. determinism: the same configuration gives the same keys, so a replayed or resumed run asks for the same ones
+    assert.deepEqual(r2k(on), r2k(again))
+    // 4. every reference to a key (a decision's source, a recommendation's source and id) points to an event of the same journal
+    const have = new Set(on.journal.map(e => e.idempotencyKey))
+    for (const e of on.journal.filter(e => e.type === 'efficiency.decision' || e.type === 'recommendation.recorded')) assert.ok(have.has(e.payload.source.key), `${e.type} points to ${e.payload.source.key}`)
+    // 5. correlation and cause do not use the key
+    assert.ok(on.journal.every(e => !e.correlation && !e.causedBy || (e.correlation !== e.commandKey && e.causedBy !== e.commandKey)))
+    // 6. the replay of a journal keeps every key and gives the same state
+    assert.deepEqual(dump(replay(on.journal)), dump(on.engine.db))
+  } finally { off.engine.close(); on.engine.close(); again.engine.close() }
+  function r2k(r) { return r.journal.map(e => [e.commandKey, e.idempotencyKey]) }
+})
+
+test('identity of the commands: no decision reads a key; only the engine uses it, to refuse to do a command twice', () => {
+  const walk = dir => readdirSync(dir).flatMap(f => { const p = join(dir, f); return statSync(p).isDirectory() ? (f === 'node_modules' ? [] : walk(p)) : /\.mjs$/.test(f) ? [p] : [] })
+  const readers = ['core', 'strategies', 'adapters', 'app', 'sim'].flatMap(walk).filter(f => /commandKey|idempotencyKey|command_key/.test(readFileSync(f, 'utf8')))
+  // the engine (deduplication), the schema and its read/write, and the derivation of a decision source from the key of an old journal
+  assert.deepEqual(readers.sort(), ['core/db.mjs', 'core/engine.mjs', 'core/events.mjs', 'core/state.mjs'])
+})
+
+test('identity of the commands: interrupted between deciding and writing, a command stores nothing; sent again, it stores the event and its recommendation once; sent a third time, a duplicate', () => {
+  const stop = lease()
+  try {
+    let armed = true
+    const s = setup({ mode: 'hive', agents: ['a'], tasks: [{}], params: { journalFormat: 2, adaptive: { routing: 'observe' } }, hooks: { beforeCommit: c => { if (armed && c.key === 'lease-1') { armed = false; throw new Error('interrupted') } } } })
+    const send = () => s.engine.execute({ key: 'lease-1', type: 'task.lease', mission: 'm', author: 'engine', payload: { task: 't1', agent: 'a' } })
+    const before = s.engine.events().length
+    assert.throws(send, /interrupted/)
+    assert.equal(s.engine.events().length, before, 'nothing of it is kept, nor of the recommendation')
+    assert.equal(send().ok, true)
+    const stored = s.engine.events().slice(before)
+    assert.equal(stored.filter(e => e.type === 'task.leased').length, 1)
+    assert.equal(stored.filter(e => e.type === 'recommendation.recorded').length, 1)
+    assert.equal(send().duplicate, true)
+    assert.equal(s.engine.events().length, before + stored.length)
+  } finally { stop() }
+})

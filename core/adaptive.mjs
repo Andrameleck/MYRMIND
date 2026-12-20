@@ -50,9 +50,25 @@ export function checkAdaptive(adaptive) {
 /** A copy made of data only (the view carries functions): what a recommender changes, it changes in the copy. */
 const plain = value => JSON.parse(JSON.stringify(value ?? null))
 
-/** What a recommender may read: copies it can not change the engine through, and a database it can only query. @param {any} db */
+/**
+ * What a recommender may read: a database it can only query. Three layers, none of them a convention: the statement must be a SELECT; the connection is put in `query_only` for the
+ * time of the call, so SQLite itself refuses any write; and the function is revoked when the call ends, so a copy kept by the recommender reads nothing afterwards.
+ * @param {any} db
+ */
 function readOnly(db) {
-  return { query: (/** @type {string} */ sql, /** @type {any[]} */ ...args) => { need(/^\s*select\b/i.test(sql), 'adaptive: a recommender only reads'); return db.prepare(sql).all(...args) } }
+  let live = true
+  return { revoke: () => { live = false }, query: (/** @type {string} */ sql, /** @type {any[]} */ ...args) => {
+    need(live, 'adaptive: a recommender only reads while it is called')
+    need(/^\s*select\b/i.test(sql) && !/;\s*\S/.test(sql), 'adaptive: a recommender only reads, one statement')
+    return db.prepare(sql).all(...args)
+  } }
+}
+
+/** Runs a recommender with the connection read-only, whatever happens, and puts it back as it was. @param {any} db @param {() => any} call */
+function guarded(db, call) {
+  const was = Number(db.prepare('PRAGMA query_only').get()?.query_only ?? 0)
+  db.exec('PRAGMA query_only = 1')
+  try { return call() } finally { db.exec(`PRAGMA query_only = ${was}`) }
 }
 
 /**
@@ -76,7 +92,13 @@ export function observe({ state, db, produced, key }) {
       if (modes[mechanism] !== 'observe' || !recommender.on.includes(p.type)) continue
       const id = `${mechanism}:${key}#${i}`
       let said
-      try { said = recommender.recommend({ event: plain(p), state: plain(state), ...readOnly(db) }) } catch (error) { said = { unavailable: `the recommender failed: ${String(/** @type {any} */ (error)?.message ?? error)}` } }
+      const reader = readOnly(db)
+      try {
+        said = guarded(db, () => recommender.recommend({ event: plain(p), state: plain(state), query: reader.query }))
+        // What comes back is data, copied: no reference to anything of the recommender or of the engine stays in the journal, and an answer that is not there yet (a promise) is no answer.
+        if (said && typeof said.then === 'function') said = { unavailable: 'the recommender is asynchronous: only an answer given at once is recorded' }
+        else said = plain(said)
+      } catch (error) { said = { unavailable: `the recommender failed: ${String(/** @type {any} */ (error)?.message ?? error)}` } } finally { reader.revoke() }
       if (!said || typeof said !== 'object') continue
       out.push({ type: 'recommendation.recorded', version: 1, payload: {
         format: 1, recommendation: id, mechanism, mode: 'observe', applied: false, source: { event: p.type, key: `${key}#${i}` }, subject: said.subject ?? null,

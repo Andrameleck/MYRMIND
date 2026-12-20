@@ -26,7 +26,7 @@ Ces deux événements sont **descriptifs** (séquence logique, `core/sequence.mj
 
 ## Limites
 
-Aucun recommandeur n'existe en production : en `observe`, rien n'est journalisé tant qu'un mécanisme n'est pas implémenté (les tests en enregistrent un fictif). Pas d'estimation de gain, pas de routage appris (issue #16 et suivantes).
+Un seul mécanisme est implémenté depuis l'issue #28 : `context` (ordre des blocs, voir [la page](connaissance/ordre-des-blocs-du-contexte.md)). Pour les autres, aucun recommandeur n'existe en production : en `observe`, rien n'est journalisé tant qu'un mécanisme n'est pas implémenté (les tests en enregistrent un fictif). Pas d'estimation de gain, pas de routage appris (issue #16 et suivantes).
 
 ## Revue de la PR #22
 

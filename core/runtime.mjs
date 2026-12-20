@@ -3,6 +3,7 @@
 import { LEASE_MS } from './tasks.mjs'
 import { unmet, failedMandatory } from './missions.mjs'
 import { buildContext } from './context.mjs'
+import { adaptiveModes } from './adaptive.mjs'
 import { instrumented, settledOperations } from './events.mjs'
 import { MODEL_KINDS } from './state.mjs'
 import { WORK } from './activations.mjs'
@@ -222,6 +223,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     // Whether anyone has already answered about this task.
     call.advised = !!(task && engine.db.prepare("SELECT 1 FROM messages WHERE mission = ? AND task = ? AND intent = 'INFORM'").get(mission, task.id))
     call.writeSet = task?.writeSet ?? []
+    // The order of the blocks of the prompt, as the mission asked (off: the historical order). The adapter does the rest; nothing here knows how.
+    call.contextOrder = adaptiveModes(view().params).context
     // What the model may order, when the organisation lets it decide.
     call.vocabulary = policy.vocabulary?.(view(), request.action) ?? null
     call.debated = !!(task && engine.db.prepare("SELECT 1 FROM decisions WHERE mission = ? AND task = ? AND data LIKE '%\"debated\":true%'").get(mission, task.id))

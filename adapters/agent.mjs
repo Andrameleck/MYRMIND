@@ -12,6 +12,7 @@ import { testsArgs, run, confined } from './sandbox.mjs'
 import { describeFailure, signature, measure } from '../core/diagnosis.mjs'
 import { keepSessions, scrub } from '../core/secrets.mjs'
 import { composition, splitPrompt } from '../core/composition.mjs'
+import { stableOrder, orderOf } from '../core/context-order.mjs'
 
 export const IGNORED = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__', 'dist', 'build', 'target']
 // Never shown to a model, never written by one.
@@ -110,6 +111,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
   const finished = []
   const written = new Map()
   const refusals = new Map() // task → why the last check failed
+  /** @type {Map<string, {historical: string, stable: string}>} task → the text of the head of its previous prompt, in both orders (issue #28) */
+  const previousHeads = new Map()
   /** What the agents' own checks measured, by task: the command, whether it passed, what it said. */
   const measured = /** @type {Map<string, {command: string, pass: boolean, code: number | null, output: string, told?: string}>} */ (new Map())
   /** @type {Map<string, string[]>} task → files it delivered */
@@ -190,9 +193,13 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const names = listing(workspace)
     /** @type {string[]} */
     const delivered = call.action === 'verify' ? touched.get(call.task) ?? [] : []
-    const shown = show(workspace, [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])], MAX_SHOWN)
+    // The order of the blocks (issue #28): `off` is the historical order, untouched; `observe` sends it and measures what the stable one would have given; `on` sends the stable one.
+    // In `on` the files are shown in alphabetical order, so that two calls that show the same files show them the same way: the same files, the same content.
+    const order = call.contextOrder ?? 'off'
+    const toShow = [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])]
+    const shown = show(workspace, order === 'on' ? toShow.sort() : toShow, MAX_SHOWN)
     /** @type {[string, string][]} */
-    const pieces = /** @type {any} */ ([...splitPrompt(call), [call.action === 'repair' ? 'history' : 'organisation', call.brief], ['engine', call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize], ['organisation', call.vocabulary],
+    const built = /** @type {any} */ ([...splitPrompt(call), [call.action === 'repair' ? 'history' : 'organisation', call.brief], ['engine', call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize], ['organisation', call.vocabulary],
       ['engine', kind === 'plan' || kind === 'planDirected' ? offered(call.configuration?.modality ?? 'managed') : ''],
       ['engine', 'You have no tool and can not run anything. To see files, put their paths in "read" and leave the rest empty: they will be given to you.'],
       ['engine', kind === 'work' ? `To change files, give in "files" the complete new content of each. This task may write: ${call.writeSet.join(', ') || '(nothing)'}. "lesson": one reusable fact about this project, or empty. "blocked": the question to ask if you can not go on, else empty. "check": only when the change is software that the project's own tools can test, the one command that proves it (it runs on a copy, in a sandbox, without network); empty for a conversation, an analysis, a search or a text, and whenever no software check applies. Do what the user asked for in validation. "tasks": sub-problems that need their own task, usually none.` : ''],
@@ -203,8 +210,14 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       ['skills', skills?.catalogue(`${call.prompt ?? ''} ${call.brief ?? ''}`) ?? ''],
       ['organisation', kind === 'plan' || kind === 'planDirected' || kind === 'direct' ? profiles?.sheet() ?? '' : ''],
       ['organisation', kind === 'work' ? profiles?.workRules?.() ?? '' : ''],
-      ['code', `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`], ['code', shown.text]]).filter(([, text]) => text)
+      ['code', `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, 'data'], ['code', shown.text, 'data']]).filter(([, text]) => text)
+    /** @type {[string, string, string?][]} */
+    const pieces = order === 'on' ? stableOrder(built) : built
     const head = pieces.map(([, text]) => text).join('\n\n')
+    // What the order did, or would have done, against the previous call on the same task: exact, from the same blocks, and nothing at all when the mechanism is off.
+    const sameTask = String(call.task ?? `agent:${call.agent}`)
+    const ordered = order === 'off' ? null : orderOf(built, previousHeads.get(sameTask) ?? null)
+    if (ordered) previousHeads.set(sameTask, ordered.texts)
 
     const modality = call.configuration?.modality ?? 'managed'
     const tools = modality !== 'managed' && kind === 'work'
@@ -224,6 +237,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const held = sessionOf(mine)
     const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume && held !== undefined, provider: held } : undefined
     const usage = {}
+    if (ordered) usage.order = { mode: order, applied: order === 'on', chars: head.length, previous: !!ordered.prefix, prefix: ordered.prefix }
     // What the input is made of, as MYRMIND composes it: kept with the call, also when the call fails. The text itself is not touched.
     const stamp = () => { usage.composition = composition(pieces, attempts) }
     stamp()

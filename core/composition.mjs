@@ -30,7 +30,7 @@ export function splitPrompt(call) {
  * The composition of the prompt as it ended, and of everything the client was asked, attempt by attempt.
  * An attempt is one invocation of the client: a first request, a request that carries the files asked for, a new request after a lost session, a request that failed.
  * That a provider received a request that failed is not observable: an attempt is not a confirmed reception, and `answered` says only that an answer came back.
- * @param {[string, string][]} pieces non-empty pieces, in the order they were joined
+ * @param {[string, string, string?][]} pieces non-empty pieces, in the order they were joined
  * @param {{pieces: number, chars: number, answered: boolean, declared: boolean}[]} attempts each says how many of the pieces it carried (the first ones), its length,
  *   whether an answer came back and whether that answer declared its input @returns {Composition}
  */

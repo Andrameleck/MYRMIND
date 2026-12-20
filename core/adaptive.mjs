@@ -15,7 +15,7 @@ export const DEFAULT_MODE = 'off'
 /** The planned mechanisms. `implemented` is true only when the mechanism really exists and may be turned on; none does yet (later issues of the phase). */
 export const MECHANISMS = {
   routing: { implemented: false, about: 'which resource to use for an activation' },
-  context: { implemented: false, about: 'what to put in the context of a call' },
+  context: { implemented: true, about: 'the order of the blocks of the context of a call (issue #28); what to select, later' },
   estimation: { implemented: false, about: 'the cost an activation is expected to have' },
   verification: { implemented: false, about: 'which check to run, and how far' },
 }

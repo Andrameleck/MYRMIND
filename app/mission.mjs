@@ -171,9 +171,9 @@ export const missions = (workspace, engine = null) => locate(workspace) || engin
 /**
  * Starts a mission, or takes an existing one up again. Returns when it ends or needs the user.
  * @param {{workspace: string, mission?: string, mode?: string, approval?: string, objective?: string, accesses: Access[], test?: string|null,
- *          routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
+ *          routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, adaptive?: Record<string, 'off' | 'observe' | 'on'>, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
  */
-export async function runMissionUnguarded({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, modality = 'auto', approval, budget = {}, onEvent: show = () => {}, signal }) {
+export async function runMissionUnguarded({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, adaptive, modality = 'auto', approval, budget = {}, onEvent: show = () => {}, signal }) {
   // What is shown while the mission runs and what it returns never carries a secret either.
   const onEvent = e => show(redact(e))
   if (!accesses?.length) throw new Error('no access to a model is declared')
@@ -182,6 +182,8 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
   budget = { ...project.budget, ...budget }
   cognition = { ...project.cognition, ...cognition }
   delegation = { ...project.delegation, ...delegation }
+  // The observation mode of the ADAPTIVE mechanisms: off unless the project or the caller says otherwise (see core/adaptive.mjs).
+  const adaptiveModes = { ...project.adaptive, ...adaptive }
   routing = routing?.policy ? routing : project.routing
   sessions = sessions ?? project.sessions ?? 'hybrid'
   approval = String(approval ?? /** @type {any} */ (project).approval ?? 'costly')
@@ -210,7 +212,7 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
       if (!MODES.includes(String(mode))) throw new Error(`unknown mode: ${mode}`)
       // Without a test, the user judges a solo delivery: an agent reading its own work proves nothing.
       must('user', 'mission.create', { mode, objective, criteria: [{ id: 'goal' }], budget: { ...DEFAULT_BUDGET, ...budget },
-        params: { resources, workspace: true, journalFormat: JOURNAL_FORMAT, sessions, wiki: true, ...(routing ? { routing } : {}), cognition: { team: 'adaptive', hive: 'adaptive', delegation: 'adaptive', ...cognition }, ...(delegation ? { delegation } : {}), weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
+        params: { resources, workspace: true, journalFormat: JOURNAL_FORMAT, sessions, wiki: true, ...(routing ? { routing } : {}), cognition: { team: 'adaptive', hive: 'adaptive', delegation: 'adaptive', ...cognition }, ...(delegation ? { delegation } : {}), ...(Object.keys(adaptiveModes).length ? { adaptive: adaptiveModes } : {}), weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
     }
     const view = () => /** @type {NonNullable<ReturnType<typeof engine.view>>} */ (engine.view(mission))
     if (view().status) return { ...describe(workspace, mission, engine), halted: null }

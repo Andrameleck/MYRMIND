@@ -227,6 +227,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     call.contextOrder = adaptiveModes(view().params).context
     // What the code of the call shows, by the information need of the action (independent of the order). The adapter does the rest.
     call.contextSelection = adaptiveModes(view().params).selection
+    // What the call may name instead of repeat, when the conversation already holds it (issue #30). The adapter decides, and confirms.
+    call.contextDifferential = adaptiveModes(view().params).differential
     // What the model may order, when the organisation lets it decide.
     call.vocabulary = policy.vocabulary?.(view(), request.action) ?? null
     call.debated = !!(task && engine.db.prepare("SELECT 1 FROM decisions WHERE mission = ? AND task = ? AND data LIKE '%\"debated\":true%'").get(mission, task.id))

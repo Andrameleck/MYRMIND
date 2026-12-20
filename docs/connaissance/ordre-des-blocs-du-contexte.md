@@ -41,6 +41,7 @@ La ligne de tâche passe après les fichiers parce qu'elle nomme la révision, q
 ## Limites
 
 - **Sélection avant ordre.** Les fichiers sont *choisis* selon la règle historique dans tous les modes (la place de 200 000 caractères est dépensée dans l'ordre historique du `writeSet`) ; en `on`, seuls les fichiers retenus (et les annonces « too large to be shown ») sont ensuite *écrits* par ordre alphabétique. Le sous-ensemble montré est donc identique à celui de `off` ; test de non-régression au-delà de la limite.
+- **Une seule sélection, deux écritures.** La représentation historique et la représentation stable viennent de la même sélection de fichiers ; elles ne diffèrent que par l'ordre d'écriture. Ainsi, en `observe`, le préfixe stable prédit est exactement celui que `on` obtient (test sur deux appels successifs, fichiers d'ordre historique non alphabétique, tailles différentes, un fichier réécrit entre les appels), et la mesure « historique » de `on` est celle qu'auraient eu les appels historiques.
 - **Tour de lecture.** Le texte « The files you asked for » ajouté après un `read` du modèle est identique dans les trois modes (même contenu, même volume) ; l'unique consigne sur `read` est dans le premier prompt, comme avant. Le mécanisme n'ajoute aucune consigne.
 - Un tour de lecture ajoute le texte demandé en fin de prompt, après les blocs : il n'est pas réordonné.
 - La mesure compare deux appels consécutifs **de la même tâche** (ou du même agent sans tâche) ; une session reprise chez le fournisseur n'est pas observable.

@@ -30,12 +30,13 @@ const join = pieces => pieces.map(([, text]) => text).join('\n\n')
 
 /**
  * What the order did, or would have done, for one call: the text of the prompt in the historical order and in the stable order, against those of the previous call on the same task
- * (`before`, null for the first). Exact. Both are computed from the same blocks, whichever order was sent.
- * @param {[string, string, string?][]} historical the blocks in the order they were built @param {{historical: string, stable: string} | null} before
+ * (`before`, null for the first). Exact. Both are computed from the same selection of what is shown, whichever order was sent: `historical` are the blocks as they were built, `stable` the
+ * blocks as the stable order sends them (the caller has already written the same chosen files in their stable form, see the adapter).
+ * @param {[string, string, string?][]} historical the blocks in the order they were built @param {[string, string, string?][]} stable the blocks as `on` sends them @param {{historical: string, stable: string} | null} before
  * @returns {{texts: {historical: string, stable: string}, prefix: {historical: number, stable: number} | null}}
  */
-export function orderOf(historical, before) {
-  const texts = { historical: join(historical), stable: join(stableOrder(historical)) }
+export function orderOf(historical, stable, before) {
+  const texts = { historical: join(historical), stable: join(stable) }
   return { texts, prefix: before ? { historical: commonPrefix(texts.historical, before.historical), stable: commonPrefix(texts.stable, before.stable) } : null }
 }
 

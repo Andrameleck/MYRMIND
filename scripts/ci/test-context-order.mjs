@@ -102,9 +102,9 @@ test('commonPrefix and orderOf: exact, from the same blocks, whichever order is 
   assert.equal(commonPrefix('same', 'same'), 4)
   const first = [['objective', 'O'], ['task', 'rev 1'], ['engine', 'ask one'], ['code', 'FILES', 'data']]
   const second = [['objective', 'O'], ['task', 'rev 2'], ['engine', 'ask two'], ['code', 'FILES', 'data']]
-  const a = orderOf(first, null)
+  const a = orderOf(first, stableOrder(first), null)
   assert.equal(a.prefix, null, 'the first call has nothing to compare with')
-  const b = orderOf(second, a.texts)
+  const b = orderOf(second, stableOrder(second), a.texts)
   assert.equal(b.prefix.historical, 'O\n\nrev '.length, 'historical: the common start stops at the revision of the task line')
   assert.equal(b.prefix.stable, 'O\n\nFILES\n\nrev '.length, 'stable: the files are in the common start')
 })
@@ -265,4 +265,43 @@ test('the reading turn is the model\'s request, not an instruction of the mechan
   assert.equal(tail(runs.on.prompts[1]), tail(runs.off.prompts[1]), 'the same added text in every mode')
   assert.equal(runs.on.prompts[1].length, runs.off.prompts[1].length, 'the same volume in every mode')
   assert.equal(runs.observe.prompts[1], runs.off.prompts[1], 'observe: the historical text')
+})
+
+/** Two successive calls on one task over files whose historical order is not alphabetical; returns what each call sent and what it journaled about its order. */
+async function twoCalls(contextOrder) {
+  const dir = mkdtempSync(join(tmpdir(), 'myrmind-order-two-'))
+  const names = ['m.txt', 'c.txt', 'x.txt', 'a.txt']
+  // Different sizes: with equal sizes the prefix would not depend on the order of the files, and the test would prove nothing.
+  names.forEach((n, i) => writeFileSync(join(dir, n), `content of ${n}\n`.repeat(10 * (i + 1) ** 2)))
+  const prompts = []
+  const adapter = createAgentAdapter({ workspace: dir, backends: { x: fakeBackend({ answer: ({ prompt }) => { prompts.push(prompt.split(dir).join('<workspace>')); return empty } }) } })
+  const orders = []
+  for (const [n, action] of [[1, 'produce'], [2, 'repair']]) {
+    // Between the calls a file changes (a repair rewrites it): where the prefix stops depends on where that file stands in the order.
+    if (n === 2) writeFileSync(join(dir, 'c.txt'), 'rewritten by the repair\n'.repeat(40))
+    adapter.start({ activation: `two-${n}`, agent: 'a', kind: 'cognitive', model: 'x', action, task: 't1', revision: n, brief: n === 1 ? 'b' : 'Check 1 failed: expected 5, got 6.', prompt: `Objective: o\n\nTask t1 (revision ${n}): t`, promptParts: [{ name: 'objective', chars: 12 }, { name: 'task', chars: 24 }], writeSet: names, configuration: { group: 'x', modality: 'managed' }, ...(contextOrder ? { contextOrder } : {}) })
+    let done = null
+    while (!done) done = await adapter.next(Date.now() + 1000)
+    orders.push(done.usage?.order ?? null)
+  }
+  return { prompts, orders }
+}
+
+test('observe predicts exactly the stable prefix that on obtains, from one selection of files whose historical order is not alphabetical', async () => {
+  const off = await twoCalls(undefined)
+  const observe = await twoCalls('observe')
+  const on = await twoCalls('on')
+  assert.deepEqual(shownNames(off.prompts[0]), ['m.txt', 'c.txt', 'x.txt', 'a.txt'], 'historical order, not alphabetical')
+  assert.deepEqual(shownNames(on.prompts[0]), ['a.txt', 'c.txt', 'm.txt', 'x.txt'], 'on: the same files, alphabetical')
+  assert.equal(observe.prompts[0], off.prompts[0], 'observe sends the historical text')
+  assert.equal(observe.prompts[1], off.prompts[1])
+  assert.notEqual(on.prompts[1].length, 0)
+  // What on really obtained between its two calls, measured on the sent prompts themselves.
+  const obtained = commonPrefix(on.prompts[0], on.prompts[1])
+  assert.equal(observe.orders[1].prefix.stable, on.orders[1].prefix.stable, 'predicted = obtained, as journaled')
+  assert.equal(observe.orders[1].prefix.stable, obtained, 'predicted = the prefix of the prompts really sent by on')
+  assert.equal(on.orders[1].prefix.historical, observe.orders[1].prefix.historical, 'the historical measure is the same in observe and on')
+  assert.equal(on.orders[1].prefix.historical, commonPrefix(off.prompts[0], off.prompts[1]), '... and equals what the historical calls really shared')
+  assert.ok(on.orders[1].prefix.stable > on.orders[1].prefix.historical, 'the stable order shares more')
+  assert.equal(on.orders[1].chars, observe.orders[1].chars, 'the same volume is announced')
 })

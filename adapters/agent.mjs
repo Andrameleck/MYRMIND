@@ -58,8 +58,8 @@ export function refused(workspace, path, writeSet) {
 /** The files of the project a model may be shown, by name. */
 export const listing = workspace => [...snapshot(workspace, IGNORED).entries()].filter(([p, h]) => !PRIVATE.test(p) && !h.startsWith('link:')).map(([p]) => p).sort()
 
-/** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] @param {boolean} [sorted] the entries are chosen in the order given (the room is spent in that order), then written in alphabetical order */
-function show(workspace, names, room, skills = null, sorted = false) {
+/** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] The entries are chosen in the order given (the room is spent in that order); `text` writes them in that order, `sortedText` writes the same entries in alphabetical order. */
+function show(workspace, names, room, skills = null) {
   const known = new Set(listing(workspace))
   const parts = []   // [name, text]
   for (const name of names) {
@@ -79,8 +79,8 @@ function show(workspace, names, room, skills = null, sorted = false) {
     room -= size
     parts.push([name, `--- ${name}\n${content.toString('utf8')}`])
   }
-  if (sorted) parts.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
-  return { text: parts.map(x => x[1]).join('\n'), room }
+  const sortedParts = [...parts].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
+  return { text: parts.map(x => x[1]).join('\n'), sortedText: sortedParts.map(x => x[1]).join('\n'), room }
 }
 
 const parse = text => { try { return JSON.parse(String(text).replace(/^[^{]*/, '').replace(/[^}]*$/, '')) } catch { return null } }
@@ -198,7 +198,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     // The files are CHOSEN by the historical rules in every mode (the room of MAX_SHOWN is spent in the historical order); in `on` the chosen ones are then WRITTEN in alphabetical order, so that two calls that show the same files show them the same way: the same files, the same content.
     const order = call.contextOrder ?? 'off'
     const toShow = [...new Set([...delivered, ...call.writeSet.filter(w => names.includes(w))])]
-    const shown = show(workspace, toShow, MAX_SHOWN, null, order === 'on')
+    const shown = show(workspace, toShow, MAX_SHOWN)
+    const shownPiece = ['code', shown.text, 'data']
     /** @type {[string, string][]} */
     const built = /** @type {any} */ ([...splitPrompt(call), [call.action === 'repair' ? 'history' : 'organisation', call.brief], ['engine', call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize], ['organisation', call.vocabulary],
       ['engine', kind === 'plan' || kind === 'planDirected' ? offered(call.configuration?.modality ?? 'managed') : ''],
@@ -211,13 +212,17 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       ['skills', skills?.catalogue(`${call.prompt ?? ''} ${call.brief ?? ''}`) ?? ''],
       ['organisation', kind === 'plan' || kind === 'planDirected' || kind === 'direct' ? profiles?.sheet() ?? '' : ''],
       ['organisation', kind === 'work' ? profiles?.workRules?.() ?? '' : ''],
-      ['code', `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, 'data'], ['code', shown.text, 'data']]).filter(([, text]) => text)
+      ['code', `Files of the project:\n${names.slice(0, MAX_LISTED).join('\n')}${names.length > MAX_LISTED ? `\n(${names.length - MAX_LISTED} more)` : ''}`, 'data'], shownPiece]).filter(([, text]) => text)
     /** @type {[string, string, string?][]} */
-    const pieces = order === 'on' ? stableOrder(built) : built
+    // The two representations come from ONE selection of files: `built` writes the chosen files in the historical order, `builtSorted` writes the same chosen files alphabetically.
+    // `off` and `observe` send `built`; `on` sends the stable order of `builtSorted`; `observe` measures what `on` would have sent from that same `builtSorted`.
+    const builtSorted = built.map(piece => piece === shownPiece ? ['code', shown.sortedText, 'data'] : piece)
+    const stable = stableOrder(builtSorted)
+    const pieces = order === 'on' ? stable : built
     const head = pieces.map(([, text]) => text).join('\n\n')
     // What the order did, or would have done, against the previous call on the same task: exact, from the same blocks, and nothing at all when the mechanism is off.
     const sameTask = String(call.task ?? `agent:${call.agent}`)
-    const ordered = order === 'off' ? null : orderOf(built, previousHeads.get(sameTask) ?? null)
+    const ordered = order === 'off' ? null : orderOf(built, stable, previousHeads.get(sameTask) ?? null)
     if (ordered) previousHeads.set(sameTask, ordered.texts)
 
     const modality = call.configuration?.modality ?? 'managed'

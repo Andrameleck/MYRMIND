@@ -15,7 +15,7 @@
 | Routage | politiques `fixed`, `first`, `multi`, `adaptive`, appliquées au même endroit pour les quatre modes ; chaque décision est journalisée avec ses candidats et ses rejets |
 | Sessions | `stateless`, `stateful`, `hybrid` ; session distincte de l'agent ; changement de ressource ou appel interrompu : nouvelle session, reconstruite depuis l'état |
 | Reprise | le suivi d'un appel est journalisé : il survit à un redémarrage |
-| Protocoles | [quatre protocoles](protocoles-experimentation.md) |
+| Protocoles | [quatre protocoles](../protocoles-experimentation.md) |
 
 ## Tests
 

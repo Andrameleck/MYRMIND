@@ -13,7 +13,7 @@ The objective is acceptable quality at a measured resource cost. Report quality,
 | Team | Direct communication helps resolve interdependent work | Interface changes and coordinated refactors; debate, idle members and central bottlenecks |
 | Hive | Dependency gating and another-agent checking improve integration reliability | Task graphs with intermediate artifacts and blocked successors; queue delays, stale traces, ineffective checks and file collisions |
 
-Each hypothesis can be false. Run **all four modes on each task**, including poorly matched modes, rather than assigning easy tasks to a preferred mode. Definitions and code constraints are in [modes](modes.md).
+Each hypothesis can be false. Run **all four modes on each task**, including poorly matched modes, rather than assigning easy tasks to a preferred mode. Definitions and code constraints are in [modes](historique/modes.md).
 
 ## What can be tested
 
@@ -72,6 +72,6 @@ For process analysis, label failures using MAST's system-design, inter-agent-mis
 
 ## Running it
 
-There is **no benchmark runner**. A human can run the four modes under these controls and collect the observations manually. The existing [extension test](../scripts/ci/test-extension.js) exercises Solo against a mock API; it does not compare organisations. The [smoke script](../scripts/smoke-test.sh) uses real accounts and is not a benchmark.
+There is **no benchmark runner**. A human can run the four modes under these controls and collect the observations manually. The existing extension test *(code retiré avec l'ancienne architecture)* exercises Solo against a mock API; it does not compare organisations. The smoke script *(code retiré avec l'ancienne architecture)* uses real accounts and is not a benchmark.
 
-A future runner might reuse [`vscode/session.js`](../vscode/session.js), but needs isolation, accounting, stop rules and independent evaluation. Fifteen tasks × four modes × three repetitions is 180 runs; no measured MYRMIND token estimate supports predicting their cost. Measure a small pilot before budgeting a campaign. No benchmark or additional model execution was run for this documentation audit.
+A future runner might reuse `vscode/session.js` *(code retiré avec l'ancienne architecture)*, but needs isolation, accounting, stop rules and independent evaluation. Fifteen tasks × four modes × three repetitions is 180 runs; no measured MYRMIND token estimate supports predicting their cost. Measure a small pilot before budgeting a campaign. No benchmark or additional model execution was run for this documentation audit.

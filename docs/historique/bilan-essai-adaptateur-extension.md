@@ -1,6 +1,6 @@
 # Bilan du premier essai réel de l'adaptateur de l'extension
 
-Date : 17 décembre 2026. Protocole : [validation-adaptateur-extension.md](validation-adaptateur-extension.md). Lancé par `experiments/extension-adapter/run.mjs real --confirm` (une exécution, aucune relance), via `app/cli.mjs` comme le fait l'extension. Connexion propre à MYRMIND (`~/.local/share/myrmind/codex-home`, abonnement ChatGPT, `auth_mode` vérifié par l'adaptateur) ; connexion habituelle non utilisée. Rien poussé.
+Date : 17 décembre 2026. Protocole : [validation-adaptateur-extension.md](../validation-adaptateur-extension.md). Lancé par `experiments/extension-adapter/run.mjs real --confirm` (une exécution, aucune relance), via `app/cli.mjs` comme le fait l'extension. Connexion propre à MYRMIND (`~/.local/share/myrmind/codex-home`, abonnement ChatGPT, `auth_mode` vérifié par l'adaptateur) ; connexion habituelle non utilisée. Rien poussé.
 
 ## Résultat : succès, sept critères sur sept
 

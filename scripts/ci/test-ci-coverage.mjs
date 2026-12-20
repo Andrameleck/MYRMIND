@@ -1,0 +1,35 @@
+// The CI runs every deterministic test of scripts/ci, found by name, and no test calls a real model.
+// Run: node --test scripts/ci/test-ci-coverage.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const root = join(here, '..', '..')
+const workflow = readFileSync(join(root, '.github', 'workflows', 'test.yml'), 'utf8')
+const tests = readdirSync(here).filter(f => /^test-.*\.mjs$/.test(f))
+
+test('the core job runs the tests by pattern, not by a list of files', () => {
+  const runs = workflow.split('\n').filter(l => /node --test/.test(l))
+  assert.ok(runs.some(l => l.includes('"scripts/ci/test-*.mjs"')), 'a run uses the pattern scripts/ci/test-*.mjs')
+  for (const line of runs) assert.doesNotMatch(line, /scripts\/ci\/test-[a-z-]+\.mjs/, `no file named one by one: ${line.trim()}`)
+})
+
+test('every test file of scripts/ci is named test-*.mjs, so that the pattern finds it', () => {
+  const stray = readdirSync(here).filter(f => f.endsWith('.mjs') && !f.startsWith('test-'))
+  // Helpers (not tests) are allowed, but a file that declares tests must carry the name.
+  for (const f of stray) assert.doesNotMatch(readFileSync(join(here, f), 'utf8'), /from 'node:test'/, `${f} declares tests but is not named test-*.mjs: the CI would not run it`)
+  assert.ok(tests.length > 20)
+})
+
+// These two import the real backends to test their arguments and their protocol against a local fake server; none reaches a model.
+const WITH_REAL_BACKENDS = new Set(['test-modalities.mjs', 'test-protocols.mjs'])
+test('no test calls a real model: real backends are imported only where they face a local fake', () => {
+  for (const f of tests) {
+    const text = readFileSync(join(here, f), 'utf8')
+    if (!/adapters\/backends\/(codex|claude|openai)\.mjs/.test(text)) continue
+    assert.ok(WITH_REAL_BACKENDS.has(f), `${f} imports a real backend: a test with a real model is an experiment, it belongs outside scripts/ci (experiments/, the benchmark repository)`)
+  }
+})

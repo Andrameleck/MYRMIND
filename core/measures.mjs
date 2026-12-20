@@ -115,7 +115,8 @@ export function operationsOf(events) {
   return {
     recorded: ops.length, byOutcome: count(ops, o => o.outcome), byScope: count(ops, o => o.scope), byOperation: count(ops, o => o.operation), bySource: count(ops, o => o.source ?? 'unknown'),
     // A refusal or an operation that could not be run has no result: it is neither a pass nor a failure of the product.
-    findings: { passed: ops.filter(o => o.result?.pass === true).length, failed: failed.length, none: ops.filter(o => !o.result).length },
+    findings: { passed: ops.filter(o => o.result?.pass === true).length, admissible: ops.filter(o => o.result?.admissible === true).length,
+      note: 'passed is the raw count of checks that ended well, trivial ones included: it is not a proof and is never what is learned from; admissible is', failed: failed.length, none: ops.filter(o => !o.result).length },
     // Where the failures come from: established or not, product or environment; what is not established stays unknown.
     causes: { product: failed.filter(o => o.cause?.origin === 'product').length, environment: failed.filter(o => o.cause?.origin === 'environment').length, unknown: failed.filter(o => !o.cause || o.cause.origin === 'unknown').length,
       established: failed.filter(o => o.cause?.established).length, notEstablished: failed.filter(o => !o.cause?.established).length },

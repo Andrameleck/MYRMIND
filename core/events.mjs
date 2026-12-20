@@ -13,6 +13,8 @@ export const EVENT_FORMATS = {
   'competency.observed': { format: 2, added: { 2: ['format', 'evidence'] } },
   'claim.promoted': { format: 2, added: { 2: ['format', 'reason', 'status'] } },
   'operation.result': { format: 1, added: { 1: ['format', 'operation', 'scope', 'outcome', 'result', 'cause', 'reason', 'source', 'resources'] } },
+  'recommendation.recorded': { format: 1, added: { 1: ['format', 'recommendation', 'mechanism', 'mode', 'applied', 'source', 'subject', 'recommended', 'basis', 'estimate', 'unavailable'] } },
+  'recommendation.outcome': { format: 1, added: { 1: ['format', 'recommendation', 'mechanism', 'applied', 'observed', 'gain'] } },
   'efficiency.decision': { format: 1, added: { 1: ['format', 'decision', 'source', 'subject', 'chosen', 'basis', 'alternatives', 'cause', 'organisation', 'decider', 'estimate', 'unavailable'] } },
 }
 

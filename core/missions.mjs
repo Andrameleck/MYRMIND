@@ -5,6 +5,7 @@ import { expand } from './registry.mjs'
 import { ROUTING } from './routing.mjs'
 import { POLICIES as SESSIONS } from './sessions.mjs'
 import { promotions } from './knowledge.mjs'
+import { checkAdaptive } from './adaptive.mjs'
 import { need, text, list, int, number, id } from './validate.mjs'
 
 export const STATUSES = ['SUCCESS', 'PARTIAL', 'BLOCKED', 'BUDGET_EXHAUSTED', 'CANCELLED', 'FAILED']
@@ -45,6 +46,7 @@ export const missionCommands = {
     params.resources?.forEach(resource)
     for (const [kind, w] of Object.entries(params.weights ?? {})) number(w, `weights.${kind}`, 0)
     need(ROUTING.includes(payload.params?.routing?.policy ?? 'first'), `routing: one of ${ROUTING.join(', ')}`)
+    checkAdaptive(payload.params?.adaptive)
     need(SESSIONS.includes(payload.params?.sessions ?? 'stateless'), `sessions: one of ${SESSIONS.join(', ')}`)
     return [{ type: 'mission.created', version: 1, mode: payload.mode, payload: {
       objective: text(payload.objective, 'objective'), criteria, budget: budget(payload.budget),

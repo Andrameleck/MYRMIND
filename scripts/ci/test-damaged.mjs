@@ -37,7 +37,7 @@ for (const [why, spoil] of [['truncated', t => t.slice(0, 40)], ['empty', () => 
   })
 }
 
-test('several processes recording at once lose no conversation', async () => {
+test('four processes recording at once lose no conversation', async () => {
   const { ws } = project()
   const code = `const c = await import(${JSON.stringify(new URL('../../app/conversations.mjs', import.meta.url).href)}); for (let i = 0; i < 8; i++) c.record(process.argv[1], { mission: process.argv[2] + i, title: 't' })`
   const run = name => new Promise((resolve, reject) => spawn(process.execPath, ['--input-type=module', '-e', code, ws, name], { env: process.env, stdio: ['ignore', 'ignore', 'inherit'] })

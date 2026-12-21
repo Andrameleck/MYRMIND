@@ -1,7 +1,7 @@
 // Migrations of the database, with a consistent copy taken first and nothing committed unless the result checks out.
 // The data of a project outlives every version of MYRMIND: a failed migration leaves the previous database as it was.
 import { DatabaseSync } from 'node:sqlite'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { SCHEMA_VERSION, TABLES } from './db.mjs'
 import { backfill } from './observations.mjs'
@@ -35,10 +35,12 @@ export function snapshot(file, to) {
 
 /**
  * Puts a copy back as the content of the database, in ONE SQLite transaction on the database itself: no file is swapped, so the write-ahead log, the other
- * connections and an interruption stay SQLite's business. Either the previous content or the restored one, never a mix. What is replaced is first kept in `keep`.
- * A database too damaged to be opened is copied aside whole (with its log) and only then replaced by renaming. An older copy is migrated aside first.
+ * connections and an interruption stay SQLite's business. Either the previous content or the restored one. What is replaced is first kept in `keep`. An older copy
+ * is migrated aside first.
+ * A database that can not be opened, or a log left without its database, is NEVER replaced or removed here: another process may hold these files and nothing can
+ * show that none does. The restored database is written beside (`<file>.restored`) and the operation stops, for the person to swap the files with everything closed.
  * @param {string} from @param {string} file @param {string | null} keep
- * @param {{wait?: number, step?: (name: 'replaced') => void}} [options] `wait`: how long to wait for another writer; `step`: for the tests, to interrupt
+ * @param {{wait?: number, step?: (name: 'replaced' | 'beside') => void}} [options] `wait`: how long to wait for another writer; `step`: for the tests, to interrupt
  */
 export function putBack(from, file, keep, { wait = 10000, step = () => {} } = {}) {
   const work = mkdtempSync(join(dirname(file), '.restore-'))
@@ -51,8 +53,15 @@ export function putBack(from, file, keep, { wait = 10000, step = () => {} } = {}
     } finally { check.close() }
     copyFileSync(from, source)
     migrate(source, { backups: work })
-    if (!existsSync(file)) { renameSync(source, file); return }
-    if (!healthy(file, wait)) return replaceDamaged(source, file, keep)
+    const logs = ['-wal', '-journal'].some(suffix => existsSync(file + suffix) && statSync(file + suffix).size > 0)
+    if (!existsSync(file) && !logs) { linkSync(source, file); return }   // a link fails if a database has appeared meanwhile
+    if (!existsSync(file) || !healthy(file, wait)) {
+      step('beside')
+      const restored = `${file}.restored`
+      need(!existsSync(restored), `restore: ${restored} already exists; take it or move it away first`)
+      linkSync(source, restored)
+      throw new Error(`restore: the database can not be opened; it was left untouched. The restored one is ${restored}. Close every MYRMIND window and process, move ${file}, ${file}-wal and ${file}-shm together into another folder, then rename the restored file to ${file}`)
+    }
     migrate(file, { backups: join(dirname(file), 'backups') })
     if (keep) snapshot(file, keep)
     const db = new DatabaseSync(file, { enableForeignKeyConstraints: false })
@@ -78,11 +87,11 @@ export function putBack(from, file, keep, { wait = 10000, step = () => {} } = {}
   } finally { rmSync(work, { recursive: true, force: true }) }
 }
 
-/** Whether the database can be opened and checks out. A database merely busy is not a damaged one: that error goes up. */
+/** Whether the database can be opened and checks out, without writing to it. A database merely busy is not a damaged one: that error goes up. */
 function healthy(file, wait) {
   let db = null
   try {
-    db = new DatabaseSync(file)
+    db = new DatabaseSync(file, { readOnly: true })
     db.exec(`PRAGMA busy_timeout = ${Number(wait)}`)
     return db.prepare('PRAGMA quick_check').get()?.quick_check === 'ok'
   } catch (error) {
@@ -91,14 +100,6 @@ function healthy(file, wait) {
   } finally { db?.close() }
 }
 
-/** The database and its log are copied aside together before anything is removed; the last step is one rename. */
-function replaceDamaged(source, file, keep) {
-  const aside = `${keep ?? file}.damaged`
-  mkdirSync(dirname(aside), { recursive: true })
-  for (const suffix of ['', '-wal']) if (existsSync(file + suffix)) copyFileSync(file + suffix, aside + suffix)
-  for (const suffix of ['-wal', '-shm']) rmSync(file + suffix, { force: true })
-  renameSync(source, file)
-}
 function need(ok, why) { if (!ok) throw new Error(why) }
 
 /**

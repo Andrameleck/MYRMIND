@@ -3,6 +3,7 @@
 // and a success announced regardless. What must hold, in every mode: a check is deterministic when it can be, said once when it can
 // not be run, a failed mandatory check forbids success, and what the engine ran is knowledge on the revision it ran on.
 // Run: node --test scripts/ci/test-final-check.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'

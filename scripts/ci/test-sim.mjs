@@ -1,5 +1,6 @@
 // The simulator: the four modes run on the same engine, a seed gives the same journal, faults are survived, and no
 // organisation is given an advantage by default. Stochastic results say nothing about real models.
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { simulate, compare } from '../../sim/run.mjs'

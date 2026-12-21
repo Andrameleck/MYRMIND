@@ -1,5 +1,6 @@
 // The packaged extension, unzipped: it holds one engine and nothing of the earlier architecture, and its engine answers.
 //   node scripts/ci/test-package.mjs <unzipped vsix>/extension
+import './core/isolate.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'

@@ -1,6 +1,7 @@
 // Moving the data of a project (issue #45): the whole folder, verified, the database last; the original is never written to and never removed. Fake data only.
 // What these tests do NOT show: a writer that does not take the activity lock (an editor, an older MYRMIND), a power cut, a full disk, Windows or macOS beyond CI, a writer that changes a file after the last verification.
 // Run: node --test scripts/ci/test-move.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'

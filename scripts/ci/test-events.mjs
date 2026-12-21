@@ -1,5 +1,6 @@
 // Issue #7: the formats of the events, `operation.result`, `efficiency.decision`, and the guarantees around them, in the four organisations.
 // Run: node --test scripts/ci/test-events.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'

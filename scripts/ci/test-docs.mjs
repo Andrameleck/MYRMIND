@@ -1,5 +1,6 @@
 // The knowledge base (docs/): every relative link of a Markdown page leads to a file that exists, and every folder has its entry page.
 // Run: node --test scripts/ci/test-docs.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs'

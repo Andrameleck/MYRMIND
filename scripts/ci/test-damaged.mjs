@@ -1,5 +1,6 @@
 // A file of the user that can not be read is never taken for an empty one and written over (issue #39). Fake data in temporary folders.
 // Run: node --test scripts/ci/test-damaged.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'

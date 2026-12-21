@@ -1,6 +1,7 @@
 // The code a call shows, by the information need of the action (issue #29, mechanism `selection`): the table of needs, the conservative policy, the reading that gives everything back,
 // the four organisations, the independence from the order of the blocks, and the measures. No model, no network.
 // Run: node --test scripts/ci/test-context-selection.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'

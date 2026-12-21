@@ -1,6 +1,7 @@
 // The Knowledge Engine (phase 4): evidence and statuses, contradictions, staleness, concurrent changes, scopes, search,
 // context, communication, batch isolation, tool actions and continuity between the four modes. No model is called.
 // Run: node --test scripts/ci/test-knowledge.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

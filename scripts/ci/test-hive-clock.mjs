@@ -1,5 +1,6 @@
 // Issue #35: a mission of the tests reads a deterministic clock, so that its end does not depend on the time of day or on the load.
 // Run: node --test scripts/ci/test-hive-clock.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'

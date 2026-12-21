@@ -1,5 +1,6 @@
 // The functional contracts of Solo and Delegation, and what the four modes share: plan revision, no progress,
 // controlled reopening after a quarantine. Run: node --test scripts/ci/test-contracts.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from './core/setup.mjs'

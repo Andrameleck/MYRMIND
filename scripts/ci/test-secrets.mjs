@@ -1,6 +1,7 @@
 // A secret that gets into a mission must not be written in its journal, in what is kept beside it, nor in what the mission reports (issue #10).
 // The secrets here are fake and planted by the test: in the environment, in a file of the project, in what a model says, in what a command prints, in an error.
 // Run: node --test scripts/ci/test-secrets.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs'

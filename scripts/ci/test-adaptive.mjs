@@ -1,5 +1,6 @@
 // Issue #8: the observation mode of the ADAPTIVE mechanisms (off / observe / on), in the four organisations.
 // Run: node --test scripts/ci/test-adaptive.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'

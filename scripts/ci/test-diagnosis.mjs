@@ -1,5 +1,6 @@
 // Non-regression of the stage-1 findings: `localhost` must resolve in the engine's test sandbox (and nothing else), and a failed check
 // says whether the fault looks like the environment or the product, with the real output.
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { diagnose, describeFailure } from '../../core/diagnosis.mjs'

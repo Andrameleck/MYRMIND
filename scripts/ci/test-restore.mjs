@@ -1,6 +1,7 @@
 // The restoration of a database (issue #39): one transaction on a database that opens; a database that does not is never replaced or removed.
 // What these tests do NOT show: a power cut, a kill during COMMIT itself (SQLite's own guarantee), a restoration on Windows or macOS.
 // Run: node --test scripts/ci/test-restore.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'

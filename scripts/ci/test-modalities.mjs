@@ -1,6 +1,7 @@
 // The three ways a decision gets done (managed, native, hybrid), the sessions of the clients, and the clients' own
 // arguments. A stand-in plays the model, and the confined clients talk to a local fake provider. No account, no network.
 // Run: node --test scripts/ci/test-modalities.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'

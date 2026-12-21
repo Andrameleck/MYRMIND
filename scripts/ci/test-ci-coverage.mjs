@@ -1,5 +1,6 @@
 // The CI runs every deterministic test of scripts/ci, found by name, and no test calls a real model.
 // Run: node --test scripts/ci/test-ci-coverage.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -41,4 +42,10 @@ test('no test runs a mission on the clock of the day: runMission comes from ./co
     const own = /import \{[^}]*\brunMission\b[^}]*\} from '\.\.\/\.\.\/app\/mission\.mjs'/.test(text)
     assert.ok(!own, `${f} imports runMission from app/mission.mjs: import it from './core/mission.mjs' (deterministic clock), or give an explicit clock`)
   }
+})
+
+test('every test file is isolated from the person\'s folders before anything else is loaded (issue #47)', () => {
+  const dir = new URL('.', import.meta.url)
+  for (const name of readdirSync(dir).filter(n => /^test-.*\.mjs$/.test(n)))
+    assert.equal(readFileSync(new URL(name, dir), 'utf8').match(/^import .*$/m)?.[0], "import './core/isolate.mjs'", name)
 })

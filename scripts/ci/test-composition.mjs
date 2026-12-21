@@ -1,5 +1,6 @@
 // Issue #6: what the input of a call to a model is made of, in the four organisations. Measuring must not change the text sent.
 // Run: node --test scripts/ci/test-composition.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'

@@ -1,4 +1,5 @@
 // The extension was called "curia" until 0.4.0: what a person had is still found, nothing of it is moved, deleted or widened.
+import './core/isolate.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync } from 'node:fs'

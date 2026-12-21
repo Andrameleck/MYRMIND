@@ -1,5 +1,6 @@
 // The memory of a project: who authorised where it lives, that it outlives the versions of MYRMIND, that models can not touch it,
 // that it can be saved, moved, exported and read back. No model, no network. Run: node --test scripts/ci/test-storage.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'

@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 OUT="${MYRMIND_OUT:-$ROOT/dist}"
-cleanup() { rm -rf "$ROOT/vscode/engine" "$ROOT/vscode/LICENSE"; }
+cleanup() { rm -rf "$ROOT/vscode/engine" "$ROOT/vscode/LICENSE" "$ROOT/vscode/CHANGELOG.md"; }
 trap cleanup EXIT
 cleanup
 rm -f vscode/root.txt   # points to this machine: must not be shipped (install-extension.sh writes it again)
@@ -21,5 +21,9 @@ SKILLS=vendor/mattpocock-skills
 mkdir -p "vscode/engine/$SKILLS"
 cp -r "$SKILLS/LICENSE" "$SKILLS/.claude-plugin" "$SKILLS/skills" "vscode/engine/$SKILLS/"
 VERSION="$(node -p 'require("./vscode/package.json").version')"
+# What the package was built from: version, commit and skills, so that any installed copy can be traced.
+printf '{"version":"%s","commit":"%s","dirty":%s,"skills":"%s"}\n' "$VERSION" "$(git rev-parse HEAD)" \
+  "$([[ -z $(git status --porcelain --untracked-files=no) ]] && echo false || echo true)" "$(git -C "$SKILLS" rev-parse HEAD)" > vscode/engine/build.json
+cp CHANGELOG.md vscode/CHANGELOG.md
 cd vscode
 npx --yes @vscode/vsce package --allow-missing-repository -o "$OUT/curia-$VERSION.vsix"

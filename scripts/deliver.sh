@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The delivery cycle of AGENTS.md: check, build the self-contained VSIX, verify it, install it, verify the installation and that the user's data did not change.
+# Publishes nothing. Stops at the first failure: an update that fails here is not done.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+[[ -z $(git status --porcelain) ]] || { echo "deliver: the tree is not clean: a package is built from a commit" >&2; exit 1; }
+! pgrep -f 'app/cli\.mjs' >/dev/null || { echo "deliver: a MYRMIND engine is running: install after it has stopped" >&2; exit 1; }
+VERSION="$(node -p 'require("./vscode/package.json").version')"
+VSIX="$ROOT/dist/curia-$VERSION.vsix"
+npm run typecheck </dev/null
+node --test "scripts/ci/test-*.mjs"
+[[ ! -e $VSIX ]] || mv "$VSIX" "${VSIX%.vsix}-before-$(date +%Y%m%d%H%M%S).vsix"   # never overwritten
+bash scripts/package-marketplace.sh
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+unzip -q "$VSIX" -d "$TMP"
+node scripts/ci/test-package.mjs "$TMP/extension"
+[[ $(node -p "require('$TMP/extension/package.json').version") == "$VERSION" ]]
+[[ $(node -p "require('$TMP/extension/engine/build.json').commit") == "$(git rev-parse HEAD)" ]]
+
+node scripts/user-data.mjs > "$TMP/before"
+code --install-extension "$VSIX" --force
+INSTALLED="$(code --list-extensions --show-versions | grep -i '^andrameleck\.curia@')"
+[[ $INSTALLED == *"@$VERSION" ]] || { echo "deliver: installed $INSTALLED, expected $VERSION" >&2; exit 1; }
+node scripts/user-data.mjs > "$TMP/after"
+diff "$TMP/before" "$TMP/after" || { echo "deliver: the user's data changed during the installation" >&2; exit 1; }
+echo "deliver: $INSTALLED from $(git rev-parse --short HEAD); $VSIX; $(wc -l < "$TMP/after") data files unchanged. Reload the VS Code window."

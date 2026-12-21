@@ -1,0 +1,43 @@
+# MYRMIND — règles permanentes du dépôt
+
+Ces règles valent pour **tout agent et tout contributeur**, quel que soit le modèle ou le fournisseur. Elles priment sur les habitudes par défaut d'un outil. En cas de doute entre aller vite et préserver les données de l'utilisateur, préserver les données.
+
+## Git et GitHub
+- Branches par issue (`<numéro>-<sujet>`, créées depuis `dev`), commits qui décrivent la modification, PR vers `dev` liées à l'issue, revue et validation avant fusion. `main` n'est modifiée qu'à la demande explicite.
+- Jalons GitHub = versions cibles.
+- **Pas de numéro de version intermédiaire** dans les noms de branches, messages de commit ou titres de PR ; **pas de tag ni de release** par version intermédiaire.
+- Un tag `vX.Y.0` désigne un jalon terminé et validé. Releases publiques et Marketplace : **seulement sur autorisation explicite**.
+- Aucune mention d'assistant (`Co-Authored-By`, « Generated with … ») dans les commits et les PR.
+
+## Version
+- `X.Y.0` : jalon `X.Y.0` terminé (toutes ses issues closes, critères d'acceptation satisfaits). Ne jamais y passer avant.
+- `X.Y.1`, `X.Y.2`… : chaque mise à jour fonctionnelle pendant le développement du jalon suivant, **nouvelles fonctionnalités comprises**. Pas de suffixe alpha/beta/rc.
+- Documentation seule ou tests sans changement fonctionnel : pas de nouvelle version. La clôture d'un jalon produit toujours sa version finale.
+- Sources synchronisées : `vscode/package.json`, `package.json`, `package-lock.json`, `CHANGELOG.md` (contrôle : `scripts/ci/test-version.mjs`).
+
+## Livraison (systématique, sans qu'on la demande)
+1. La PR fonctionnelle porte, avant sa fusion, la nouvelle version et l'entrée du changelog.
+2. Après fusion dans `dev` : `bash scripts/deliver.sh` depuis un arbre propre. Il lance suite complète et typecheck, construit le VSIX autonome, vérifie contenu et version, relève l'empreinte des données utilisateur, installe, vérifie la version installée et que les données n'ont pas changé.
+3. Une étape en échec = mise à jour **non terminée**.
+- VSIX : `dist/curia-<version>.vsix`, jamais dans Git, ne jamais supprimer les anciens sans politique explicite.
+- `scripts/install-extension.sh` installe une version liée au dépôt : pour le développement seulement, pas pour une livraison.
+- Ne pas installer pendant une mission active (attendre ou suspendre).
+
+## Identité
+L'identifiant `andrameleck.curia` est **permanent** (nom affiché : MYRMIND). Le changer exige une autorisation explicite et une migration.
+
+## Données de l'utilisateur (invariant)
+Une mise à jour remplace le logiciel, jamais les données : conversations, projets, configurations, missions (y compris en cours), tâches, agents, connaissances, wikis, preuves et provenance, journaux, statistiques, préférences, consentements, permissions, références aux secrets. Valable pour SOLO, DELEGATION, TEAM, HIVE et tout mécanisme ADAPTIVE.
+- Jamais de donnée persistante dans le dossier d'installation. Conserver les emplacements (`.myrmind/` consenti, `~/.local/share/myrmind`, `~/.config/myrmind`, stockages VS Code) ; tout déplacement est une migration contrôlée.
+- Jamais de base ou de fichier **recréé vide** parce qu'illisible ou incompatible : mettre de côté, signaler.
+- Changement de schéma : version explicite, migration automatique, non destructive, idempotente, transactionnelle, avec sauvegarde préalable, contrôle d'intégrité et récupération. Réinstaller l'ancienne version n'est pas une récupération si elle ne lit pas le nouveau schéma.
+- Sauvegardes et données : jamais dans Git ni dans un VSIX, jamais envoyées à l'extérieur sans autorisation.
+- Reprise : ne pas répéter une opération déjà exécutée ; distinguer historique local, connaissances, état de mission, session distante et contexte réellement accessible au modèle ; ne jamais prétendre avoir restauré un contexte distant non vérifiable.
+- Tests avec des données factices uniquement ; rien de destructif sur les données réelles. Une perte de données est une régression bloquante.
+- Une protection essentielle absente : décrire le risque et proposer la correction avant toute mise à jour qui toucherait ces données.
+
+## Expériences
+Chaque expérience consigne : version, commit exact, schéma, organisation, modalité, politique de session, configurations, mécanismes ADAPTIVE, modèles et fournisseurs, conditions. Ne jamais réécrire les métadonnées d'expériences passées. Pas d'appel réel de modèle sans accord.
+
+## Rapport de livraison (concis)
+Jalon ; issue et PR ; version précédente et nouvelle ; commit ; fonctionnalités ; tests, typecheck, CI ; chemin du VSIX ; installation et version installée ; migrations ; préservation des données ; rechargement de fenêtre nécessaire ; limites restantes. Distinguer ce qui a été vérifié de ce qui reste à vérifier.

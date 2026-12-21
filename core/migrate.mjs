@@ -1,7 +1,7 @@
 // Migrations of the database, with a consistent copy taken first and nothing committed unless the result checks out.
 // The data of a project outlives every version of MYRMIND: a failed migration leaves the previous database as it was.
 import { DatabaseSync } from 'node:sqlite'
-import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { SCHEMA_VERSION, TABLES } from './db.mjs'
 import { backfill } from './observations.mjs'
@@ -33,17 +33,73 @@ export function snapshot(file, to) {
   return to
 }
 
-/** Puts a copy back in place of the database. The database it replaces is kept beside it. */
-export function putBack(from, file, keep) {
-  const db = new DatabaseSync(from)
+/**
+ * Puts a copy back as the content of the database, in ONE SQLite transaction on the database itself: no file is swapped, so the write-ahead log, the other
+ * connections and an interruption stay SQLite's business. Either the previous content or the restored one. What is replaced is first kept in `keep`. An older copy
+ * is migrated aside first.
+ * A database that can not be opened, or a log left without its database, is NEVER replaced or removed here: another process may hold these files and nothing can
+ * show that none does. The restored database is written beside (`<file>.restored`) and the operation stops, for the person to swap the files with everything closed.
+ * @param {string} from @param {string} file @param {string | null} keep
+ * @param {{wait?: number, step?: (name: 'replaced' | 'beside') => void}} [options] `wait`: how long to wait for another writer; `step`: for the tests, to interrupt
+ */
+export function putBack(from, file, keep, { wait = 10000, step = () => {} } = {}) {
+  const work = mkdtempSync(join(dirname(file), '.restore-'))
   try {
-    need(db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok', 'restore: the copy is damaged')
-    need(version(db) <= SCHEMA_VERSION, `restore: the copy has a newer schema (${version(db)}); update MYRMIND first`)
-  } finally { db.close() }
-  if (existsSync(file) && keep) snapshot(file, keep)
-  for (const suffix of ['-wal', '-shm']) rmSync(file + suffix, { force: true })
-  copyFileSync(from, file)
+    const source = join(work, 'source.sqlite')
+    const check = new DatabaseSync(from)
+    try {
+      need(check.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok', 'restore: the copy is damaged')
+      need(version(check) <= SCHEMA_VERSION, `restore: the copy has a newer schema (${version(check)}); update MYRMIND first`)
+    } finally { check.close() }
+    copyFileSync(from, source)
+    migrate(source, { backups: work })
+    const logs = ['-wal', '-journal'].some(suffix => existsSync(file + suffix) && statSync(file + suffix).size > 0)
+    if (!existsSync(file) && !logs) { linkSync(source, file); return }   // a link fails if a database has appeared meanwhile
+    if (!existsSync(file) || !healthy(file, wait)) {
+      step('beside')
+      const restored = `${file}.restored`
+      need(!existsSync(restored), `restore: ${restored} already exists; take it or move it away first`)
+      linkSync(source, restored)
+      throw new Error(`restore: the database can not be opened; it was left untouched. The restored one is ${restored}. Close every MYRMIND window and process, move ${file}, ${file}-wal and ${file}-shm together into another folder, then rename the restored file to ${file}`)
+    }
+    migrate(file, { backups: join(dirname(file), 'backups') })
+    if (keep) snapshot(file, keep)
+    const db = new DatabaseSync(file, { enableForeignKeyConstraints: false })
+    try {
+      db.exec(`PRAGMA busy_timeout = ${Number(wait)}`)
+      need(version(db) <= SCHEMA_VERSION, 'restore: the database has a newer schema; update MYRMIND first')
+      db.exec(`ATTACH DATABASE '${source.replace(/'/g, "''")}' AS copy`)
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const has = (schema, t) => !!db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE type = 'table' AND name = ?`).get(t)
+        need(!has('main', 'leases') || !db.prepare('SELECT 1 FROM main.leases WHERE expires > ?').get(Date.now()), 'restore: a mission is running on this database; stop it first')
+        for (const t of TABLES) {
+          if (!has('main', t)) continue
+          db.exec(`DELETE FROM main.${t}`)
+          if (!has('copy', t)) continue
+          const columns = db.prepare(`PRAGMA copy.table_info(${t})`).all().map(c => `"${c.name}"`).join(', ')
+          db.exec(`INSERT INTO main.${t} (${columns}) SELECT ${columns} FROM copy.${t}`)
+        }
+        step('replaced')
+        db.exec('COMMIT')
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+    } finally { db.close() }
+  } finally { rmSync(work, { recursive: true, force: true }) }
 }
+
+/** Whether the database can be opened and checks out, without writing to it. A database merely busy is not a damaged one: that error goes up. */
+function healthy(file, wait) {
+  let db = null
+  try {
+    db = new DatabaseSync(file, { readOnly: true })
+    db.exec(`PRAGMA busy_timeout = ${Number(wait)}`)
+    return db.prepare('PRAGMA quick_check').get()?.quick_check === 'ok'
+  } catch (error) {
+    if (/not a database|malformed/i.test(String(/** @type {any} */ (error).message))) return false
+    throw error
+  } finally { db?.close() }
+}
+
 function need(ok, why) { if (!ok) throw new Error(why) }
 
 /**

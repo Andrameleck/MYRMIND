@@ -30,6 +30,8 @@ async function run(request) {
   const { workspace, conversation, attach } = request
   let objective = request.objective
   if (request.mission === undefined) {
+    // A history that can not be read is found before anything is spent: the mission would not appear in it.
+    conversations.list(workspace)
     if (conversation) objective = conversations.followUp(workspace, conversation, objective)
     if (attach?.length) objective = `${objective}${attachments.describe(attachments.resolveAll(workspace, attach))}`
   }

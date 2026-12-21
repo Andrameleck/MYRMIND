@@ -52,6 +52,8 @@ export async function operate(op, a = {}) {
         })
       } finally { engine.close() }
     }
+    case 'conversations.reset': return { kept: conversations.reset(workspace) }
+    case 'conversations.damaged': return conversations.damaged(workspace)
     case 'conversations.get': return conversations.get(workspace, String(a.id))
     case 'conversations.rename': conversations.rename(workspace, String(a.id), a.title); return conversations.list(workspace)
     case 'conversations.archive': conversations.archive(workspace, String(a.id), a.value !== false); return conversations.list(workspace)

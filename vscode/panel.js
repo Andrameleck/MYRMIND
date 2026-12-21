@@ -38,7 +38,7 @@ function create(context, { engine, memory }) {
   const storage = (action, args) => memory.action(folder(), action, args)
   const consent = () => memory.ensure(folder())
   // Technical details go to the log; what the person needs to act on goes to a native notification, never into the conversation.
-  const fail = error => { const text = String(error?.message ?? error); if (process.env.MYRMIND_DEBUG) console.error(error?.stack); log.appendLine(text); vscode.window.showErrorMessage(`MYRMIND: ${text}`) }
+  const fail = error => { const text = String(error?.message ?? error); if (process.env.MYRMIND_DEBUG) console.error(error?.stack); log.appendLine(text); vscode.window.showErrorMessage(`MYRMIND: ${text}`); if (/conversation history can not be read/.test(text)) historyDecision() }
   const sure = (text, ...buttons) => vscode.window.showWarningMessage(text, { modal: true }, ...buttons)
 
   // ---- what the page is shown ----
@@ -150,6 +150,20 @@ function create(context, { engine, memory }) {
   const refresh = async () => { try { post(await snapshot()) } catch (e) { fail(e) } }
 
   // ---- a mission ----
+  /** A history that can not be read stays as it is, and nothing is written to it, until the person decides (issue #39). */
+  async function historyDecision() {
+    try {
+      const [file] = await ask({ op: 'conversations.damaged' })
+      if (!file) return
+      log.appendLine(`conversation history unreadable, left in place: ${file}`)
+      const answer = await vscode.window.showWarningMessage(`MYRMIND: the conversation history can not be read and is left as it is: ${file}. Missions wait until it is repaired, or until you start a new history (this file is then kept beside it).`, 'Start a new history')
+      if (answer !== 'Start a new history') return
+      const { kept } = await ask({ op: 'conversations.reset' })
+      log.appendLine(`new history; the unreadable one is kept: ${kept}`)
+      await refresh()
+    } catch (e) { log.appendLine(`history: ${e.message}`) }
+  }
+
   /** The first time the view opens in a project: what the original extension kept is taken over, never moved or deleted. */
   async function migrate() {
     const notes = []
@@ -168,6 +182,7 @@ function create(context, { engine, memory }) {
         }
       } catch (e) { log.appendLine(`history: ${e.message}`) }
     }
+    if (folder()) historyDecision()   // not awaited: the view does not wait for the answer
     for (const n of notes) log.appendLine(n)
   }
 

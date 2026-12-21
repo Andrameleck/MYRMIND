@@ -1,9 +1,9 @@
 // The maintenance of a data folder: configuration, backup and restore, move, verification. All of it works on the folder alone.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { SCHEMA_VERSION, TABLES } from '../core/db.mjs'
-import { snapshot, putBack, migrate } from '../core/migrate.mjs'
+import { snapshot, putBack } from '../core/migrate.mjs'
 
 export const DB = 'core.sqlite'
 const stamp = () => new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 17)
@@ -25,13 +25,28 @@ export function secretsIn(value, path = '') {
 
 /** The configuration of the project: non-sensitive, shareable. Never a credential. */
 export function readConfig(dir) {
-  try { return JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')) } catch { return {} }
+  // Only an absent file means "no configuration": an unreadable one would silently drop the caps it sets (issue #39).
+  try {
+    const config = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))
+    if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('not a configuration')
+    return config
+  } catch (e) {
+    if (/** @type {any} */ (e).code === 'ENOENT') return {}
+    throw new Error(`config: ${join(dir, 'config.json')} can not be read (${/** @type {any} */ (e).message}); correct it, or replace it explicitly: nothing was changed`)
+  }
 }
-export function writeConfig(dir, config) {
+/** A damaged configuration is replaced only on an explicit decision (`replaceDamaged`), and kept beside. Written whole or not at all. */
+export function writeConfig(dir, config, { replaceDamaged = false } = {}) {
   const bad = secretsIn(config)
   if (bad.length) throw new Error(`config: a shared configuration holds no credential (${bad.join(', ')})`)
   mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'config.json'), `${JSON.stringify(config, null, 2)}\n`)
+  const target = join(dir, 'config.json')
+  try { readConfig(dir) } catch (e) {
+    if (replaceDamaged !== true) throw e
+    copyFileSync(target, `${target}.damaged-${Date.now()}`)
+  }
+  writeFileSync(`${target}.${process.pid}.tmp`, `${JSON.stringify(config, null, 2)}\n`)
+  renameSync(`${target}.${process.pid}.tmp`, target)
 }
 
 const dbFile = dir => join(dir, DB)
@@ -52,8 +67,6 @@ export function restoreStore(dir, name) {
   const from = join(dir, 'backups', String(name).replace(/[^A-Za-z0-9._-]/g, ''))
   need(existsSync(from), `restore: no such backup: ${name}`)
   putBack(from, dbFile(dir), join(dir, 'backups', `${stamp()}-before-restore.sqlite`))
-  // An older backup is brought to this schema the usual way.
-  migrate(dbFile(dir), { backups: join(dir, 'backups') })
   return verifyStore(dir)
 }
 

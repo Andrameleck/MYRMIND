@@ -2,6 +2,11 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.5.2
+- Un historique de conversations illisible reste en place, sans aucune écriture ni mission, jusqu'à votre décision (#39).
+- Une configuration de projet illisible arrête la mission au lieu d'être ignorée avec ses plafonds ; elle n'est remplacée que sur demande explicite.
+- La restauration d'une sauvegarde se fait en une transaction SQLite (compatible WAL) et est refusée tant qu'une tâche est réservée. Une base illisible n'est jamais remplacée : la base restaurée est écrite à côté.
+
 ## 0.5.1
 Première version numérotée après le jalon 0.5.0 (aucun paquet 0.5.0 n'a été construit).
 - ADAPTIVE phase 1 : mesure, intégrité des données, mode d'observation (schéma de base 7, migration avec sauvegarde).

@@ -16,7 +16,7 @@ export function storageStatus(workspace) {
     exposure: loc ? gitExposure(workspace) : null,
     backups: loc && existsSync(join(loc.dir, 'core.sqlite')) ? listBackups(loc.dir) : [],
     health: loc && existsSync(join(loc.dir, 'core.sqlite')) ? (() => { try { return verifyStore(loc.dir) } catch (e) { return { ok: false, error: String(/** @type {any} */ (e).message) } } })() : null,
-    config: loc ? readConfig(loc.dir) : null,
+    config: loc ? (() => { try { return readConfig(loc.dir) } catch { return null } })() : null,
   }
 }
 
@@ -64,7 +64,7 @@ export function storageAction(workspace, op, args = {}) {
     }
     case 'config': {
       const loc = need(locate(workspace))
-      if (args.config !== undefined) writeConfig(loc.dir, args.config)
+      if (args.config !== undefined) writeConfig(loc.dir, args.config, { replaceDamaged: args.replaceDamaged === true })
       return readConfig(loc.dir)
     }
     case 'candidates': return candidates(workspace)

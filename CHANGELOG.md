@@ -2,6 +2,10 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.5.3
+- Déplacer les données copie tout le dossier (conversations, wiki, pièces jointes, dossiers de travail, sauvegardes) et le vérifie fichier par fichier ; la suppression de l'ancien dossier est désactivée (#45).
+- Un déplacement exige une copie fidèle ; la reprise d'une ancienne version déclare ce qui diffère. Un déplacement est refusé tant qu'une mission ou une opération travaille sur les données.
+
 ## 0.5.2
 - Un historique de conversations illisible reste en place, sans aucune écriture ni mission, jusqu'à votre décision (#39).
 - Une configuration de projet illisible arrête la mission au lieu d'être ignorée avec ses plafonds ; elle n'est remplacée que sur demande explicite.

@@ -33,6 +33,7 @@ import { proofFromJournal } from '../core/loop.mjs'
 import * as skills from './skills.mjs'
 import * as profiles from './profiles.mjs'
 import { migrate } from '../core/migrate.mjs'
+import { hold } from './activity.mjs'
 import { ensureStore, clientsDir, projectId, locate } from './storage.mjs'
 import { readConfig } from './store.mjs'
 import { MODEL_KINDS } from '../core/state.mjs'
@@ -294,11 +295,18 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
 
 /** Runs a mission; what it throws never carries a secret. @param {Parameters<typeof runMissionUnguarded>[0]} options */
 export async function runMission(options) {
-  try { return await runMissionUnguarded(options) } catch (error) {
+  // The data is held for the whole mission: it can not be moved from under it (issue #45).
+  let release = () => {}
+  try {
+    const dir = stateDir(options.workspace)
+    release = hold(dir)
+    if (stateDir(options.workspace) !== dir) throw new Error('the data of this project has just been moved: start again')
+    return await runMissionUnguarded(options)
+  } catch (error) {
     // An error returned to the caller can carry a secret as well (a provider echoing the key): the message is scrubbed, the kind of error is kept.
     if (error instanceof Error) { error.message = scrub(error.message); if (error.stack) error.stack = scrub(error.stack) }
     throw error
-  }
+  } finally { release() }
 }
 
 /** What the engine can establish alone: a file an assertion declares, read as it is now. The same fingerprint is evidence the

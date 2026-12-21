@@ -3,7 +3,8 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { adoptLegacy, adoptInternal, applyGitPolicy, candidates, choose, decision, ensureStore, externalDir, forget, gitExposure, legacy, locate, relink } from './storage.mjs'
-import { backupStore, listBackups, moveStore, readConfig, removeStore, restoreStore, verifyStore, writeConfig } from './store.mjs'
+import { backupStore, compareStores, listBackups, moveStore, readConfig, restoreStore, takeOver, verifyStore, writeConfig } from './store.mjs'
+import { alone } from './activity.mjs'
 import { exportKnowledge, importKnowledge } from './wiki.mjs'
 import { open } from './mission.mjs'
 
@@ -55,12 +56,14 @@ export function storageAction(workspace, op, args = {}) {
       need(['project', 'external'].includes(args.to), 'move: to project or external')
       if (from.mode === args.to) throw new Error(`move: the data is already ${args.to}`)
       const to = args.to === 'project' ? join(workspace, '.myrmind') : externalDir(from.id)
-      const copied = moveStore(from.dir, to)
-      choose(workspace, args.to)
-      ensureStore(workspace)
-      // The original goes only when the copy has been verified, and only if asked.
-      if (args.removeOld === true) removeStore(from.dir, to)
-      return { ...copied, removed: args.removeOld === true, status: storageStatus(workspace) }
+      // Alone on the data from the first file read to the switch: no mission or operation can write meanwhile.
+      return alone(from.dir, () => {
+        const copied = moveStore(from.dir, to)
+        choose(workspace, args.to)
+        ensureStore(workspace)
+        // The original is kept, whatever is asked: removal is disabled until validated (issue #45).
+        return { ...copied, removed: false, ...args.removeOld === true ? { note: 'removing the original is disabled for now (issue #45): it is still there' } : {}, status: storageStatus(workspace) }
+      })
     }
     case 'config': {
       const loc = need(locate(workspace))
@@ -74,10 +77,15 @@ export function storageAction(workspace, op, args = {}) {
       const found = need(legacy(workspace), 'storage: there is no earlier data in this project')
       const loc = need(locate(workspace))
       if (loc.mode === 'project') throw new Error('storage: the data already is in the project')
-      const copied = adoptLegacy(workspace)
-      const database = found.core && !existsSync(join(loc.dir, 'core.sqlite')) ? moveStore(found.dir, loc.dir) : null
       ensureStore(workspace)
-      return { ...copied, database, status: storageStatus(workspace) }
+      return alone(loc.dir, () => {
+        const copied = adoptLegacy(workspace)
+        const database = found.core && !existsSync(join(loc.dir, 'core.sqlite')) ? takeOver(found.dir, loc.dir) : null
+        ensureStore(workspace)
+        // Not a faithful copy: what was already in the memory won. Every path that differs from the original is said.
+        const differences = compareStores(found.dir, loc.dir).filter(d => d.path !== 'store.json')
+        return { ...copied, database, identical: !differences.length, differences, status: storageStatus(workspace) }
+      })
     }
     default: throw new Error(`unknown storage operation: ${op}`)
   }

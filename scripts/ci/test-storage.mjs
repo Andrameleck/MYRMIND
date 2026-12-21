@@ -305,12 +305,9 @@ test('moving the data between the project and the outside: copied, verified, and
   assert.ok(existsSync(join(dir, '.myrmind', 'core.sqlite')), 'the original stays until it is asked to go')
   assert.equal(claimsOf(dir).length, 2)
   assert.throws(() => storageAction(dir, 'move', { to: 'external' }), /already external/)
-  // the copy is verified before the original is removed
-  removeStore(join(dir, '.myrmind'), locate(dir).dir)
-  assert.ok(!existsSync(join(dir, '.myrmind', 'core.sqlite')))
-  const back = storageAction(dir, 'move', { to: 'project', removeOld: true })
-  assert.equal(back.removed, true)
-  assert.equal(claimsOf(dir).length, 2)
+  // removal is disabled: even asked for, the original stays
+  assert.throws(() => removeStore(join(dir, '.myrmind'), locate(dir).dir), /disabled/)
+  assert.ok(existsSync(join(dir, '.myrmind', 'core.sqlite')))
   // a copy that does not match is not trusted
   const from = locate(dir).dir
   const other = join(mkdtempSync(join(tmpdir(), 'myrmind-c-')), 'x')

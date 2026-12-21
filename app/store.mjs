@@ -85,7 +85,7 @@ export function verifyStore(dir) {
 
 // What is not carried: the database and its logs (copied as one consistent snapshot), the Git rule MYRMIND writes (written again for the new place), a lock, a restoration in progress.
 const DB_FILES = [DB, `${DB}-wal`, `${DB}-shm`, `${DB}-journal`]
-const notCarried = (dir, rel) => DB_FILES.includes(rel) || rel === 'conversations.json.lock' || /^\.restore-|\.moving$/.test(rel)
+const notCarried = (dir, rel) => DB_FILES.includes(rel) || ['conversations.json.lock', 'activity.lock'].includes(rel) || /^\.restore-|\.moving$/.test(rel)
   || (rel === '.gitignore' && readFileSync(join(dir, rel), 'utf8').startsWith('# MYRMIND: managed file'))
 
 /** Every file, link and folder of a data folder with what it holds. Anything that can not be copied faithfully stops the operation. */
@@ -120,45 +120,37 @@ function rows(file) {
   } finally { db.close() }
 }
 
-/** What of `from` is missing from `to`, or differs. `store.json` names the place itself, so only its presence is asked. */
-function differences(from, to) {
-  const there = manifest(to)
-  return [...manifest(from)].filter(([path, what]) => path === 'store.json' ? !there.has(path) : there.get(path) !== what).map(([path]) => path)
-}
-
 /** Refuses unless `copy` holds everything `dir` holds, database rows included. */
 export function verifyCopy(dir, copy) {
-  const different = differences(dir, copy)
+  const there = manifest(copy)
+  const different = [...manifest(dir)].filter(([p, what]) => p === 'store.json' ? !there.has(p) : there.get(p) !== what).map(([p]) => p)
   need(!different.length, `copy: does not match, ${different.length} missing or different: ${different.slice(0, 5).join(', ')}`)
   need(existsSync(dbFile(copy)) && rows(dbFile(dir)) === rows(dbFile(copy)), 'copy: the database does not match')
 }
 
-/**
- * Copies a whole data folder to another place and verifies it, file by file (issue #45). The original is never written to. The database is put in place LAST, after
- * every verification: a destination that has one has a complete copy; an interrupted move has none and can be run again.
- * A file already at the destination with another content stops the move before anything is written; with `keepExisting` (taking over what an earlier version
- * left) it stays and wins.
- * @param {string} from @param {string} to @param {{keepExisting?: boolean, step?: (name: string) => void}} [options] `step`: for the tests, to interrupt or alter
- */
-export function moveStore(from, to, { keepExisting = false, step = () => {} } = {}) {
-  need(existsSync(dbFile(from)), 'move: nothing to move')
-  if (existsSync(dbFile(to))) {
-    // Run again after an interruption that came once the copy was complete.
-    try { verifyCopy(from, to) } catch { throw new Error('move: the destination already holds a database') }
-    return { verified: true, counts: verifyStore(to).counts, files: manifest(from).size }
-  }
-  const busy = new DatabaseSync(dbFile(from), { readOnly: true })
-  try { need(!busy.prepare('SELECT 1 FROM leases WHERE expires > ?').get(Date.now()), 'move: a mission is running; stop it first') } finally { busy.close() }
-  const source = manifest(from)
-  mkdirSync(to, { recursive: true, mode: 0o700 })
+/** What `from` holds that `to` does not hold identically, each with what became of it: nothing is ever written over. */
+export function compareStores(from, to) {
   const there = manifest(to)
-  const clash = [...source].filter(([p, what]) => p !== 'store.json' && there.has(p) && there.get(p) !== what).map(([p]) => p)
-  need(keepExisting || !clash.length, `move: the destination already holds other content under the same name, nothing was copied: ${clash.slice(0, 5).join(', ')}`)
+  const out = [...manifest(from)].filter(([path, what]) => there.get(path) !== what)
+    .map(([path]) => ({ path, there: there.has(path) ? 'other content, kept' : 'not carried' }))
+  if (existsSync(dbFile(from))) {
+    if (!existsSync(dbFile(to))) out.push({ path: DB, there: 'not carried' })
+    else if (rows(dbFile(from)) !== rows(dbFile(to))) out.push({ path: DB, there: 'other content, kept' })
+  }
+  return out
+}
+
+/** Copies what the destination lacks, verifies it, and puts the database in place LAST. A file already there is never written to. */
+function carry(from, to, source, there, step, check) {
+  const db = new DatabaseSync(dbFile(from), { readOnly: true })
+  try { need(!db.prepare('SELECT 1 FROM leases WHERE expires > ?').get(Date.now()), 'move: a mission is running; stop it first') } finally { db.close() }
   const made = []
   const part = `${dbFile(to)}.moving`
+  // A folder the destination holds as something else (a file, a link) is not entered: writing through it would leave the folder.
+  const closed = [...source].filter(([p, what]) => what === 'folder' && there.has(p) && there.get(p) !== 'folder').map(([p]) => `${p}/`)
   try {
     for (const [path, what] of source) {
-      if (there.has(path)) continue
+      if (there.has(path) || closed.some(c => path.startsWith(c))) continue
       const target = join(to, path)
       if (what === 'folder') mkdirSync(target, { recursive: true })
       else if (what.startsWith('link:')) symlinkSync(what.slice(5), target)
@@ -169,8 +161,9 @@ export function moveStore(from, to, { keepExisting = false, step = () => {} } = 
     rmSync(part, { force: true })
     snapshot(dbFile(from), part)
     step('database')
-    const different = differences(from, to).filter(p => !(keepExisting && clash.includes(p)))
-    need(!different.length, `move: the copy does not match the original, missing or different: ${different.slice(0, 5).join(', ')}`)
+    const now = manifest(from)
+    need(JSON.stringify([...now]) === JSON.stringify([...source]), 'move: the copy does not match the original, which changed during the copy')
+    check(manifest(to))
     need(rows(dbFile(from)) === rows(part), 'move: the copy of the database does not match the original')
     renameSync(part, dbFile(to))
   } catch (error) {
@@ -179,7 +172,56 @@ export function moveStore(from, to, { keepExisting = false, step = () => {} } = 
     rmSync(part, { force: true })
     throw error
   }
-  return { verified: true, counts: verifyStore(to).counts, files: source.size }
+}
+
+/** What differs from a faithful copy: missing, other content, or a file the original does not have. `store.json` names the place itself, so only its presence is asked. */
+const unfaithful = (source, there) => [
+  ...[...source].filter(([p, what]) => p === 'store.json' ? !there.has(p) : there.get(p) !== what).map(([p]) => p),
+  ...[...there].filter(([p, what]) => what !== 'folder' && p !== 'store.json' && !source.has(p)).map(([p]) => p),
+]
+
+/**
+ * MOVES a whole data folder to another place: a faithful copy, verified file by file, or nothing (issue #45). The original is never written to. The database is put
+ * in place last: a destination that has one has a complete copy; an interrupted move has none and can be run again. Anything at the destination that the original
+ * does not hold identically stops the move before anything is written. The caller holds the original alone (app/activity.mjs).
+ * @param {string} from @param {string} to @param {{step?: (name: string) => void}} [options] `step`: for the tests, to interrupt or alter
+ */
+export function moveStore(from, to, { step = () => {} } = {}) {
+  need(existsSync(dbFile(from)), 'move: nothing to move')
+  const source = manifest(from)
+  if (existsSync(dbFile(to))) {
+    // Run again after an interruption that came once the copy was complete.
+    try { verifyCopy(from, to); need(!unfaithful(source, manifest(to)).length, 'differs') } catch { throw new Error('move: the destination already holds a database') }
+    return { verified: true, identical: true, counts: verifyStore(to).counts, files: source.size }
+  }
+  mkdirSync(to, { recursive: true, mode: 0o700 })
+  const there = manifest(to)
+  const clash = [...there].filter(([p, what]) => what !== 'folder' && p !== 'store.json' && source.get(p) !== what).map(([p]) => p)
+  need(!clash.length, `move: the destination already holds other content, nothing was copied: ${clash.slice(0, 5).join(', ')}`)
+  carry(from, to, source, there, step, copied => {
+    const different = unfaithful(source, copied)
+    need(!different.length, `move: the copy does not match the original, missing or different: ${different.slice(0, 5).join(', ')}`)
+  })
+  return { verified: true, identical: true, counts: verifyStore(to).counts, files: source.size }
+}
+
+/**
+ * TAKES OVER the data an earlier version left, into a memory that has no database yet. NOT a faithful copy: what the destination already holds stays and wins. The
+ * result says which paths differ and never claims identity unless none does. The original is never written to.
+ * @param {string} from @param {string} to @param {{step?: (name: string) => void}} [options]
+ */
+export function takeOver(from, to, { step = () => {} } = {}) {
+  need(existsSync(dbFile(from)), 'take over: there is no database to take over')
+  need(!existsSync(dbFile(to)), 'take over: the destination already holds a database')
+  mkdirSync(to, { recursive: true, mode: 0o700 })
+  const source = manifest(from)
+  const there = manifest(to)
+  carry(from, to, source, there, step, copied => {
+    const lost = [...source].filter(([p, what]) => !there.has(p) && copied.has(p) && copied.get(p) !== what).map(([p]) => p)
+    need(!lost.length, `take over: the copy does not match the original: ${lost.slice(0, 5).join(', ')}`)
+  })
+  const differences = compareStores(from, to)
+  return { identical: !differences.length, differences, counts: verifyStore(to).counts }
 }
 
 /** Removal of a data folder is DISABLED until it has been validated (issue #45): the copy is checked, and nothing is ever removed here. */

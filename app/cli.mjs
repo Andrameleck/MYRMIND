@@ -10,6 +10,8 @@ import { loadKeys } from './keys.mjs'
 import { load as loadConfig, accessesOf } from './userconfig.mjs'
 import * as conversations from './conversations.mjs'
 import * as attachments from './attachments.mjs'
+import { hold } from './activity.mjs'
+import { locate } from './storage.mjs'
 
 const say = value => process.stdout.write(`${JSON.stringify(value)}\n`)
 
@@ -54,6 +56,9 @@ try {
   const request = JSON.parse(input)
   const { op, workspace } = request
   loadKeys()
+  // Every request shares the data folder while it runs, except the two that need it alone and take it themselves (issue #45). The process ending lets it go.
+  const data = workspace && !(op === 'storage' && ['move', 'adoptLegacy'].includes(request.action)) ? locate(workspace) : null
+  if (data) hold(data.dir)
   const result = op === 'run' ? await run(request)
     : op === 'decide' ? decide(workspace, request.mission, request.decision)
       : op === 'show' ? describe(workspace, request.mission)

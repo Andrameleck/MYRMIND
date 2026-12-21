@@ -26,7 +26,11 @@ function create({ engine }) {
       // A refusal never deletes what was there, and never writes in it again: the person may have it copied outside.
       if (choice === 'external' && status.legacy && !status.legacy.copied) {
         const copy = await vscode.window.showInformationMessage('Copier les données existantes de .myrmind/ vers le stockage externe ? Rien n’est supprimé.', 'Copier', 'Non')
-        if (copy === 'Copier') status = (await action(folder, 'adoptLegacy')).status
+        if (copy === 'Copier') {
+          const taken = await action(folder, 'adoptLegacy')
+          status = taken.status
+          if (taken.differences.length) vscode.window.showWarningMessage(`MYRMIND : reprise partielle, l’original reste dans .myrmind/. Diffèrent ou non repris : ${taken.differences.map(d => d.path).join(', ')}`)
+        }
       }
     } else status = await action(folder, 'ensure')
     if (!status.location) throw new Error('Aucun emplacement autorisé pour la mémoire de ce projet.')

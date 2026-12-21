@@ -1,6 +1,7 @@
 // The differential transmission of the files (issue #30, mechanism `differential`): what a call names instead of repeating, only for a repair, only on a conversation CONFIRMED to be
 // kept; the stand-in clients that keep, lose or silently forget a conversation; the registry and its invalidations; the measures. No model, no network.
 // Run: node --test scripts/ci/test-context-differential.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, unlinkSync, renameSync } from 'node:fs'

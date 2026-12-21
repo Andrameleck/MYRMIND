@@ -1,5 +1,6 @@
 // The team strategy (phase 6): organisational authority, posts built on demand, mandates, eligibility, debate and
 // arbitration, horizontal help and review, transfer, reorganisation. Fictitious agents. Run: node --test scripts/ci/test-team-core.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from './core/setup.mjs'

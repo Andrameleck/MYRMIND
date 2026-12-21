@@ -1,5 +1,6 @@
 // The experimental references (issue #1). They freeze what the organisations decide on seeded scenarios, so that the next changes (qualified observations,
 // new events, observation mode) can be compared before and after. They guard nothing in normal use and need no real call.
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

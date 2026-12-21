@@ -1,6 +1,7 @@
 // The extension asks one question about the memory, for every mode, and keeps one answer in one place. The extension's own
 // code (vscode/memory.js) runs here against a stand-in for VS Code, and the real storage service in its own process.
 // No model. Run: node --test scripts/ci/test-memory-modes.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import Module, { createRequire } from 'node:module'

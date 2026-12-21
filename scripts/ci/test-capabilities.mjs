@@ -2,6 +2,7 @@
 // refused in the managed modality, since the engine does both; a need that no configuration offers is said once, with its reasons, and
 // nothing is widened. A stand-in plays the real organisational answer of the stage (anonymised: the task, its files, the old `tools` flag).
 // Run: node --test scripts/ci/test-capabilities.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs'

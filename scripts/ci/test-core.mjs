@@ -1,5 +1,6 @@
 // The deterministic core: invariants, idempotence, concurrency between processes, recovery after a crash, replay.
 // No model is called. Run: node --test scripts/ci/test-core.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'

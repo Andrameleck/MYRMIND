@@ -1,5 +1,6 @@
 // Observations of competence (issue #2): only admissible results enter an estimate; the others stay on record, with their provenance and the reason.
 // No model call: the engine is driven by commands, as the other core tests do.
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'

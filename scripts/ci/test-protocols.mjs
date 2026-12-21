@@ -1,5 +1,6 @@
 // The four API protocols: each is called as its provider expects (path, key in a header, body) and its answer is read into text and
 // measured usage. Stand-in servers; no real provider is called.
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'

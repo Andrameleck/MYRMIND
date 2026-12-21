@@ -1,6 +1,7 @@
 // The organisation decided by models: orders of the TEAM orchestrator, decisions of each HIVE agent, the DELEGATION estimate
 // and its join. Stand-ins play the models, so the policies are tested without any provider.
 // Run: node --test scripts/ci/test-organisation.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'

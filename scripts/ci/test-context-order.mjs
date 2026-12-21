@@ -1,5 +1,6 @@
 // Issue #28: the order of the blocks of the context (mechanism `context` of ADAPTIVE), in the four organisations.
 // Run: node --test scripts/ci/test-context-order.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'

@@ -1,5 +1,6 @@
 // The version and the identity of the extension (AGENTS.md): one version everywhere, a changelog entry for it, an identifier that never changes.
 // Run: node --test scripts/ci/test-version.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

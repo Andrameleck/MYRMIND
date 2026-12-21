@@ -1,5 +1,6 @@
 // The extension's door to the new core, without VS Code: the mission process, against a local server that speaks the
 // chat completions interface. No account and no network. Run: node --test scripts/ci/test-extension.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -61,6 +62,7 @@ test('logins of subscription accesses default to directories of MYRMIND, never t
 test('the view: the extension activates, the page asks, and the engine answers (consent, configuration, history, attachments, steering refused when nothing runs)', async () => {
   const home = mkdtempSync(join(tmpdir(), 'myrmind-view-'))
   const project = mkdtempSync(join(tmpdir(), 'myrmind-proj-')); writeFileSync(join(project, 'a.txt'), 'x')
+  const before = { MYRMIND_CONFIG_HOME: process.env.MYRMIND_CONFIG_HOME, MYRMIND_HOME: process.env.MYRMIND_HOME }
   process.env.MYRMIND_CONFIG_HOME = join(home, 'cfg'); process.env.MYRMIND_HOME = join(home, 'data')
   const posted = []
   const handlers = {}
@@ -167,7 +169,7 @@ test('the view: the extension activates, the page asks, and the engine answers (
     const page = readFileSync(join(root, 'vscode', 'media', 'index.html'), 'utf8') + readFileSync(join(root, 'vscode', 'media', 'main.js'), 'utf8')
     assert.doesNotMatch(page, /Test command|testCommand/i)
     assert.doesNotMatch(JSON.stringify(posted.flatMap(m => m.session?.messages ?? [])), /providers\.json|\.scratch|migrat/i, 'migration details and internal paths stay out of the conversation')
-  } finally { Module._load = load; delete process.env.MYRMIND_CONFIG_HOME; delete process.env.MYRMIND_HOME }
+  } finally { Module._load = load; Object.assign(process.env, before) }   // never deleted: the next tests would use the real folders (issue #47)
 })
 
 test('a follow-up carries a reminder of the conversation, an attachment reaches the model as data, and steering is refused once the mission is over', async () => {

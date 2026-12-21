@@ -1,5 +1,6 @@
 // The user's configuration of the single core: providers, models, keys, permission levels, migration from the original
 // extension. No model, no network. Run: node --test scripts/ci/test-userconfig.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'

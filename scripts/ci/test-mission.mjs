@@ -1,5 +1,6 @@
 // A real mission end to end, in every mode, with a stand-in for the model: files are written in the project, the user or
 // a test validates, the mission can be taken up again. Run: node --test scripts/ci/test-mission.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'

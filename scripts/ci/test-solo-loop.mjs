@@ -2,6 +2,7 @@
 // model, and what the engine measured decides: repair, accept (an internal validation, not the person's acceptance) or stop, with a kind, a reason and a
 // certainty; an origin that is not established is said unknown. Never a sub-agent. The tests use a scripted model and a shell project (nothing of HydroSim).
 // Run: node --test scripts/ci/test-solo-loop.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'

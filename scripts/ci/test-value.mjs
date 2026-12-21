@@ -1,4 +1,5 @@
 // The evidence behind a task (independent dimensions, not a ladder) and the vocabulary of costs (issue #9). The report read the journal only. Run: node --test scripts/ci/test-value.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from './core/setup.mjs'

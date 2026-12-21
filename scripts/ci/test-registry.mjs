@@ -1,4 +1,5 @@
 // The registry of cognitive resources and the measures read from the journal. Run: node --test scripts/ci/test-registry.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'

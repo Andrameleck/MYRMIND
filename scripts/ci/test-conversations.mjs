@@ -1,4 +1,5 @@
 // Conversations, follow-up and steering: index only, never the data of the missions.
+import './core/isolate.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'

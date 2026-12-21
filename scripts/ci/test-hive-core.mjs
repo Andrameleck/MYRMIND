@@ -1,5 +1,6 @@
 // The hive strategy (phase 5): no queen, one agent at the start, individual choice, signals, elastic population,
 // dormancy, autonomous tasks, help, termination. Fictitious agents. Run: node --test scripts/ci/test-hive-core.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from './core/setup.mjs'

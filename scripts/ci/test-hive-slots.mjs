@@ -6,6 +6,7 @@
 // favourable ones. Whoever repairs the liveness (issue #37) updates the table; a table that no longer matches is a signal to read, not a regression by itself.
 // The slots are offsets from TEST_SLOT. Each unfavourable mission waits about 40 s (the runtime's idle waits): the missions run side by side.
 // Run: node --test scripts/ci/test-hive-slots.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'

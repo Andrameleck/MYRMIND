@@ -1,6 +1,7 @@
 // Issue #5: what is spent producing, repairing, verifying, coordinating and capitalising, in the four organisations.
 // A stand-in plays the model: its first delivery is wrong, the check fails, the work is repaired. No account, no network.
 // Run: node --test scripts/ci/test-costs.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'

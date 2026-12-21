@@ -1,5 +1,6 @@
 // The check of the user's data at delivery (scripts/user-data.mjs): what it covers is said, what it can not read stops it. Fake homes only.
 // Run: node --test scripts/ci/test-user-data.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'

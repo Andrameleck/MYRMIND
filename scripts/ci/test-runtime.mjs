@@ -1,5 +1,6 @@
 // Proof of a validation, observed perimeter, blocking, addressing by competence, routing policies and sessions.
 // Run: node --test scripts/ci/test-runtime.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, unlinkSync, renameSync, symlinkSync } from 'node:fs'

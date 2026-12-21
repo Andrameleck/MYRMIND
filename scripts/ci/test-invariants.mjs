@@ -1,5 +1,6 @@
 // What must be refused, mode by mode, and what each strategy must never do. Commands are sent as a hostile caller would.
 // Run: node --test scripts/ci/test-invariants.mjs
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from './core/setup.mjs'

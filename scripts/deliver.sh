@@ -8,6 +8,7 @@ cd "$ROOT"
 ! pgrep -f 'app/cli\.mjs' >/dev/null || { echo "deliver: a MYRMIND engine is running: install after it has stopped" >&2; exit 1; }
 VERSION="$(node -p 'require("./vscode/package.json").version')"
 VSIX="$ROOT/dist/curia-$VERSION.vsix"
+[[ -d tools/typecheck/node_modules/typescript ]] || npm ci --prefix tools/typecheck --no-audit --no-fund </dev/null
 npm run typecheck </dev/null
 node --test "scripts/ci/test-*.mjs"
 [[ ! -e $VSIX ]] || mv "$VSIX" "${VSIX%.vsix}-before-$(date +%Y%m%d%H%M%S).vsix"   # never overwritten

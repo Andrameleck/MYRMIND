@@ -1,6 +1,6 @@
 {
   "name": "myrmind",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "MYRMIND — orchestrate AI agents on your project: Solo, Delegation, Team and Hive on one engine",
   "scripts": {
     "typecheck": "npm run --prefix tools/typecheck check",

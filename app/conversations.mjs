@@ -1,7 +1,7 @@
 // Conversations: a thread of missions a person follows in the panel (follow-up, steering, history). The index lives with the
 // other data of the project, in the memory; the missions, their knowledge and their traces are the engine's and are never
 // removed by the index: deleting a conversation only forgets the entry.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { open, stateDir } from './mission.mjs'
 
@@ -11,13 +11,29 @@ const MAX_STEER = 600
 const MAX_ITEMS = 200
 const file = workspace => join(stateDir(workspace), 'conversations.json')
 
+/** A history that can not be read is never taken for an empty one and written over (issue #39): the file is set aside, its bytes kept, and reported by `damaged`.
+ *  Only a file that does not exist is an empty history; one that can not be opened, or comes from a newer version, stops the operation and is left where it is. */
 function read(workspace) {
-  try {
-    const data = JSON.parse(readFileSync(file(workspace), 'utf8'))
-    if (data?.version === VERSION && Array.isArray(data.items)) return data
-    if (data?.version > VERSION) throw new Error('conversations: written by a newer version')
-  } catch (e) { if (/newer version/.test(String(/** @type {any} */ (e)?.message))) throw e }
-  return { version: VERSION, items: [] }
+  const empty = { version: VERSION, items: [] }
+  let text
+  try { text = readFileSync(file(workspace), 'utf8') } catch (e) {
+    if (/** @type {any} */ (e).code === 'ENOENT') return empty
+    throw e
+  }
+  let data = null
+  try { data = JSON.parse(text) } catch {}
+  if (data?.version > VERSION) throw new Error('conversations: written by a newer version')
+  if (data?.version === VERSION && Array.isArray(data.items)) return data
+  // ENOENT: another process has just set it aside. Any other failure to set it aside stops here, before anything is written.
+  try { renameSync(file(workspace), `${file(workspace)}.damaged-${Date.now()}`) } catch (e) { if (/** @type {any} */ (e).code !== 'ENOENT') throw e }
+  return empty
+}
+
+/** The histories set aside because they could not be read: full paths, for the person to be told. */
+export function damaged(workspace) {
+  try { read(workspace) } catch {}
+  const dir = stateDir(workspace)
+  return existsSync(dir) ? readdirSync(dir).filter(n => n.startsWith('conversations.json.damaged-')).sort().map(n => join(dir, n)) : []
 }
 function write(workspace, data) {
   const target = file(workspace)

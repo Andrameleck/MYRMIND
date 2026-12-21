@@ -17,7 +17,11 @@ git ls-files -z package.json LICENSE core strategies adapters app \
 cp LICENSE vscode/LICENSE
 # The agent skills (MIT) go inside the package: the user does not need git.
 SKILLS=vendor/mattpocock-skills
-[[ -d $SKILLS ]] || git clone -q https://github.com/mattpocock/skills.git "$SKILLS"
+# A fresh clone takes the pinned commit, so that one repository commit gives one package content.
+if [[ ! -d $SKILLS ]]; then
+  git clone -q https://github.com/mattpocock/skills.git "$SKILLS"
+  git -C "$SKILLS" checkout -q "$(cat scripts/skills.commit)"
+fi
 mkdir -p "vscode/engine/$SKILLS"
 cp -r "$SKILLS/LICENSE" "$SKILLS/.claude-plugin" "$SKILLS/skills" "vscode/engine/$SKILLS/"
 VERSION="$(node -p 'require("./vscode/package.json").version')"

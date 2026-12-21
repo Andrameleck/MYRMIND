@@ -1,0 +1,77 @@
+# Publishes andrameleck.curia to the VS Code Marketplace. Only by hand: no push, merge or tag starts it.
+# Trusted Publishing (OIDC): no token is stored. docs/publication.md says what to set up and how to run it.
+name: publish
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish (that of vscode/package.json)
+        required: true
+      commit:
+        description: Full SHA of the commit to publish (the head of the chosen branch)
+        required: true
+      publish:
+        description: Publish for real (otherwise every check runs and nothing is sent)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          WANTED: ${{ inputs.commit }}
+        run: |
+          [[ $GITHUB_REF == refs/heads/dev || $GITHUB_REF == refs/heads/main ]] || { echo "publish from dev or main, not $GITHUB_REF"; exit 1; }
+          [[ $WANTED == "$GITHUB_SHA" ]] || { echo "asked for $WANTED, but the branch is at $GITHUB_SHA"; exit 1; }
+  # Package on one system, package tests on three, typecheck and the whole suite.
+  checks:
+    needs: request
+    uses: ./.github/workflows/test.yml
+  verify:
+    needs: checks
+    runs-on: ubuntu-latest
+    outputs:
+      state: ${{ steps.verify.outputs.state }}
+      sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+          path: dist
+      - id: verify
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/publication.mjs dist "$VERSION" "$GITHUB_SHA"
+  publish:
+    needs: verify
+    if: inputs.publish && needs.verify.outputs.state == 'new'
+    runs-on: ubuntu-latest   # Trusted Publishing needs a runner hosted by GitHub
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+          path: dist
+      - env:
+          VERSION: ${{ inputs.version }}
+          SHA256: ${{ needs.verify.outputs.sha256 }}
+        run: |
+          echo "$SHA256  dist/curia-$VERSION.vsix" | sha256sum -c
+          npm ci --prefix tools/vsce --no-audit --no-fund
+          tools/vsce/node_modules/.bin/vsce publish --oidc --packagePath "dist/curia-$VERSION.vsix"

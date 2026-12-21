@@ -17,7 +17,7 @@ Ces règles valent pour **tout agent et tout contributeur**, quel que soit le mo
 
 ## Livraison (systématique, sans qu'on la demande)
 1. La PR fonctionnelle porte, avant sa fusion, la nouvelle version et l'entrée du changelog.
-2. Après fusion dans `dev` : `bash scripts/deliver.sh` depuis un arbre propre. Il lance suite complète et typecheck, construit le VSIX autonome, vérifie contenu et version, relève l'empreinte des données utilisateur, installe, vérifie la version installée et que les données n'ont pas changé.
+2. **Chaque mise à jour fonctionnelle est installée dans VS Code dès qu'elle est prête**, sans attendre la fusion, puis de nouveau après fusion dans `dev` si le contenu a changé : `bash scripts/deliver.sh` depuis un arbre propre. Il lance suite complète et typecheck, construit le VSIX autonome, vérifie contenu et version, relève l'empreinte des données utilisateur, installe, vérifie la version installée et que les données n'ont pas changé.
 3. Une étape en échec = mise à jour **non terminée**.
 - VSIX : `dist/curia-<version>.vsix`, jamais dans Git, ne jamais supprimer les anciens sans politique explicite.
 - `scripts/install-extension.sh` installe une version liée au dépôt : pour le développement seulement, pas pour une livraison.

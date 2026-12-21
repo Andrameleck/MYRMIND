@@ -168,6 +168,18 @@ function create(context, { engine, memory }) {
         }
       } catch (e) { log.appendLine(`history: ${e.message}`) }
     }
+    // A history that could not be read was set aside, not replaced: the person is told, once for each file (issue #39).
+    if (folder()) {
+      try {
+        const told = context.workspaceState.get('damagedTold', [])
+        const fresh = (await ask({ op: 'conversations.damaged' })).filter(f => !told.includes(f))
+        if (fresh.length) {
+          await context.workspaceState.update('damagedTold', [...told, ...fresh])
+          notes.push(`conversation history unreadable, kept aside: ${fresh.join(', ')}`)
+          vscode.window.showWarningMessage(`MYRMIND: a conversation history could not be read. It was kept aside, not erased: ${fresh.join(', ')}`)
+        }
+      } catch (e) { log.appendLine(`history: ${e.message}`) }
+    }
     for (const n of notes) log.appendLine(n)
   }
 

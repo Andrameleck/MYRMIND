@@ -1,7 +1,7 @@
 // Migrations of the database, with a consistent copy taken first and nothing committed unless the result checks out.
 // The data of a project outlives every version of MYRMIND: a failed migration leaves the previous database as it was.
 import { DatabaseSync } from 'node:sqlite'
-import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { SCHEMA_VERSION, TABLES } from './db.mjs'
 import { backfill } from './observations.mjs'
@@ -41,8 +41,11 @@ export function putBack(from, file, keep) {
     need(version(db) <= SCHEMA_VERSION, `restore: the copy has a newer schema (${version(db)}); update MYRMIND first`)
   } finally { db.close() }
   if (existsSync(file) && keep) snapshot(file, keep)
+  // Copied beside, then renamed over: an interruption leaves the previous database or the restored one, never half of one.
+  const part = `${file}.restoring`
+  copyFileSync(from, part)
   for (const suffix of ['-wal', '-shm']) rmSync(file + suffix, { force: true })
-  copyFileSync(from, file)
+  renameSync(part, file)
 }
 function need(ok, why) { if (!ok) throw new Error(why) }
 

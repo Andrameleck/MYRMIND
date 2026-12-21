@@ -1,5 +1,5 @@
 // The maintenance of a data folder: configuration, backup and restore, move, verification. All of it works on the folder alone.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { SCHEMA_VERSION, TABLES } from '../core/db.mjs'
@@ -25,12 +25,17 @@ export function secretsIn(value, path = '') {
 
 /** The configuration of the project: non-sensitive, shareable. Never a credential. */
 export function readConfig(dir) {
-  try { return JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')) } catch { return {} }
+  // Only an absent file means "no configuration": an unreadable one would silently drop the caps it sets (issue #39).
+  try { return JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')) } catch (e) {
+    if (/** @type {any} */ (e).code === 'ENOENT') return {}
+    throw new Error(`config: ${join(dir, 'config.json')} can not be read (${/** @type {any} */ (e).message}); correct it or move it away: nothing was changed`)
+  }
 }
 export function writeConfig(dir, config) {
   const bad = secretsIn(config)
   if (bad.length) throw new Error(`config: a shared configuration holds no credential (${bad.join(', ')})`)
   mkdirSync(dir, { recursive: true })
+  try { readConfig(dir) } catch { renameSync(join(dir, 'config.json'), join(dir, `config.json.damaged-${Date.now()}`)) }
   writeFileSync(join(dir, 'config.json'), `${JSON.stringify(config, null, 2)}\n`)
 }
 

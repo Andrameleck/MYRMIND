@@ -64,7 +64,7 @@ export function storageAction(workspace, op, args = {}) {
     }
     case 'config': {
       const loc = need(locate(workspace))
-      if (args.config !== undefined) writeConfig(loc.dir, args.config)
+      if (args.config !== undefined) writeConfig(loc.dir, args.config, { replaceDamaged: args.replaceDamaged === true })
       return readConfig(loc.dir)
     }
     case 'candidates': return candidates(workspace)

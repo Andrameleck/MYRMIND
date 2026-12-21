@@ -2,7 +2,8 @@
 // Run: node --test scripts/ci/test-damaged.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { authorise } from './core/home.mjs'
@@ -19,39 +20,55 @@ function project() {
 const aside = dir => readdirSync(dir).filter(n => n.includes('.damaged-'))
 
 for (const [why, spoil] of [['truncated', t => t.slice(0, 40)], ['empty', () => ''], ['of an unknown shape', () => '{"version":1,"items":{}}'], ['of an unknown version', () => '{"items":[]}']]) {
-  test(`a history ${why} is set aside byte for byte, reported, and never written over`, () => {
+  test(`a history ${why} stays in place and stops every write, until the person decides`, () => {
     const { ws, file } = project()
     const bytes = spoil(readFileSync(file, 'utf8'))
     writeFileSync(file, bytes)
-    assert.deepEqual(conversations.list(ws), [])
-    conversations.record(ws, { mission: 'm2', title: 'new' })
-    const [kept] = conversations.damaged(ws)
+    for (const write of [() => conversations.record(ws, { mission: 'm2' }), () => conversations.rename(ws, 'c', 't'), () => conversations.archive(ws, 'c'), () => conversations.forget(ws, 'c'),
+      () => conversations.importLegacy(ws, [{ title: 't', at: 1 }]), () => conversations.list(ws)]) assert.throws(write, conversations.DamagedHistory)
+    assert.throws(() => conversations.record(ws, { mission: 'm3' }), conversations.DamagedHistory, 'still stopped the next time')
+    assert.equal(readFileSync(file, 'utf8'), bytes)
+    assert.deepEqual(conversations.damaged(ws), [file])
+    const kept = conversations.reset(ws)
     assert.equal(readFileSync(kept, 'utf8'), bytes)
+    conversations.record(ws, { mission: 'm2', title: 'new' })
     assert.equal(conversations.list(ws).length, 1)
-    assert.equal(conversations.damaged(ws).length, 1, 'a healthy history is not set aside')
+    assert.throws(() => conversations.reset(ws), /nothing to start again/, 'a healthy history is never set aside')
   })
 }
+
+test('several processes recording at once lose no conversation', async () => {
+  const { ws } = project()
+  const code = `const c = await import(${JSON.stringify(new URL('../../app/conversations.mjs', import.meta.url).href)}); for (let i = 0; i < 8; i++) c.record(process.argv[1], { mission: process.argv[2] + i, title: 't' })`
+  const run = name => new Promise((resolve, reject) => spawn(process.execPath, ['--input-type=module', '-e', code, ws, name], { env: process.env, stdio: ['ignore', 'ignore', 'inherit'] })
+    .on('exit', c => c === 0 ? resolve() : reject(new Error(`exit ${c}`))))
+  await Promise.all(['a', 'b', 'c', 'd'].map(run))
+  assert.equal(conversations.list(ws).length, 33)
+})
 
 test('a history from a newer version, or one that can not be opened, stops the operation and stays where it is', () => {
   const newer = project()
   writeFileSync(newer.file, '{"version":99,"items":[]}')
   assert.throws(() => conversations.record(newer.ws, { mission: 'm2' }), /newer version/)
+  assert.throws(() => conversations.reset(newer.ws), /newer version/)
   assert.equal(readFileSync(newer.file, 'utf8'), '{"version":99,"items":[]}')
   const closed = project()
-  const other = join(locate(closed.ws).dir, 'conversations.json')
-  writeFileSync(other, 'x')
-  conversations.list(closed.ws)
-  mkdirSync(other)   // a folder where the file should be: the read fails with something else than "absent"
+  rmSync(closed.file)
+  mkdirSync(closed.file)   // a folder where the file should be: the read fails with something else than "absent"
   assert.throws(() => conversations.record(closed.ws, { mission: 'm2' }))
-  assert.ok(existsSync(other))
+  assert.ok(existsSync(closed.file))
 })
 
-test('an unreadable project configuration is an error, not an absent one; writing a new one keeps the old bytes aside', () => {
+test('an unreadable project configuration is an error, and is replaced only on an explicit decision, the old bytes kept', () => {
   const dir = mkdtempSync(join(tmpdir(), 'myrmind-config-'))
   assert.deepEqual(readConfig(dir), {})
-  writeFileSync(join(dir, 'config.json'), '{"budget":{"tokens":10')
-  assert.throws(() => readConfig(dir), /can not be read/)
-  writeConfig(dir, { budget: { tokens: 5 } })
+  for (const bytes of ['{"budget":{"tokens":10', 'null', '[]']) {
+    writeFileSync(join(dir, 'config.json'), bytes)
+    assert.throws(() => readConfig(dir), /can not be read/)
+    assert.throws(() => writeConfig(dir, { budget: { tokens: 5 } }), /can not be read/)
+    assert.equal(readFileSync(join(dir, 'config.json'), 'utf8'), bytes, 'nothing replaced without the decision')
+  }
+  writeConfig(dir, { budget: { tokens: 5 } }, { replaceDamaged: true })
   assert.deepEqual(readConfig(dir), { budget: { tokens: 5 } })
-  assert.equal(readFileSync(join(dir, aside(dir)[0]), 'utf8'), '{"budget":{"tokens":10')
+  assert.equal(readFileSync(join(dir, aside(dir)[0]), 'utf8'), '[]')
 })

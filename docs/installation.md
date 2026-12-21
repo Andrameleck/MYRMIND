@@ -42,3 +42,5 @@ extension's storage or in the repository's `config/`) and creates its own at `~/
 (`keys.env`) and your skills folder are used as they are, and the earlier history is added to the history, read only.
 Nothing of yours is deleted: `.scratch/`, `.forum/`, `.myrmind/wiki`, `config/` and `dsh/` stay where they are.
 The earlier engine can be recovered from the Git tag `restore/legacy-architecture-2026-12-17`.
+
+Livraison d’une nouvelle version (vérifications, VSIX, installation, contrôle des données) : `bash scripts/deliver.sh`, voir `AGENTS.md`.

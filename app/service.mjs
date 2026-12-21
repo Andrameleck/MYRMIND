@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { adoptLegacy, adoptInternal, applyGitPolicy, candidates, choose, decision, ensureStore, externalDir, forget, gitExposure, legacy, locate, relink } from './storage.mjs'
-import { backupStore, listBackups, moveStore, readConfig, removeStore, restoreStore, verifyStore, writeConfig } from './store.mjs'
+import { backupStore, listBackups, moveStore, readConfig, restoreStore, verifyStore, writeConfig } from './store.mjs'
 import { exportKnowledge, importKnowledge } from './wiki.mjs'
 import { open } from './mission.mjs'
 
@@ -58,9 +58,8 @@ export function storageAction(workspace, op, args = {}) {
       const copied = moveStore(from.dir, to)
       choose(workspace, args.to)
       ensureStore(workspace)
-      // The original goes only when the copy has been verified, and only if asked.
-      if (args.removeOld === true) removeStore(from.dir, to)
-      return { ...copied, removed: args.removeOld === true, status: storageStatus(workspace) }
+      // The original is kept, whatever is asked: removal is disabled until validated (issue #45).
+      return { ...copied, removed: false, ...args.removeOld === true ? { note: 'removing the original is disabled for now (issue #45): it is still there' } : {}, status: storageStatus(workspace) }
     }
     case 'config': {
       const loc = need(locate(workspace))
@@ -75,7 +74,7 @@ export function storageAction(workspace, op, args = {}) {
       const loc = need(locate(workspace))
       if (loc.mode === 'project') throw new Error('storage: the data already is in the project')
       const copied = adoptLegacy(workspace)
-      const database = found.core && !existsSync(join(loc.dir, 'core.sqlite')) ? moveStore(found.dir, loc.dir) : null
+      const database = found.core && !existsSync(join(loc.dir, 'core.sqlite')) ? moveStore(found.dir, loc.dir, { keepExisting: true }) : null
       ensureStore(workspace)
       return { ...copied, database, status: storageStatus(workspace) }
     }

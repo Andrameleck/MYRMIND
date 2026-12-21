@@ -1,5 +1,6 @@
 // The maintenance of a data folder: configuration, backup and restore, move, verification. All of it works on the folder alone.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { SCHEMA_VERSION, TABLES } from '../core/db.mjs'
@@ -82,30 +83,109 @@ export function verifyStore(dir) {
   } finally { db.close() }
 }
 
-/**
- * Copies a data folder to another place and verifies the copy. The original is not touched: removing it is a separate step,
- * taken only when the copy has been verified.
- */
-export function moveStore(from, to) {
-  need(existsSync(dbFile(from)), 'move: nothing to move')
-  need(!existsSync(dbFile(to)), 'move: the destination already holds a database')
-  mkdirSync(to, { recursive: true, mode: 0o700 })
-  snapshot(dbFile(from), dbFile(to))
-  for (const name of ['store.json', 'config.json', 'sessions.json']) if (existsSync(join(from, name))) copyFileSync(join(from, name), join(to, name))
-  for (const name of ['knowledge', 'backups', 'runs']) if (existsSync(join(from, name))) cpSync(join(from, name), join(to, name), { recursive: true })
-  const a = verifyStore(from)
-  const b = verifyStore(to)
-  const same = a.ok && b.ok && JSON.stringify(a.counts) === JSON.stringify(b.counts) && a.schema === b.schema
-  if (!same) { rmSync(dbFile(to), { force: true }); throw new Error('move: the copy does not match the original; the original is intact and the copy was removed') }
-  return { verified: true, counts: b.counts }
+// What is not carried: the database and its logs (copied as one consistent snapshot), the Git rule MYRMIND writes (written again for the new place), a lock, a restoration in progress.
+const DB_FILES = [DB, `${DB}-wal`, `${DB}-shm`, `${DB}-journal`]
+const notCarried = (dir, rel) => DB_FILES.includes(rel) || rel === 'conversations.json.lock' || /^\.restore-|\.moving$/.test(rel)
+  || (rel === '.gitignore' && readFileSync(join(dir, rel), 'utf8').startsWith('# MYRMIND: managed file'))
+
+/** Every file, link and folder of a data folder with what it holds. Anything that can not be copied faithfully stops the operation. */
+export function manifest(dir) {
+  const out = new Map()
+  const walk = rel => {
+    for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
+      const path = rel ? `${rel}/${e.name}` : e.name
+      if (notCarried(dir, path)) continue
+      if (e.isDirectory()) { out.set(path, 'folder'); walk(path) }
+      else if (e.isSymbolicLink()) out.set(path, `link:${readlinkSync(join(dir, path))}`)
+      else if (e.isFile()) out.set(path, `file:${createHash('sha256').update(readFileSync(join(dir, path))).digest('hex')}`)
+      else throw new Error(`move: ${join(dir, path)} is neither a file, a folder nor a link: it can not be copied`)
+    }
+  }
+  walk('')
+  return out
 }
 
-/** Removes a data folder, only once a verified copy elsewhere is given. */
+/** The content of every table, as one fingerprint each: two files of the same database are not the same bytes, their rows are. */
+function rows(file) {
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    need(db.prepare('PRAGMA integrity_check').get()?.integrity_check === 'ok', `move: ${file} is damaged`)
+    const out = [`schema:${db.prepare('PRAGMA user_version').get()?.user_version}`]
+    for (const t of TABLES.filter(t => db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(t))) {
+      const hash = createHash('sha256')
+      for (const row of db.prepare(`SELECT * FROM ${t} ORDER BY rowid`).iterate()) hash.update(JSON.stringify(row))
+      out.push(`${t}:${hash.digest('hex')}`)
+    }
+    return out.join('\n')
+  } finally { db.close() }
+}
+
+/** What of `from` is missing from `to`, or differs. `store.json` names the place itself, so only its presence is asked. */
+function differences(from, to) {
+  const there = manifest(to)
+  return [...manifest(from)].filter(([path, what]) => path === 'store.json' ? !there.has(path) : there.get(path) !== what).map(([path]) => path)
+}
+
+/** Refuses unless `copy` holds everything `dir` holds, database rows included. */
+export function verifyCopy(dir, copy) {
+  const different = differences(dir, copy)
+  need(!different.length, `copy: does not match, ${different.length} missing or different: ${different.slice(0, 5).join(', ')}`)
+  need(existsSync(dbFile(copy)) && rows(dbFile(dir)) === rows(dbFile(copy)), 'copy: the database does not match')
+}
+
+/**
+ * Copies a whole data folder to another place and verifies it, file by file (issue #45). The original is never written to. The database is put in place LAST, after
+ * every verification: a destination that has one has a complete copy; an interrupted move has none and can be run again.
+ * A file already at the destination with another content stops the move before anything is written; with `keepExisting` (taking over what an earlier version
+ * left) it stays and wins.
+ * @param {string} from @param {string} to @param {{keepExisting?: boolean, step?: (name: string) => void}} [options] `step`: for the tests, to interrupt or alter
+ */
+export function moveStore(from, to, { keepExisting = false, step = () => {} } = {}) {
+  need(existsSync(dbFile(from)), 'move: nothing to move')
+  if (existsSync(dbFile(to))) {
+    // Run again after an interruption that came once the copy was complete.
+    try { verifyCopy(from, to) } catch { throw new Error('move: the destination already holds a database') }
+    return { verified: true, counts: verifyStore(to).counts, files: manifest(from).size }
+  }
+  const busy = new DatabaseSync(dbFile(from), { readOnly: true })
+  try { need(!busy.prepare('SELECT 1 FROM leases WHERE expires > ?').get(Date.now()), 'move: a mission is running; stop it first') } finally { busy.close() }
+  const source = manifest(from)
+  mkdirSync(to, { recursive: true, mode: 0o700 })
+  const there = manifest(to)
+  const clash = [...source].filter(([p, what]) => p !== 'store.json' && there.has(p) && there.get(p) !== what).map(([p]) => p)
+  need(keepExisting || !clash.length, `move: the destination already holds other content under the same name, nothing was copied: ${clash.slice(0, 5).join(', ')}`)
+  const made = []
+  const part = `${dbFile(to)}.moving`
+  try {
+    for (const [path, what] of source) {
+      if (there.has(path)) continue
+      const target = join(to, path)
+      if (what === 'folder') mkdirSync(target, { recursive: true })
+      else if (what.startsWith('link:')) symlinkSync(what.slice(5), target)
+      else { copyFileSync(join(from, path), `${target}.moving`); renameSync(`${target}.moving`, target) }
+      made.push(target)
+      step(path)
+    }
+    rmSync(part, { force: true })
+    snapshot(dbFile(from), part)
+    step('database')
+    const different = differences(from, to).filter(p => !(keepExisting && clash.includes(p)))
+    need(!different.length, `move: the copy does not match the original, missing or different: ${different.slice(0, 5).join(', ')}`)
+    need(rows(dbFile(from)) === rows(part), 'move: the copy of the database does not match the original')
+    renameSync(part, dbFile(to))
+  } catch (error) {
+    // Only what this run created is taken back; the original was never written to.
+    for (const path of made.reverse()) try { lstatSync(path).isDirectory() ? rmdirSync(path) : unlinkSync(path) } catch {}
+    rmSync(part, { force: true })
+    throw error
+  }
+  return { verified: true, counts: verifyStore(to).counts, files: source.size }
+}
+
+/** Removal of a data folder is DISABLED until it has been validated (issue #45): the copy is checked, and nothing is ever removed here. */
 export function removeStore(dir, copy) {
-  const a = verifyStore(dir)
-  const b = verifyStore(copy)
-  need(a.ok && b.ok && JSON.stringify(a.counts) === JSON.stringify(b.counts), 'remove: the copy does not match; nothing was removed')
-  rmSync(dir, { recursive: true, force: true })
+  verifyCopy(dir, copy)
+  throw new Error('remove: removing a data folder is disabled for now (issue #45); the original is kept')
 }
 
 function need(ok, why) { if (!ok) throw new Error(why) }

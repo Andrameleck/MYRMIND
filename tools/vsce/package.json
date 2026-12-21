@@ -1,0 +1,8 @@
+{
+  "name": "myrmind-vsce",
+  "private": true,
+  "description": "The packaging tool, locked (with its dependencies) so that a package is built the same way each time",
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1"
+  }
+}

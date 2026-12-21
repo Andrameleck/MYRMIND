@@ -26,4 +26,5 @@ printf '{"version":"%s","commit":"%s","dirty":%s,"skills":"%s"}\n' "$VERSION" "$
   "$([[ -z $(git status --porcelain --untracked-files=no) ]] && echo false || echo true)" "$(git -C "$SKILLS" rev-parse HEAD)" > vscode/engine/build.json
 cp CHANGELOG.md vscode/CHANGELOG.md
 cd vscode
-npx --yes @vscode/vsce package --allow-missing-repository -o "$OUT/curia-$VERSION.vsix"
+npm ci --prefix "$ROOT/tools/vsce" --no-audit --no-fund >/dev/null
+"$ROOT/tools/vsce/node_modules/.bin/vsce" package --allow-missing-repository -o "$OUT/curia-$VERSION.vsix"

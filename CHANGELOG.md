@@ -2,6 +2,9 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.5.5
+- Transmission différentielle : un fichier que la sélection du contexte n'a fait qu'inventorier (code retiré d'une réponse) n'est plus enregistré comme transmis ; une lecture qui redonne le code l'enregistre (#56). Sans effet avec les fournisseurs actuels, qui ne déclarent pas la conservation du contexte ; `differential` reste éteint par défaut.
+
 ## 0.5.4
 - Transmission différentielle des fichiers (ADAPTIVE, `differential`), éteinte par défaut : `observe` mesure ce qui serait évitable, `on` n'agit que sur une réparation dont la conservation de la conversation est confirmée (#30). Les fournisseurs réels actuels ne la déclarent pas : aucun effet ni économie à ce jour.
 

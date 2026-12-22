@@ -115,6 +115,8 @@ test('a suspension for inactivity loses nothing and repeats nothing: the mission
   assert.equal(notes.length, 2, 'each suspension keeps its reason in the journal, once')
   assert.equal(t.s.engine.events().length, events + 1, 'resuming adds nothing but the reason of the next suspension')
   assert.equal(notes[0].payload.cause, 'inactivity')
+  assert.match(notes[0].payload.reason, /probability of observing this succession of epochs without any activation/)
+  assert.match(notes[0].payload.reason, /not the probability that an agent acts later/)
   assert.equal(t.s.view().tasks.length, 1)
 })
 

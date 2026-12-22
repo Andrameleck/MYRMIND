@@ -187,3 +187,20 @@ Aucune étape n'autorise la suivante. **Les effectifs de P1b, P2 et P3 ne sont p
 - Surcoût fixe : chaque **nouvelle** session de MYRMIND répète les instructions propres du client, là où une session native les paie une fois. En `hybrid` (défaut), une reprise évite en principe de recommencer ; **l'effet réel de la reprise sur l'entrée et le cache n'a jamais été mesuré**. P0 en donne un premier ordre de grandeur à partir des journaux (tous sans reprise), P1a/P1b le mesurent.
 - Les budgets se calculent sur le coût mesuré, jamais au prorata des caractères.
 - Aucune optimisation n'est aujourd'hui établie : le bras C est vide, et la comparaison peut commencer sans lui.
+
+## 13. Bilan de P0 (22 décembre 2026, sans aucun appel réel)
+
+Outillage et tests : dépôt du banc, `docs/p0-comparaison-natif.md` (commit de la branche `comparaison-natif-p0`), 93 tests du banc passent (18 nouveaux).
+
+**Sessions (audit, vérifié par test).** Le défaut du produit est `hybrid` (reprise de la session du client) ; les campagnes antérieures du banc étaient `stateless`. Un client ne reprend que s'il conserve ses sessions ; hybrid repart d'une session neuve à 8 tours ou 60 % de la fenêtre. L'effet réel de la reprise sur l'entrée et le cache reste **à mesurer en réel (P1b)**.
+
+**Tâches.** Raffinement de la règle de l'énoncé, fixé avant tout essai : *énoncé = titre de l'issue + texte qui précède la première section de solution ou de cause*. Sur l'historique de `dev` : 30 commits candidats (≤ 3 fichiers de production, un test) ; 10 sans issue liée (pas d'énoncé), 12 écartés par le contrôle mécanique du critère 4 (le test nomme un identifiant introduit par la correction, non cité dans l'énoncé : critère volontairement prudent), 1 écarté par la validation (tests non reproductibles dans l'enceinte). **7 tâches validées automatiquement** : les tests cachés échouent sur la copie du commit parent, réussissent sur la correction, trois fois de suite (issues #1, #3, #8, #9, #40, #49, #56). Les critères 2 (périmètre exact), 3 (absence d'ambiguïté) et 4 (comportement et non implémentation) demandent encore une **lecture humaine** de ces 7 énoncés ; certaines tâches (#40, #49) ne sont pas « courtes ». Un test de l'évaluateur a révélé qu'un compte système synthétique est nécessaire dans l'enceinte (`os.userInfo`).
+
+**Isolation et identifiants.**
+- Le modèle n'a **aucun réseau général** : espace de noms réseau vide, une seule prise vers le fournisseur, un proxy qui refuse tout hôte hors liste (vérifié : hôte inconnu, port non autorisé, boucle locale refusés). Rien de l'hôte n'est visible, seule la copie du projet est inscriptible, aucun secret dans l'environnement, le dossier de politique d'organisation n'est pas visible.
+- **Constat** : dans une modalité native (bras A, B2), le fichier de connexion du client est dans le dossier du client **et lisible par les outils shell du modèle** (test de constat). Il ne peut pas sortir de l'enceinte (pas de réseau, proxy limité au fournisseur) ; le risque résiduel est qu'un modèle ou une instruction détournée **affiche** le jeton dans la sortie du run, donc dans les journaux. Atténuation sans toucher au moteur : connexion jetable propre au banc, révocable, sorties scrutées par recherche du jeton avant toute conservation. Atténuation de fond (moteur) : à présenter séparément si la personne le souhaite.
+
+**Prérequis non satisfaits pour P1a.** (1) **Aucune connexion Claude isolée n'existe** (`CLAUDE_CONFIG_DIR=<dossier> claude auth login`, action de la personne). (2) **Le banc ne sait lire le quota que de Codex** : pour Claude, « quota illisible = pas de départ » bloque ; il faut soit un lecteur de quota Claude, soit une lecture manuelle déclarée par la personne avant la fenêtre. (3) L'assemblage du plan de P1a (tâche nulle, un run par bras, consigne de la tâche nulle, critère d'acceptation) reste à écrire et à tester avec le fournisseur simulé.
+
+Aucune modification du moteur.
+

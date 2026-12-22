@@ -385,12 +385,13 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
           const continued = !!session?.resume && got.session === session.provider
           const entry = continued ? new Map(conversationLedger.get(effective) ?? []) : new Map()
           if (!continued && conversation && conversation !== effective) drop(conversation, 'replaced')
-          const carried = round === 0 ? shown.files.filter(f => !(refs?.has(f.name) && dstate.applied)) : /** @type {any[]} */ (lastRead)
+          // A file only LISTED to the model (its code withheld by the selection) was not transmitted: it is recorded when a reading gives it back (`lastRead`), never before.
+          const carried = round === 0 ? (reduced ? [] : shown.files.filter(f => !(refs?.has(f.name) && dstate.applied))) : /** @type {any[]} */ (lastRead)
           for (const f of carried) entry.set(f.name, f.hash)
           conversationLedger.set(effective, entry)
           dropped.delete(effective)
         }
-        if (round === 0 && call.task) taskLedger.set(taskKey, new Map(shown.files.map(f => [f.name, f.hash])))
+        if (round === 0 && call.task && !reduced) taskLedger.set(taskKey, new Map(shown.files.map(f => [f.name, f.hash])))   // what was given for the task: not a list of names
       }
       if (chosen) chosen.rounds.push({ chars: prompt.length, input: got.usage?.input ?? null, output: got.usage?.output ?? null, cacheRead: got.usage?.cacheRead ?? null })
       if (got.session && mine) remember(mine, got.session)

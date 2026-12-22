@@ -111,7 +111,10 @@ test('a suspension for inactivity loses nothing and repeats nothing: the mission
   const second = await t.drive()
   assert.equal(first.cause, 'inactivity')
   assert.equal(second.cause, 'inactivity')
-  assert.equal(t.s.engine.events().length, events, 'resuming adds no event of its own')
+  const notes = t.s.engine.events().filter(e => e.type === 'plan.noted' && e.payload.kind === 'suspended')
+  assert.equal(notes.length, 2, 'each suspension keeps its reason in the journal, once')
+  assert.equal(t.s.engine.events().length, events + 1, 'resuming adds nothing but the reason of the next suspension')
+  assert.equal(notes[0].payload.cause, 'inactivity')
   assert.equal(t.s.view().tasks.length, 1)
 })
 
@@ -184,3 +187,141 @@ test('once nothing is pending and nothing can act, the absence is structural; th
 })
 
 test('the classes the probability is derived for are those of the profiles', () => assert.deepEqual(CLASSES, ['explore', 'build', 'verify', 'wiki', 'help']))
+
+// ---- Issue #37, last checks (structural block, combined costs, several agents, changes between epochs) ----
+
+/** A stand-in policy whose probability of an action follows a script, one value per epoch (the last one repeats). `due` is a time-driven event pending (a lease or a request about to expire). */
+function scripted(qs, { due = null, maxMs = PATIENCE.maxMs } = {}) {
+  const s = setup({ tasks: [{}] })
+  const budget = -Math.log(PATIENCE.risk)
+  const first = Math.floor(s.clock.now() / EPOCH)
+  const seen = []
+  const policy = { propose: () => {
+    const now = s.clock.now()
+    const e = Math.floor(now / EPOCH)
+    const q = qs[Math.min(e - first, qs.length - 1)]
+    const pending = q === 0 && due !== null && due > now ? due : null
+    seen.push({ epoch: e - first, q })
+    return { commands: [], activations: [], waiting: true, patience: { id: `e${e}`, until: pending === null ? (e + 1) * EPOCH : Math.min((e + 1) * EPOCH, pending), cost: q > 0 ? -Math.log(1 - q) : pending === null ? budget / PATIENCE.grace : 0, budget, maxMs, structural: q === 0 && pending === null, probability: q } }
+  } }
+  const adapter = { next: async () => null, probe: () => 'unknown', cancel() {}, observe: () => null }
+  return { s, seen, drive: () => createRuntime({ engine: s.engine, adapter, policy, mission: 'm' }).drive() }
+}
+
+test('a stretch with nothing admissible, then the possibility to act again, is not a structural block (the grace counts consecutive epochs only)', async () => {
+  // Two epochs without anything to do, one where someone could act, two without again: never PATIENCE.grace in a row.
+  const t = scripted([0, 0, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5])
+  const result = await t.drive()
+  assert.equal(result.status, 'SUSPENDED')
+  assert.equal(result.cause, 'inactivity')
+  assert.equal(t.s.view().status ?? null, null)
+})
+
+test('the possibility to act spent earlier does not shorten the grace of a structural block: three epochs in a row are needed, whatever came before', async () => {
+  // Two epochs at q = 0.89 (cost 2.2 each, 4.4 of 4.6), then nothing admissible: before the correction the grace was cut short to one epoch by what had been spent.
+  const t = scripted([0.89, 0.89, 0, 0, 0, 0])
+  const result = await t.drive()
+  assert.equal(result.cause, 'structural')
+  assert.equal(t.seen.filter(x => x.q === 0).length >= PATIENCE.grace, true, 'the three epochs of grace were waited')
+  assert.equal(result.epochs, 2 + PATIENCE.grace)
+  assert.ok(result.residualRisk > PATIENCE.risk, 'the chance spent is reported, not mixed with the grace')
+})
+
+test('the possibility to act after a stretch of nothing admissible is not met by a closure: the chance starts from what it had', async () => {
+  const t = scripted([0.89, 0.89, 0, 0.5, 0.5, 0.5, 0.5])
+  const result = await t.drive()
+  assert.equal(result.cause, 'inactivity', 'a single epoch of nothing admissible is not a block')
+  assert.equal(t.s.view().status ?? null, null)
+})
+
+test('a true structural block: nothing admissible, nothing pending, for the whole grace', async () => {
+  const t = scripted([0])
+  const result = await t.drive()
+  assert.equal(result.cause, 'structural')
+  assert.equal(result.epochs, PATIENCE.grace)
+  assert.ok(result.elapsedMs <= PATIENCE.grace * EPOCH)
+})
+
+test('a lease or a request expiring beyond the time bound: the wait is free up to the bound, then the mission is left open (not closed as structural)', async () => {
+  const t = scripted([0], { due: 1000 + 10 * 60000, maxMs: 120000 })
+  const result = await t.drive()
+  assert.equal(result.status, 'SUSPENDED')
+  assert.equal(result.cause, 'inactivity')
+  assert.ok(result.elapsedMs >= 120000 && result.elapsedMs <= 120000 + EPOCH, `waited ${result.elapsedMs} ms`)
+  assert.equal(result.residualRisk, 1, 'nothing was spent: the wait was for an event, not for a chance')
+  assert.equal(t.s.view().status ?? null, null)
+})
+
+test('a lease or a request expiring within the bound: the runtime is woken at the expiry, not later, and the epochs before it cost nothing', async () => {
+  const t = scripted([0], { due: 1000 + 45000 })
+  const result = await t.drive()
+  assert.equal(result.cause, 'structural', 'once the expiry has passed with nothing else to happen, the absence is structural')
+  assert.equal(result.epochs, 2 + PATIENCE.grace, 'the epochs up to the expiry were free (2), then the grace (3)')
+})
+
+test('an activation refused for a reason that is not the budget keeps the historical wait and the usual end: no structural cause', async () => {
+  const s = setup({ tasks: [{}] })
+  let next = 0
+  const policy = { propose: () => ({ commands: [], activations: [{ agent: 'ghost', task: 't1', action: 'produce', model: 'x', estimate: 1 }], waiting: true,
+    patience: { id: 'x', until: s.clock.now() + EPOCH, cost: 0.1, budget: 4.6, maxMs: 1e9, structural: false, probability: 0.1 } }) }
+  const adapter = { next: async () => { next++; return null }, probe: () => 'unknown', cancel() {}, observe: () => null, start() {} }
+  const result = await createRuntime({ engine: s.engine, adapter, policy, mission: 'm' }).drive()
+  assert.equal(result.cause, undefined, 'a refusal is not a structural block')
+  assert.ok(result.refusals?.length >= 1)
+  assert.equal(next, 40, 'the refusals keep the historical wait of the loop')
+  assert.ok(!s.engine.events().some(e => e.type === 'mission.closed' && e.payload.cause))
+})
+
+test('an activation refused for the budget ends as BUDGET_EXHAUSTED, never as inactivity or structural', async () => {
+  const s = setup({ tasks: [{}, {}], budget: { maxActivations: 1 } })
+  s.lease('t1', 'a'); s.start('used', 'a', 't1'); s.finish('used')
+  const policy = { propose: () => ({ commands: [], activations: [{ agent: 'b', task: 't2', action: 'produce', model: 'x', estimate: 1 }], waiting: true,
+    patience: { id: 'x', until: s.clock.now() + EPOCH, cost: 0.1, budget: 4.6, maxMs: 1e9, structural: false, probability: 0.1 } }) }
+  const adapter = { next: async () => null, probe: () => 'unknown', cancel() {}, observe: () => null, start() {} }
+  const result = await createRuntime({ engine: s.engine, adapter, policy, mission: 'm' }).drive()
+  assert.equal(result.status, 'BUDGET_EXHAUSTED', JSON.stringify(result.refusals))
+  assert.equal(result.cause, undefined)
+})
+
+test('the residual risk is the product of the probabilities of no action over the epochs waited, even when the population and the candidates change from one epoch to the next', async () => {
+  const qs = [0.3, 0.1, 0.5, 0.05, 0.4, 0.6, 0.2, 0.7, 0.3, 0.8]
+  const t = scripted(qs)
+  const result = await t.drive()
+  const product = qs.slice(0, result.epochs).reduce((p, q) => p * (1 - q), 1)
+  assert.ok(Math.abs(result.residualRisk - product) < 1e-9, `${result.residualRisk} against ${product}`)
+  assert.ok(result.residualRisk <= PATIENCE.risk)
+  const before = qs.slice(0, result.epochs - 1).reduce((p, q) => p * (1 - q), 1)
+  assert.ok(before > PATIENCE.risk, 'it stopped at the first epoch that reached the risk, not later')
+})
+
+test('several agents: the probability that someone acts is 1 - prod(1 - q), against the draws of all of them (independent), and it changes with the population', () => {
+  const list = [candidate('build', 0.5), candidate('verify', 0.7)]
+  const agents = ['p1', 'p2', 'p3'].map((id, i) => ({ id, profile: profile(['generalist', 'builder', 'verifier'][i], 0) }))
+  for (const n of [1, 2, 3]) {
+    const group = agents.slice(0, n)
+    const qs = group.map(a => activationProbability(a, list))
+    const expected = 1 - qs.reduce((rest, q) => rest * (1 - q), 1)
+    const N = 20000
+    let someone = 0
+    for (let e = 0; e < N; e++) if (group.some(a => choose(a, list, 0, `epoch-${e}`))) someone++
+    const sigma = Math.sqrt(expected * (1 - expected) / N)
+    assert.ok(Math.abs(someone / N - expected) < 4 * sigma + 1e-9, `${n} agents: derived ${expected.toFixed(4)}, drawn ${(someone / N).toFixed(4)}`)
+  }
+})
+
+test('with every agent asleep and work open, the policy wakes one within the grace: the absence of an agent awake is not taken for a block', () => {
+  const s = setup({ agents: [], tasks: [{}] })
+  for (const [a, name] of [['a', 'generalist'], ['b', 'builder']]) { s.ok('agent.create', 'engine', { agent: a, role: 'peer', profile: profile(name, 0) }); s.ok('agent.sleep', 'engine', { agent: a }) }
+  const policy = hive({ estimate: 1000, model: 'x' })
+  let structuralRun = 0, longest = 0, woke = false
+  for (let epoch = 0; epoch < 12 && !woke; epoch++) {
+    let plan = policy.propose(s.view(), s.engine)
+    for (let i = 0; i < 8 && plan.commands?.length; i++) { plan.commands.forEach(c => s.run(c.type, c.author, c.payload)); plan = policy.propose(s.view(), s.engine) }
+    if (s.view().agents.some(a => a.state !== 'dormant')) { woke = true; break }
+    structuralRun = plan.patience?.structural ? structuralRun + 1 : 0
+    longest = Math.max(longest, structuralRun)
+    s.clock.advance(s.clock.now() + EPOCH)
+  }
+  assert.ok(woke, 'an agent was woken')
+  assert.ok(longest < PATIENCE.grace, `the policy said structural for ${longest} epochs in a row before waking one (grace ${PATIENCE.grace})`)
+})

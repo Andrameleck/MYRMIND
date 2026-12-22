@@ -11,6 +11,8 @@ import { need, text, list, int, number, id } from './validate.mjs'
 export const STATUSES = ['SUCCESS', 'PARTIAL', 'BLOCKED', 'BUDGET_EXHAUSTED', 'CANCELLED', 'FAILED']
 /** Why a mission was closed, when the status alone does not say: no action was admissible any more (structural). */
 export const CAUSES = ['structural']
+/** Why a mission is left open (not closed). */
+export const CAUSES_SUSPENDED = ['inactivity']
 
 const budget = b => ({
   tokens: number(b?.tokens, 'budget.tokens', 1),
@@ -58,6 +60,17 @@ export const missionCommands = {
   'budget.raise'({ state, payload, author }) {
     need(author === 'user', 'budget: only the user changes it')
     return [{ type: 'budget.raised', version: 1, payload: { budget: budget({ ...state.budget, ...payload.budget }) } }]
+  },
+
+  /** The engine leaves a mission open on purpose (nobody acted for as long as its policy was ready to wait) and keeps why. It changes no state: the journal event is the one that already records a decision about the plan, so that a version that does not know this command still reads the journal. */
+  'mission.suspend'({ state, payload, author }) {
+    need(author === 'engine', 'mission: the engine suspends on the evidence')
+    need(!state.status, 'mission: it is closed')
+    need(CAUSES_SUSPENDED.includes(payload.cause), `mission: unknown cause: ${payload.cause}`)
+    const num = (v, what) => { need(Number.isFinite(v) && v >= 0, `mission: ${what} is a number`); return v }
+    const epochs = num(payload.epochs, 'epochs'), elapsedMs = num(payload.elapsedMs, 'elapsedMs'), residualRisk = num(payload.residualRisk, 'residualRisk')
+    return [{ type: 'plan.noted', version: 1, payload: { kind: 'suspended', task: null, cause: payload.cause, epochs, elapsedMs, residualRisk,
+      reason: `no agent acted for ${epochs} epochs (${Math.round(elapsedMs / 1000)} s): ${(residualRisk * 100).toFixed(2)} % chance left that one still would; the mission is left open and can be resumed` } }]
   },
 
   'mission.close'({ state, payload, author, db, mission }) {

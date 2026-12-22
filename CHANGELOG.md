@@ -2,6 +2,9 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.5.4
+- Transmission différentielle des fichiers (ADAPTIVE, `differential`), éteinte par défaut : `observe` mesure ce qui serait évitable, `on` n'agit que sur une réparation dont la conservation de la conversation est confirmée (#30). Les fournisseurs réels actuels ne la déclarent pas : aucun effet ni économie à ce jour.
+
 ## 0.5.3
 - Déplacer les données copie tout le dossier (conversations, wiki, pièces jointes, dossiers de travail, sauvegardes) et le vérifie fichier par fichier ; la suppression de l'ancien dossier est désactivée (#45).
 - Un déplacement exige une copie fidèle ; la reprise d'une ancienne version déclare ce qui diffère. Un déplacement est refusé tant qu'une mission ou une opération travaille sur les données.

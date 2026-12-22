@@ -14,6 +14,8 @@ import { keepSessions, scrub } from '../core/secrets.mjs'
 import { composition, splitPrompt } from '../core/composition.mjs'
 import { stableOrder, orderOf } from '../core/context-order.mjs'
 import { decide as selectContext, manifest, MIN_CODE_CHARS } from '../core/context-selection.mjs'
+import { plan as differentialPlan, referenceLine } from '../core/differential.mjs'
+import { createHash } from 'node:crypto'
 
 export const IGNORED = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__', 'dist', 'build', 'target']
 // Never shown to a model, never written by one.
@@ -61,8 +63,8 @@ export function refused(workspace, path, writeSet) {
 /** The files of the project a model may be shown, by name. */
 export const listing = workspace => [...snapshot(workspace, IGNORED).entries()].filter(([p, h]) => !PRIVATE.test(p) && !h.startsWith('link:')).map(([p]) => p).sort()
 
-/** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] The entries are chosen in the order given (the room is spent in that order); `text` writes them in that order, `sortedText` writes the same entries in alphabetical order. */
-function show(workspace, names, room, skills = null) {
+/** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] @param {Map<string, string> | null} [refs] The entries are chosen in the order given (the room is spent in that order); `text` writes them in that order, `sortedText` writes the same entries in alphabetical order. `refs` (path → sha256): a chosen file whose bytes have that hash is written as a reference, and spends its room all the same, so that the choice of the files never depends on it. */
+function show(workspace, names, room, skills = null, refs = null) {
   const known = new Set(listing(workspace))
   const parts = []   // [name, text]
   const files = []   // the files whose content is in the text: {name, chars}
@@ -81,8 +83,9 @@ function show(workspace, names, room, skills = null) {
     const content = readFileSync(join(workspace, name))
     if (content.includes(0)) { parts.push([name, `--- ${name}\n(binary)`]); continue }
     room -= size
-    files.push({ name, chars: content.length })
-    parts.push([name, `--- ${name}\n${content.toString('utf8')}`])
+    const hash = createHash('sha256').update(content).digest('hex')
+    files.push({ name, chars: content.length, hash })
+    parts.push([name, refs?.get(name) === hash ? referenceLine(name, hash) : `--- ${name}\n${content.toString('utf8')}`])
   }
   const sortedParts = [...parts].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
   return { text: parts.map(x => x[1]).join('\n'), sortedText: sortedParts.map(x => x[1]).join('\n'), files, room }
@@ -123,6 +126,15 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
   const measured = /** @type {Map<string, {command: string, pass: boolean, code: number | null, output: string, told?: string}>} */ (new Map())
   /** @type {Map<string, string[]>} task → files it delivered */
   const touched = new Map()
+  // The differential transmission (issue #30). In memory only, never persisted, never shared between agents: a restart, a lost session or a failed call leaves nothing behind.
+  /** What the conversation of a backend, a model and a provider session has been given, byte for byte, by calls whose reply came back. @type {Map<string, Map<string, string>>} */
+  const conversationLedger = new Map()
+  /** Why a conversation's registry was dropped, last time. @type {Map<string, string>} */
+  const dropped = new Map()
+  /** What the last call of an agent on a task carried (the theoretical potential: identical content, whatever the session). @type {Map<string, Map<string, string>>} */
+  const taskLedger = new Map()
+  const conversationKey = (/** @type {any} */ call, /** @type {string | undefined} */ handle) => handle === undefined ? null : [call.configuration?.group ?? call.model, call.model, handle].join('|')
+  const drop = (/** @type {string | null} */ key, /** @type {string} */ why) => { if (key && conversationLedger.delete(key)) dropped.set(key, why) }
   let wake = () => {}
   const state = { halted: /** @type {string|null} */ (null), exhausted: /** @type {Set<string>} */ (new Set()) }
 
@@ -209,7 +221,20 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const selected = selectionMode === 'off' ? null : selectContext({ action: call.action, hasTask: !!call.task, pieces: splitPrompt(call), files: shown.files })
     const reduced = selectionMode === 'on' && !!selected?.reduce
     const manifestOf = sort => manifest(sort ? [...shown.files].sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0)) : shown.files)
-    const shownPiece = ['code', reduced ? manifestOf(false) : shown.text, 'data']
+    // A session of the client is resumed when the core says so and the client keeps its sessions. The request is not the resumption: the reply confirms it (below).
+    const mine = call.session?.id
+    const held = sessionOf(mine)
+    const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume && held !== undefined, provider: held } : undefined
+    // The differential transmission (issue #30): what is identical to what this agent was last given for the task (theory), and what this conversation, once confirmed, holds unchanged (applicable).
+    const differentialMode = call.contextDifferential ?? 'off'
+    const conversation = session?.resume ? conversationKey(call, held) : null
+    const taskKey = `${call.agent}|${call.task ?? ''}`
+    const differential = differentialMode === 'off' ? null : differentialPlan({ mode: differentialMode, action: call.action, files: shown.files, taskSent: call.task ? taskLedger.get(taskKey) : undefined,
+      continuity: { requested: !!session?.resume, declares: /** @type {any} */ (backend).continuity === 'conversation', entry: conversation ? conversationLedger.get(conversation) : undefined, invalidated: conversation ? dropped.get(conversation) : undefined, withheld: reduced } })
+    const refs = differential?.referenced.length ? new Map(shown.files.filter(f => differential.referenced.includes(f.name)).map(f => [f.name, f.hash])) : null
+    // The same files, chosen the same way, written with references for those the conversation holds. The full text is kept: it is what is sent again if the resumption is not confirmed.
+    const sent = refs ? show(workspace, toShow, MAX_SHOWN, null, refs) : shown
+    const shownPiece = ['code', reduced ? manifestOf(false) : sent.text, 'data']
     /** @type {[string, string][]} */
     const built = /** @type {any} */ ([...splitPrompt(call), [call.action === 'repair' ? 'history' : 'organisation', call.brief], ['engine', call.action === 'split' ? `${ASK.split} ${ASK.plan}` : ASK[kind === 'plan' || kind === 'planDirected' ? 'plan' : call.action] ?? ASK.organize], ['organisation', call.vocabulary],
       ['engine', kind === 'plan' || kind === 'planDirected' ? offered(call.configuration?.modality ?? 'managed') : ''],
@@ -226,9 +251,9 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     /** @type {[string, string, string?][]} */
     // The two representations come from ONE selection of files: `built` writes the chosen files in the historical order, `builtSorted` writes the same chosen files alphabetically.
     // `off` and `observe` send `built`; `on` sends the stable order of `builtSorted`; `observe` measures what `on` would have sent from that same `builtSorted`.
-    const builtSorted = built.map(piece => piece === shownPiece ? ['code', reduced ? manifestOf(true) : shown.sortedText, 'data'] : piece)
+    const builtSorted = built.map(piece => piece === shownPiece ? ['code', reduced ? manifestOf(true) : sent.sortedText, 'data'] : piece)
     const stable = stableOrder(builtSorted)
-    const pieces = order === 'on' ? stable : built
+    const pieces = [...order === 'on' ? stable : built]   // a copy: what is sent may be started again in full (issue #30)
     const head = pieces.map(([, text]) => text).join('\n\n')
     // What the order did, or would have done, against the previous call on the same task: exact, from the same blocks, and nothing at all when the mechanism is off.
     const sameTask = String(call.task ?? `agent:${call.agent}`)
@@ -243,19 +268,54 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       : 'You have your own tools to read, search and run commands in a private copy of the project, which you can not change. Give the changes as "files", as above.'
     let prompt = note ? `${head}\n\n${note}` : head
     if (note) pieces.push(['engine', note])
+    // The same call with every file in full (only when references were written): the text to send again if the resumption is not confirmed.
+    const fullOf = () => {
+      const fullShown = ['code', reduced ? manifestOf(false) : shown.text, 'data']
+      const fullBuilt = built.map(piece => piece === shownPiece ? fullShown : piece)
+      const fullSorted = fullBuilt.map(piece => piece === fullShown ? ['code', reduced ? manifestOf(true) : shown.sortedText, 'data'] : piece)
+      /** @type {[string, string, string?][]} */
+      const fullPieces = /** @type {any} */ (order === 'on' ? stableOrder(/** @type {any} */ (fullSorted)) : fullBuilt)
+      const text = fullPieces.map(([, t]) => t).join('\n\n')
+      /** @type {[string, string, string?][]} */
+      const all = /** @type {any} */ (note ? [...fullPieces, ['engine', note]] : fullPieces)
+      return { pieces: all, prompt: note ? `${text}\n\n${note}` : text }
+    }
     /** Every invocation of the client, as it was attempted: how many pieces of the prompt it carried, its length, whether an answer came back, whether that answer declared its input. */
     const attempts = /** @type {{pieces: number, chars: number, answered: boolean, declared: boolean}[]} */ ([])
     let room = shown.room
     const copy = modality !== 'managed' ? copyOf() : null
     const before = copy ? snapshot(copy, IGNORED) : null
-    // A session of the client is resumed when the core says so and the client keeps its sessions.
-    const mine = call.session?.id
-    const held = sessionOf(mine)
-    const session = /** @type {any} */ (backend).resume && mine ? { resume: !!call.session.resume && held !== undefined, provider: held } : undefined
     const usage = {}
     /** @type {any} */
     const chosen = selected ? { mode: selectionMode, action: call.action, decision: selected.reduce ? 'reduce' : 'full', reason: selected.reason, applied: reduced, shownChars: selected.shownChars, minChars: MIN_CODE_CHARS, files: shown.files.length, withheldChars: selected.reduce ? Math.max(0, shown.text.length - manifestOf(false).length) : 0, readAsked: false, restored: false, rounds: /** @type {any[]} */ ([]) } : null
     if (chosen) usage.selection = chosen
+    // What the differential transmission did, or would have done, kept apart: the identical bytes, the avoidable ones in theory, the applicable ones, and those really avoided.
+    const refBody = f => referenceLine(f.name, f.hash).length - `--- ${f.name}\n`.length
+    const sum = (list, pick) => list.reduce((n, f) => n + pick(f), 0)
+    const inList = names => shown.files.filter(f => names.includes(f.name))
+    /** @type {any} */
+    const dstate = differential ? {
+      mode: differentialMode, action: call.action, attempted: !!refs, applied: !!refs,
+      continuity: { requested: !!session?.resume, declares: /** @type {any} */ (backend).continuity === 'conversation', registry: conversation && conversationLedger.has(conversation) ? 'entry' : 'none', confirmation: refs ? 'unchecked' : 'not-applicable' },
+      files: { chosen: shown.files.length, identical: differential.identical.length, applicable: differential.applicable.length, referenced: refs ? refs.size : 0 },
+      chars: { chosen: sum(shown.files, f => f.chars), identical: sum(inList(differential.identical), f => f.chars), theoreticalAvoidable: sum(inList(differential.identical), f => Math.max(0, f.chars - refBody(f))),
+        applicableAvoidable: sum(inList(differential.applicable), f => Math.max(0, f.chars - refBody(f))), avoided: refs ? Math.max(0, shown.text.length - sent.text.length) : 0 },
+      reasons: [...differential.reasons], fullRetry: false, readReferenced: 0, rounds: /** @type {any[]} */ ([]) } : null
+    if (dstate) usage.differential = dstate
+    // What is sent when the resumption is not confirmed (or the session is lost) after a text with references: everything, in a new conversation.
+    const full = refs ? fullOf() : null
+    const backToFull = (/** @type {string} */ why) => {
+      if (!dstate || !full) return
+      prompt = full.prompt
+      pieces.length = 0
+      pieces.push(...full.pieces)
+      dstate.fullRetry = true
+      dstate.applied = false
+      dstate.chars.avoided = 0
+      dstate.reasons.push(`back-to-full:${why}`)
+      drop(conversation, why)
+      stamp()
+    }
     /** The files whose content a call that had its code withheld has been given since. */
     const given = new Set()
     if (ordered) usage.order = { mode: order, applied: order === 'on', chars: head.length, previous: !!ordered.prefix, prefix: ordered.prefix }
@@ -266,6 +326,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     /** @type {any} */
     let answer = null
     let resumable = session
+    /** The files the last reading turn carried, for the registry of the conversation. @type {{name: string, hash: string}[]} */
+    let lastRead = []
     for (let round = 0; round < ROUNDS; round++) {
       let got
       // Each invocation is counted when it is made, so that a failed one, and the new one after a lost session, are in the figures. That the provider received a request
@@ -290,15 +352,46 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
           if (!resumable?.resume || !LOST.test(String(/** @type {any} */ (error)?.message)) || abort.signal.aborted) throw error
           add(/** @type {any} */ (error).usage)
           if (mine) { sessions.delete(mine); saveSessions() }
+          drop(conversation, 'lost')
+          if (dstate?.applied && round === 0) backToFull('lost')
           resumable = { resume: false, provider: undefined }
           got = await ask()
         }
       } catch (error) {
         const e = /** @type {any} */ (error)
+        // A failed call leaves the state of its conversation unknown: nothing it was thought to hold is relied upon any more.
+        drop(conversation, 'call-failed')
         add(e.usage)
         throw Object.assign(e, { usage: Object.keys(usage).length ? usage : null })
       }
+      // The reply says whether the conversation went on: the very handle that was asked for comes back. A text with references that is not confirmed is sent again in full, in a new conversation.
+      if (dstate?.applied && round === 0) {
+        const confirmed = got.session !== undefined && got.session === session?.provider
+        dstate.continuity.confirmation = confirmed ? 'confirmed' : 'not-confirmed'
+        if (!confirmed) {
+          add(got.usage)
+          dstate.rounds.push({ chars: prompt.length, input: got.usage?.input ?? null, output: got.usage?.output ?? null, cacheRead: got.usage?.cacheRead ?? null })
+          backToFull('not-confirmed')
+          resumable = { resume: false, provider: undefined }
+          got = await ask()
+        }
+      }
       add(got.usage)
+      if (dstate) {
+        dstate.rounds.push({ chars: prompt.length, input: got.usage?.input ?? null, output: got.usage?.output ?? null, cacheRead: got.usage?.cacheRead ?? null })
+        // What the call really carried is recorded once its reply is here, under the handle the reply carries; a conversation that went on keeps what it held, a new one starts from this call.
+        const effective = conversationKey(call, got.session)
+        if (effective) {
+          const continued = !!session?.resume && got.session === session.provider
+          const entry = continued ? new Map(conversationLedger.get(effective) ?? []) : new Map()
+          if (!continued && conversation && conversation !== effective) drop(conversation, 'replaced')
+          const carried = round === 0 ? shown.files.filter(f => !(refs?.has(f.name) && dstate.applied)) : /** @type {any[]} */ (lastRead)
+          for (const f of carried) entry.set(f.name, f.hash)
+          conversationLedger.set(effective, entry)
+          dropped.delete(effective)
+        }
+        if (round === 0 && call.task) taskLedger.set(taskKey, new Map(shown.files.map(f => [f.name, f.hash])))
+      }
       if (chosen) chosen.rounds.push({ chars: prompt.length, input: got.usage?.input ?? null, output: got.usage?.output ?? null, cacheRead: got.usage?.cacheRead ?? null })
       if (got.session && mine) remember(mine, got.session)
       record(`${call.activation}-${round}-prompt.txt`, prompt)
@@ -306,6 +399,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       answer = parse(got.text)
       if (!answer || !answer.read?.length || answer.files?.length || answer.tasks?.length || round === ROUNDS - 1) break
       if (chosen) chosen.readAsked = true
+      if (dstate && refs) dstate.readReferenced += answer.read.slice(0, 40).filter(n => refs.has(n)).length
       // A reading asked for by a call that had its code withheld gives ALL of it back, with what was asked: that call is then what it would have been without the mechanism, plus this one turn.
       const asked = answer.read.slice(0, 40)
       const restore = reduced && !chosen.restored
@@ -314,6 +408,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
       if (restore) chosen.restored = true
       const more = show(workspace, restore ? [...new Set([...toShow, ...asked])] : asked.filter(n => !again.includes(n)), restore ? MAX_SHOWN : room, skills)
       if (reduced) for (const f of more.files) given.add(f.name)
+      lastRead = more.files
       if (again.length) more.text = [more.text, ...again.map(n => `--- ${n}\n(already shown above)`)].filter(Boolean).join('\n')
       room = more.room
       prompt = `${prompt}\n\nThe files you asked for:\n${more.text}`

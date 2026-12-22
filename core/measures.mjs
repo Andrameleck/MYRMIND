@@ -183,6 +183,32 @@ export function contextSelection(list) {
 }
 
 /**
+ * What the differential transmission did, or would have done (`usage.differential`, issue #30), the notions kept apart: the characters of identical files (same content as an earlier
+ * transmission of the same task), those avoidable IN THEORY (observe: whatever the backend, net of the reference line), those APPLICABLE (a conversation confirmed to be kept: only
+ * these can be replaced), and those EFFECTIVELY AVOIDED (on, net of the references, and zero when the call went back to the full text). The calls sent again in full, the files of
+ * a reference the model asked to read, and the whole cost of the rounds, tokens only when declared. No economy is claimed.
+ * @param {any[]} list model calls
+ */
+export function contextDifferential(list) {
+  const seen = list.filter(c => c.usage?.differential)
+  const d = c => c.usage.differential
+  const sum = pick => seen.reduce((n, c) => n + pick(d(c)), 0)
+  const reasons = {}
+  for (const c of seen) for (const r of d(c).reasons ?? []) reasons[r] = (reasons[r] ?? 0) + 1
+  const rounds = seen.flatMap(c => d(c).rounds ?? [])
+  const w = rounds.map(r => (r.input === null && r.output === null ? null : weightedTokens({ usage: { input: r.input ?? 0, output: r.output ?? 0, cacheRead: r.cacheRead ?? 0 } })))
+  return {
+    calls: seen.length, withoutMeasure: list.length - seen.length, byMode: Object.fromEntries(Object.entries(groups(seen, c => d(c).mode)).map(([m, same]) => [m, same.length])),
+    chars: { identical: sum(x => x.chars.identical), theoreticalAvoidable: sum(x => x.chars.theoreticalAvoidable), applicableAvoidable: sum(x => x.chars.applicableAvoidable), effectivelyAvoided: sum(x => x.chars.avoided) },
+    calls_: { applied: seen.filter(c => d(c).applied).length, fullRetries: seen.filter(c => d(c).fullRetry).length, referencedFilesRead: sum(x => x.readReferenced),
+      confirmed: seen.filter(c => d(c).continuity?.confirmation === 'confirmed').length, notConfirmed: seen.filter(c => d(c).continuity?.confirmation === 'not-confirmed').length },
+    reasons,
+    cost: { rounds: rounds.length, chars: rounds.reduce((n, r) => n + r.chars, 0), weightedTokens: w.length === 0 || w.some(x => x === null) ? null : w.reduce((n, x) => (n ?? 0) + (x ?? 0), 0), note: 'null: a provider did not declare its tokens' },
+    economy: { claimed: false, note: 'the theoretical figure is a ceiling, not a saving: only the weighted tokens of a comparison between off and on, with the retries and the reading turns counted, can state one' },
+  }
+}
+
+/**
  * What the input of the calls is made of, from the compositions the adapter journaled (`usage.composition`).
  * Exact: the characters of each block, since they are the text sent. Estimated: tokens, characters / 4. Declared: the input the provider says it measured, one figure per
  * encoding (never added across tokenizers). Unavailable: the calls with no composition, counted apart and never given one.
@@ -303,6 +329,7 @@ export function report(events) {
     calls: all.length, modelCalls: model.length, sources: Object.fromEntries(Object.entries(groups(model, c => c.source)).map(([s, l]) => [s, l.length])),
     contextOrder: contextOrder(model),
     contextSelection: contextSelection(model),
+    contextDifferential: contextDifferential(model),
     tokens, contextAdded: total(model.map(c => c.contextAdded)), weightedTokens: weightedBy(model), money, unpricedCalls: unpriced, duration, quota, hardware, categories, costCategories, costByTask: byTask, costReconciliation: reconciliation, inputComposition, operations: operationsOf(events), decisions: decisionReport, value, quality,
     // Per accepted task, one indicator per dimension, unknown as soon as something is missing.
     efficiency: {

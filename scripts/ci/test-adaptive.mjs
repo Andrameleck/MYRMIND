@@ -36,7 +36,7 @@ test('the default is off, for every mechanism, and what a mission asks is valida
 })
 
 test('no mechanism is declared active while it is not implemented: `on` is refused, at the creation of the mission', async () => {
-  assert.deepEqual(Object.entries(MECHANISMS).filter(([, m]) => m.implemented).map(([k]) => k), ['context', 'selection'], 'implemented: the order of the blocks of the context (issue #28) and the selection of the code by the need of the action (issue #29)')
+  assert.deepEqual(Object.entries(MECHANISMS).filter(([, m]) => m.implemented).map(([k]) => k), ['context', 'selection', 'differential'], 'implemented: the order of the blocks (issue #28), the selection of the code by the need of the action (issue #29) and the differential transmission (issue #30)')
   assert.throws(() => checkAdaptive({ routing: 'on' }), /not implemented, it can not be on/)
   for (const mode of MODES) await assert.rejects(() => run(mode, { routing: 'on' }), /not implemented/)
 })

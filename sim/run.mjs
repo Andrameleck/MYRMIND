@@ -49,7 +49,7 @@ export async function simulate(mode, overrides = {}, { path, world = {}, faults 
     // Discovered tasks carry their requirements like the others.
     const hidden = { ...problem.hidden, discoveries: Object.fromEntries(Object.entries(problem.hidden.discoveries).map(([k, v]) => [k, v.map(t => ({ ...t, requirements: { ...options.requirements, tradeoff: t.tradeoff, competencies: t.competencies } }))])) }
     const adapter = createScripted({ clock, seed: options.seed, world, problem: hidden })
-    const runtime = createRuntime({ engine, adapter, mission, policy: POLICIES[mode](options), capabilities: adapter.capabilities(), faults, deadlineMs: 600000 })
+    const runtime = createRuntime({ engine, adapter, mission, policy: POLICIES[mode](options), capabilities: adapter.capabilities(), faults, deadlineMs: 600000, patience: options.patience === true })
     const result = await runtime.drive()
     const view = /** @type {NonNullable<ReturnType<typeof engine.view>>} */ (engine.view(mission))
     const journal = engine.events()

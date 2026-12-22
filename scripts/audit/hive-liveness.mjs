@@ -22,7 +22,8 @@ const BASE = Date.parse('2027-03-01T00:00:00Z') - (Date.parse('2027-03-01T00:00:
 const realNow = Date.now.bind(Date), realSetTimeout = globalThis.setTimeout.bind(globalThis)
 let origin = { real: realNow(), virtual: BASE }
 Date.now = () => origin.virtual + K * (realNow() - origin.real)
-globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, Math.max(0, Number(ms) || 0) / K, ...rest)
+let timers = 0 // timers armed by the engine (waits of the runtime, adapters): a proxy for the iterations of its idle loop
+globalThis.setTimeout = (fn, ms, ...rest) => { timers++; return realSetTimeout(fn, Math.max(0, Number(ms) || 0) / K, ...rest) }
 const restart = at => { origin = { real: realNow(), virtual: at } }
 const sleep = ms => new Promise(r => globalThis.setTimeout(r, ms)) // virtual milliseconds
 
@@ -45,6 +46,12 @@ const SCENARIO = {
   // three tasks, the plan is NOT approved automatically: the mission waits for a person, which no amount of patience changes
   approval: { files: { 'a.sh': 'echo 0\n', 'b.sh': 'echo 0\n', 'c.sh': 'echo 0\n' }, objective: 'make a.sh, b.sh and c.sh print their letter',
     plan: ['a', 'b', 'c'].map(x => ({ task: `t-${x}`, title: `make ${x}.sh print ${x}`, writeSet: [`${x}.sh`], deps: [] })), deliver: (n, f, path) => `echo ${path[0]}\n`, run: { approval: 'always' } },
+  // a task that depends on one which is never delivered right: the second can never start (an impossible dependency reached through a failure; a cyclic plan is refused by the engine, which keeps the goal as one task)
+  chain: { files: { 'a.sh': 'echo 0\n', 'b.sh': 'echo 0\n' }, objective: 'make a.sh and b.sh print their letter',
+    plan: [{ task: 't-a', title: 'make a.sh print a', writeSet: ['a.sh'], deps: [] }, { task: 't-b', title: 'make b.sh print b', writeSet: ['b.sh'], deps: ['t-a'] }], deliver: () => 'echo wrong\n', verdict: 'fail' },
+  // (retained as it ran) two tasks that wait for each other: the engine refuses the cycle and keeps the goal as one task, so this is a goal never reached, not an impossible dependency: no draw of any agent can start either (a dependency that can never be met)
+  cycle: { files: { 'a.sh': 'echo 0\n', 'b.sh': 'echo 0\n' }, objective: 'make a.sh and b.sh print their letter',
+    plan: [{ task: 't-a', title: 'make a.sh print a', writeSet: ['a.sh'], deps: ['t-b'] }, { task: 't-b', title: 'make b.sh print b', writeSet: ['b.sh'], deps: ['t-a'] }], deliver: (n, f, path) => `echo ${path[0]}\n` },
   // three independent tasks: room for more than one agent
   three: { files: { 'a.sh': 'echo 0\n', 'b.sh': 'echo 0\n', 'c.sh': 'echo 0\n' }, objective: 'make a.sh, b.sh and c.sh print their letter',
     plan: ['a', 'b', 'c'].map(x => ({ task: `t-${x}`, title: `make ${x}.sh print ${x}`, writeSet: [`${x}.sh`], deps: [] })), deliver: (n, f, path) => `echo ${path[0]}\n` },
@@ -75,15 +82,22 @@ for (const name of SCENARIOS) for (const durationS of DURATIONS) for (let i = 0;
   authorise(dir)
   restart(start)
   const t0 = Date.now(), r0 = realNow()
-  let status = null, error = null
-  try { const res = await runMission({ workspace: dir, mode: 'hive', approval: 'never', ...(sc.run ?? {}), objective: sc.objective, accesses: [{ id: 'a', backend: 'fake', model: 'none', answer: model(sc, durationS === 'emp' ? 'emp' : durationS * 1000, i + 1) }] }); status = res.status ?? (res.halted ? `HALTED:${JSON.stringify(res.halted).slice(0, 120)}` : 'OPEN') } catch (e) { error = String(e.message ?? e).slice(0, 200) }
+  let status = null, error = null, cause = null
+  timers = 0
+  try { const res = await runMission({ workspace: dir, mode: 'hive', approval: 'never', ...(sc.run ?? {}), objective: sc.objective, accesses: [{ id: 'a', backend: 'fake', model: 'none', answer: model(sc, durationS === 'emp' ? 'emp' : durationS * 1000, i + 1) }] }); cause = res.cause ?? null; status = res.status ?? (res.halted ? `HALTED:${JSON.stringify(res.halted).slice(0, 120)}` : 'OPEN') } catch (e) { error = String(e.message ?? e).slice(0, 200) }
   const t1 = Date.now(), real = realNow() - r0
   const events = open(dir).events()
   const count = t => events.filter(e => e.type === t).length
   const started = events.filter(e => e.type === 'activation.started')
   const tasks = events.filter(e => e.type === 'task.accepted').length
+  const closed = events.find(e => e.type === 'mission.closed')
+  // cumulative time with no call in flight between the first call and the end (virtual ms)
+  const spans = events.filter(e => e.type === 'activation.finished').map(f => { const a = started.find(x => x.payload?.activation === f.payload?.activation); return a ? [Number(a.at), Number(f.at)] : null }).filter(Boolean).sort((x, y) => x[0] - y[0])
+  let busy = 0, cursor = -Infinity
+  for (const [a, b] of spans) { busy += Math.max(0, b - Math.max(a, cursor)); cursor = Math.max(cursor, b) }
+  const idleMs = started[0] ? Math.max(0, t1 - Number(started[0].at) - busy) : null
   appendFileSync(OUT, `${JSON.stringify({ n: ++n, scenario: name, durationS, start, phaseMs: start % 30000, status, error, accepted: tasks, planned: sc.plan.length, agents: count('agent.created'), activations: started.length,
-    evaluations: count('population.evaluated'), firstActivationMs: started[0] ? Number(started[0].at) - t0 : null, endMs: t1 - t0, realMs: real, k: K })}\n`)
+    evaluations: count('population.evaluated'), cause: cause ?? closed?.payload?.cause ?? null, waits: timers, idleMs, calls: started.filter(a => a.payload?.kind !== 'deterministic').length, firstActivationMs: started[0] ? Number(started[0].at) - t0 : null, endMs: t1 - t0, realMs: real, k: K })}\n`)
 }
 console.error(`${n} missions written to ${OUT}`)
 process.exit(0)

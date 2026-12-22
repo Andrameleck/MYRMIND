@@ -289,7 +289,7 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     // A pause leaves the mission open, to be taken up again; a stop closes it.
     const paused = signal?.aborted && signal.reason === 'pause'
     if (signal?.aborted && !paused && !view().status) user(engine, mission)('mission.close', { status: 'CANCELLED' })
-    return { ...describe(workspace, mission, engine), status: view().status ?? (paused ? 'PAUSED' : result.status), halted: paused ? null : adapter.state.halted === null || adapter.state.halted === undefined ? adapter.state.halted : scrub(String(adapter.state.halted)) }
+    return { ...describe(workspace, mission, engine), status: view().status ?? (paused ? 'PAUSED' : result.status), cause: view().status || paused ? null : result.cause ?? null, halted: paused ? null : adapter.state.halted === null || adapter.state.halted === undefined ? adapter.state.halted : scrub(String(adapter.state.halted)) }
   } finally { engine.close() }
 }
 

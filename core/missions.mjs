@@ -9,6 +9,8 @@ import { checkAdaptive } from './adaptive.mjs'
 import { need, text, list, int, number, id } from './validate.mjs'
 
 export const STATUSES = ['SUCCESS', 'PARTIAL', 'BLOCKED', 'BUDGET_EXHAUSTED', 'CANCELLED', 'FAILED']
+/** Why a mission was closed, when the status alone does not say: no action was admissible any more (structural). */
+export const CAUSES = ['structural']
 
 const budget = b => ({
   tokens: number(b?.tokens, 'budget.tokens', 1),
@@ -59,7 +61,8 @@ export const missionCommands = {
   },
 
   'mission.close'({ state, payload, author, db, mission }) {
-    const { status } = payload
+    const { status, cause } = payload
+    need(cause === undefined || CAUSES.includes(cause), `mission: unknown cause: ${cause}`)
     need(STATUSES.includes(status), `mission: unknown status: ${status}`)
     if (status === 'CANCELLED') need(author === 'user', 'mission: only the user cancels')
     else {
@@ -70,6 +73,6 @@ export const missionCommands = {
     if (status === 'SUCCESS') need(!state.tasks.some(t => ['ready', 'leased', 'running', 'review', 'waiting'].includes(t.state)), 'mission: tasks are still open')
     if (status === 'SUCCESS') need(!unmet(state).length, `mission: criteria not met: ${unmet(state).join(', ')}`)
     if (status === 'SUCCESS') need(!failedMandatory(state).length, `mission: a mandatory check is not satisfied (failed, impossible to run or not run): ${failedMandatory(state).join(', ')}`)
-    return [...promotions(db, mission), { type: 'mission.closed', version: 1, payload: { status, unmet: unmet(state) } }]
+    return [...promotions(db, mission), { type: 'mission.closed', version: 1, payload: { status, unmet: unmet(state), ...cause ? { cause } : {} } }]
   },
 }

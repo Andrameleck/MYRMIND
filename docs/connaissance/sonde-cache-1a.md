@@ -72,7 +72,7 @@ Causes de l'écart : le code se découpe en plus de jetons que ne le suppose la 
 ## Limites de l'expérience
 
 - Un fournisseur, un client, un modèle, un effort, une seule exécution : pas de dispersion estimable, pas d'intervalle.
-- Appels **indépendants** (une invocation du client par appel, home vierge) : la sonde ne dit rien d'une session persistante ni d'une conversation reprise.
+- Appels **indépendants** (une invocation du client par appel, home vierge), c'est-à-dire la politique `stateless`. **Le défaut du produit est `hybrid`** (reprise de la session du client tant que le contexte reste sous 60 % de la fenêtre et sous 8 tours) : la sonde ne dit rien d'une session persistante ni d'une conversation reprise, donc rien du fonctionnement par défaut sur ce point. Les campagnes antérieures du banc étaient aussi `stateless`.
 - Prompts de ≈ 47 000 caractères sur un projet synthétique ; les missions réelles de développement en envoient ≈ 14 000.
 - Les requêtes internes du client sont invisibles ; le comptage est celui du client.
 - Un résultat négatif **ne réfute pas** H28 en général : il l'écarte pour ce chemin d'accès, à cette date.

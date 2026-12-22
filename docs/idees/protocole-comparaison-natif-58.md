@@ -214,3 +214,7 @@ Outillage et tests : dépôt du banc, `docs/p0-comparaison-natif.md`, 101 tests 
 **Proposition pour P1a** (non autorisée) : 3 runs ; plafond total 350 000 jetons pondérés, 120 000 par run, au plus 3 appels par run et 8 au total, 15 minutes par run ; départ sous 50 % (5 h) et 75 % (semaine) déclarés ; aucune relance. Enveloppe haute, sans mesure Claude préalable.
 
 Aucune modification du moteur.
+
+## 14. Révision du §6 : énoncés rédigés par une personne (23 décembre 2026)
+
+Avant tout essai, le critère de sélection « énoncé = texte de l'issue » est assoupli : l'énoncé d'une tâche peut être rédigé par une personne à partir des comportements attendus et des critères d'acceptation. La règle (conservation de l'énoncé historique, documentation des modifications, figeage avant essai, absence de divulgation, concordance entre énoncé et tests cachés, retrait des tests qui imposent une implémentation) et l'examen des sept tâches sont dans `taches-58-redaction.md`. Les critères d'écart 1 à 5 du §6 restent applicables à l'énoncé rédigé. Résultat de l'examen : deux tâches candidates (#56 telle quelle ; #49 après réécriture et retrait d'un test), cinq écartées. Aucune expérimentation réelle n'est autorisée ni lancée.

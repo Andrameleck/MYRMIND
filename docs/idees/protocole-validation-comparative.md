@@ -1,6 +1,8 @@
 # Protocole de validation comparative des mécanismes `context` (#28) et `selection` (#29)
 
-**Statut : version 2, étape 0 exécutée, étapes réelles non autorisées** · 22 décembre 2026 · issue #31 · MYRMIND 0.5.4 · banc : MYRMIND-BENCH (dépôt séparé, branche `adaptive-par-execution`).
+**Statut : version 3, étape 0 exécutée, sonde 1A développée (fournisseur simulé seulement), aucune étape réelle autorisée** · 22 décembre 2026 · issue #31 · banc : MYRMIND-BENCH (dépôt séparé, branche `adaptive-par-execution`).
+
+**Version de référence du moteur** : MYRMIND 0.5.5, commit `9f3adba` (arbre propre), celui qui a servi à l'étape 0 et au plan de la sonde. **Pour chaque campagne, le commit exact du moteur est figé au lancement** : le plan et le manifeste de chaque run enregistrent version, commit et propreté de l'arbre ; un run lancé sur un autre commit n'entre pas dans la campagne.
 
 Le principe scientifique est validé ; le budget et les étapes réelles ne le sont pas. Le protocole avance **par étapes, chacune devant son autorisation écrite et son budget propre** : un passage à une étape réelle n'est jamais acquis par la précédente.
 
@@ -39,8 +41,9 @@ Soit **7 prévisions exactes sur 7**. Sur des appels d'environ 47 000 caractère
 **0.3 Journaux réels (14 exécutions, 81 appels cognitifs, un fournisseur et un modèle : `gpt-6.1-sol` via le client Codex, ordre historique).**
 
 - *Exposition à #29* : 4 appels `reply` sur 81, **tous en TEAM** (0 en SOLO, DELEGATION et HIVE), les 4 au-dessus de 20 000 caractères. Les autres conditions de la politique (demande qui ne nomme rien) restent à établir : le texte des messages n'est pas dans les journaux.
-- *Cache lu déjà observé en ordre historique* : 14,8 % de l'entrée déclarée pour le premier appel d'un agent sur une tâche, **23,8 %** pour les suivants (29 % pour les réparations, 27 % pour les vérifications). Le journal ne dit pas si `input` inclut le cache : ces rapports sont des chiffres bruts, pas des économies.
-- *Cache dès le premier appel* : des premiers appels lisent déjà du cache (jusqu'à 80 % pour `steer`). Il vient d'autres agents du même run ou d'un run précédent : **le cache du fournisseur franchit les frontières d'un run**, ce qui rend la contamination entre bras possible (voir §4).
+- *Convention de comptabilisation* (`adapters/backends/codex.mjs`) : pour le client Codex, `input` du moteur est l'entrée **fraîche** (`input_tokens` − `cached_input_tokens` − cache écrit) et `cacheRead` est à part ; entrée totale = `input` + `cacheRead` + `cacheWrite`. La part de cache se lit donc `cacheRead / (input + cacheRead)`. (Une première version de cette page divisait par `input` seul et surestimait la part.)
+- *Cache lu déjà observé en ordre historique* (valeurs **déclarées** par le client, 81 appels) : **19,2 %** de l'entrée totale pour les appels suivants d'un même agent sur une même tâche (22,6 % des réparations, 21,2 % des vérifications), **15,5 %** pour le premier appel d'un agent sur une tâche (hors premier de la mission), **4,5 %** pour le tout premier appel d'une mission.
+- *Premiers appels, deux choses à ne pas confondre.* Le cache au premier appel d'un **agent** vient surtout d'un partage à l'intérieur d'un même run (d'autres agents ont déjà envoyé le même début de prompt) : il ne dit rien d'une contamination entre runs. Pour les 14 **premiers appels de mission**, 12 n'ont **aucun** cache lu ; 2 (les deux du palier 1) en ont un bloc (4 352 et 4 480 jetons, une valeur constante qui se retrouve sur d'autres appels : le début fixe du client). **Une contamination entre runs n'est donc ni démontrée ni exclue** ; la sonde 1A la mesure, et 1B isole les runs par ce qu'elle aura établi.
 - *Variance entre répétitions identiques* : **inestimable** à partir des journaux (14 cellules, aucune répétée). On ne la reconstruit pas à partir de missions différentes : elle sera mesurée à l'étape 1B, entre répétitions identiques seulement.
 
 **0.4 Banc.** MYRMIND-BENCH peut désormais fixer `adaptive` par exécution (une variante par bras, enregistrée dans le manifeste, refus de `differential: on`) : 60 tests du banc passent avec le vrai moteur et le fournisseur de substitution, dont un qui vérifie que `context: on` atteint le moteur. Le banc ne lisait que le schéma de journal 6, alors que le moteur écrit le 7 (colonnes ajoutées à `observations`, table `events` inchangée) : les schémas 6 et 7 sont acceptés.
@@ -49,20 +52,32 @@ Soit **7 prévisions exactes sur 7**. Sur des appels d'environ 47 000 caractère
 
 ## 4. Étape 1A — comportement réel du cache fournisseur (nombre minimal d'appels)
 
-*Autorisation et budget propres.* Question : le fournisseur déclare-t-il un cache sur un préfixe répété, combien de temps persiste-t-il, un ordre stable le rend-il plus profitable, et une ligne unique en tête de prompt isole-t-elle un run des autres ?
+*Autorisation et budget propres.* Question : le fournisseur déclare-t-il un cache sur un préfixe répété, combien de temps persiste-t-il, un ordre stable des blocs le rend-il plus profitable, et une ligne unique en tête de prompt isole-t-elle un groupe d'appels des autres ?
 
-Outil : une sonde du banc (à écrire, sans appel avant autorisation) qui envoie, par le même client et la même connexion propre à MYRMIND, des prompts de taille réelle (≈ 47 000 caractères, code livré d'un run du banc, réponse demandée : « ok »). Aucun délai n'est **supposé** : on les mesure.
+**Résultat négatif.** Une absence de cache déclaré, ou l'absence d'effet de l'ordre, est un résultat négatif **dans les conditions testées** : ce fournisseur, ce client, ce modèle et cet effort, cette taille de prompt (≈ 47 000 caractères) et cette date. Elle ne réfute pas H28 en général : elle l'écarte pour ce chemin d'accès et arrête l'investissement réel sur lui, rien de plus.
 
-| Sonde | Appels | Ce qu'elle établit |
+**Outil** : la sonde du banc (`probe/`, `docs/sonde-cache.md` du banc), développée et testée **avec un fournisseur simulé seulement** (73 tests du banc passent, dont 13 pour la sonde ; quatre garde-fous cassés à dessein sont détectés). Elle passe par le véritable chemin d'accès (le backend `codex` du moteur, connexion par abonnement propre à MYRMIND), refuse tout appel sans autorisation écrite, tout accès par clé ou repli, tout départ hors des portes de quota ; elle ne relance jamais, s'arrête sur un échec, une absence de données d'usage, un plafond ou une interruption, conserve les valeurs brutes déclarées, les empreintes des prompts, les préfixes communs et les délais réellement écoulés.
+
+**Plan exact** (15 appels, `node probe/plan.mjs protocols/sonde-cache-1a.json`) ; chaque groupe a sa propre première ligne, vérifiée : deux groupes partagent au plus 23 caractères.
+
+| Groupe | Appels | Délai (depuis la FIN de l'appel froid) |
 |---|---|---|
-| Paires « froid puis chaud » après 0, 10, 30 et 60 minutes, un prompt neuf (ligne unique en tête) par paire | 8 | présence et déclaration du cache, durée de vie observée, au-delà de laquelle un intervalle de 30 minutes ne suffit pas à isoler deux runs |
-| Même corps, autre ligne unique en tête, juste après un appel froid | 1 | si la ligne unique isole bien (cache lu ≈ 0) ou si le fournisseur réutilise un préfixe plus court |
-| Trois appels successifs de la séquence « produire, réparer, réparer » en ordre historique, puis en ordre stable (prompts neufs pour chaque bras) | 6 | le cache lu de chaque appel selon l'ordre, directement, sans mission |
-| **Total** | **15** | |
+| paire 0 | froid, chaud | 0 s |
+| isolation | même corps, autre première ligne | juste après la paire 0 |
+| paires 600, 1 800, 3 600 | froid puis chaud | 600, 1 800, 3 600 s (appels froids d'abord, chauds à l'échéance) |
+| bras historique, bras stable | 3 appels enchaînés chacun (produire, réparer, réparer) | 0 s ; ordre des bras tiré au sort (graine) |
 
-*Estimation du budget minimal* (à confirmer par une exécution à blanc de la sonde sur le fournisseur de substitution) : un appel ≈ 12 000 jetons d'entrée (47 000 caractères / 4) et une sortie négligeable, soit ≈ 12 000 jetons pondérés au plus (moins avec du cache lu). **15 appels ≈ 180 000 jetons pondérés ; plafond demandé : 250 000 jetons pondérés et 20 appels** (le palier 1 entier en a consommé 1,73 M). Durée : ≈ 2 h 30, presque entièrement d'attente ; démarrage seulement sous 50 % de la fenêtre de 5 h et 75 % de la fenêtre hebdomadaire ; aucune relance automatique, aucun repli payant.
+Aucun délai n'est **supposé** : ceux qui s'écoulent vraiment sont enregistrés. Durée : ≈ 1 h 10, presque toute en attente, car les attentes des trois paires se recouvrent.
 
-*Décision* : si le cache n'est pas déclaré, ou s'il ne dépend pas de l'ordre, H28 est réfutée **pour ce fournisseur** et on s'arrête là (un résultat). Sinon l'étape 1B est proposée, avec les délais et l'isolation mesurés (et non supposés).
+**Provenance des chiffres de consommation** (à ne pas confondre) :
+- *estimé* : le plafond du plan. Un appel coûte au pire ≈ 24 400 jetons pondérés (≈ 12 300 pour le prompt, ≈ 10 600 pour les instructions ajoutées par le client, déduites du palier 0, 1 500 pour une sortie courte de 300 jetons, pondérée ×5) ; 15 appels : **366 166 jetons pondérés si rien n'était mis en cache**. Le client ajoute ses instructions à chaque appel : une première estimation de ce protocole, 180 000 jetons, l'avait omis et est **corrigée** ;
+- *simulé* : tout ce que produisent les tests de la sonde (fournisseur simulé, horloge accélérée) : aucune valeur réelle ;
+- *déclaré* : ce que le client rapportera pendant un essai réel ; seul chiffre qui comptera.
+Un appel qui ne déclare rien est compté au plafond du plan et marqué « estimé » ; les consommations partielles d'un appel échoué comptent quand le client les déclare.
+
+**Budget demandé** : **plafond de 400 000 jetons pondérés et 20 appels**, attendu entre 200 000 et 300 000 si le cache fonctionne. Démarrage seulement sous 50 % de la fenêtre de 5 h et 75 % de l'hebdomadaire, comptes illisibles = pas de départ ; aucun paiement à l'usage, aucun repli, aucune relance.
+
+*Décision* : si le cache n'est pas déclaré ou ne dépend pas de l'ordre, l'investissement réel sur ce chemin d'accès s'arrête (résultat négatif, voir ci-dessus). Sinon l'étape 1B est proposée, avec les délais et l'isolation mesurés et non supposés.
 
 ## 5. Étape 1B — petit pilote exploratoire (8 à 12 missions, comparaisons appariées)
 
@@ -115,7 +130,7 @@ Exposition mesurée à l'étape 0 : 4 `reply` sur 81 appels, tous TEAM, soit 5 %
 | Étape | Appels réels | Budget demandé (plafond) | Autorisation |
 |---|---|---|---|
 | 0 | non | aucun | exécutée |
-| 1A | 15 (plafond 20) | 250 000 jetons pondérés | à donner |
+| 1A | 15 (plafond 20) | 400 000 jetons pondérés (plafond théorique du plan : 366 166) | à donner |
 | 1B | 10 missions (plafond 120 appels) | 900 000 jetons pondérés | à donner après 1A |
 | 1C | non | aucun | — |
 | 2 | à calculer | à calculer | à donner après 1C et l'exposition |
@@ -132,7 +147,8 @@ Aucune étape n'autorise la suivante. Quota : démarrage sous 50 % (fenêtre de 
 ## 11. Limites annoncées
 
 - Un modèle, un effort, un fournisseur : aucune généralisation à Claude ni à d'autres modèles. Le client Claude gère son propre cache : l'effet de #28 y est incertain et demanderait sa propre sonde 1A.
-- Le cache du fournisseur est hors de notre contrôle et peut varier avec la charge et l'heure.
+- Le cache du fournisseur est hors de notre contrôle et peut varier avec la charge et l'heure. Un résultat négatif de 1A vaut pour les conditions testées, pas pour le fournisseur en général.
+- La sonde envoie ≈ 47 000 caractères ; les missions de `feature-development` en envoient ≈ 14 000 : l'effet y serait plus faible, et le scénario de 1B devra être choisi en conséquence.
 - Préfixe en caractères, cache en jetons déclarés : deux unités distinctes. Les requêtes internes du client Codex ne sont pas observables.
 - `differential` (#30) n'est pas comparé : aucun fournisseur réel ne déclare la conservation du contexte.
 

@@ -2,6 +2,11 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.0
+Jalon « premières optimisations mesurables du contexte » : les trois mécanismes ADAPTIVE du contexte (`context`, `selection`, `differential`) sont implémentés, instrumentés et **désactivés par défaut** ; **aucune économie de jetons n'est démontrée** (sonde 1A négative pour l'ordre des blocs sur le chemin d'accès testé, les deux autres non évalués) et aucun n'est recommandé en mode `on` par défaut. HIVE : la vivacité est corrigée dans son périmètre expérimental (modèle de substitution), voir 0.5.6 et 0.5.7.
+- Le motif d'une suspension pour inactivité est reformulé : c'est la probabilité conditionnelle, sous le modèle de tirage, d'observer cette succession d'époques sans activation ; ce n'est ni la probabilité qu'un agent agisse ensuite ni celle de réussir. Calcul inchangé.
+- Aucun changement de schéma ni migration. Bilan : `docs/idees/bilan-0.6.0.md`. La publication publique n'est pas autorisée par cette version (#61).
+
 ## 0.5.7
 - HIVE, revue de la patience (#37) : une pause ou un arrêt interrompt maintenant une attente sans appel en cours (avant : la mission attendait jusqu'à 20 minutes puis se clôturait, une pause pouvait la clore en `FAILED`) ; un signal déjà déclenché n'appelle aucun modèle. Le blocage structurel exige trois époques consécutives sans action possible, sans être raccourci par la chance déjà dépensée. La suspension pour inactivité est consignée dans le journal (événement `plan.noted`, `kind: suspended`, déjà connu des versions précédentes : aucun schéma ni migration) et lisible à la réouverture (`suspended`) ; la cause `structural` remonte dans le résultat de l'application.
 

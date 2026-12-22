@@ -70,7 +70,7 @@ export const missionCommands = {
     const num = (v, what) => { need(Number.isFinite(v) && v >= 0, `mission: ${what} is a number`); return v }
     const epochs = num(payload.epochs, 'epochs'), elapsedMs = num(payload.elapsedMs, 'elapsedMs'), residualRisk = num(payload.residualRisk, 'residualRisk')
     return [{ type: 'plan.noted', version: 1, payload: { kind: 'suspended', task: null, cause: payload.cause, epochs, elapsedMs, residualRisk,
-      reason: `no agent acted for ${epochs} epochs (${Math.round(elapsedMs / 1000)} s): ${(residualRisk * 100).toFixed(2)} % chance left that one still would; the mission is left open and can be resumed` } }]
+      reason: `no agent acted for ${epochs} epochs (${Math.round(elapsedMs / 1000)} s). Under the model of the draws, the probability of observing this succession of epochs without any activation is ${(residualRisk * 100).toFixed(2)} %. It is not the probability that an agent acts later, nor that the mission succeeds. The mission is left open and can be resumed` } }]
   },
 
   'mission.close'({ state, payload, author, db, mission }) {

@@ -1,6 +1,6 @@
 # Protocole de validation comparative des mécanismes `context` (#28) et `selection` (#29)
 
-**Statut : version 3, étape 0 exécutée, sonde 1A développée (fournisseur simulé seulement), aucune étape réelle autorisée** · 22 décembre 2026 · issue #31 · banc : MYRMIND-BENCH (dépôt séparé, branche `adaptive-par-execution`).
+**Statut : version 4. Étape 0 et étape 1A exécutées (1A : résultat négatif dans les conditions testées, voir [la page de connaissance](../connaissance/sonde-cache-1a.md)). Les étapes 1B, 1C et 2 ne sont pas lancées : investigation suspendue.** · 22 décembre 2026 · issue #31 · banc : MYRMIND-BENCH (dépôt séparé, branche `adaptive-par-execution`).
 
 **Version de référence du moteur** : MYRMIND 0.5.5, commit `9f3adba` (arbre propre), celui qui a servi à l'étape 0 et au plan de la sonde. **Pour chaque campagne, le commit exact du moteur est figé au lancement** : le plan et le manifeste de chaque run enregistrent version, commit et propreté de l'arbre ; un run lancé sur un autre commit n'entre pas dans la campagne.
 
@@ -52,6 +52,8 @@ Soit **7 prévisions exactes sur 7**. Sur des appels d'environ 47 000 caractère
 
 ## 4. Étape 1A — comportement réel du cache fournisseur (nombre minimal d'appels)
 
+> **Exécutée le 22 décembre 2026 (15 appels réussis, 397 423,6 jetons pondérés déclarés sur 400 000). Résultat négatif dans les conditions testées : aucun cache attribuable au contenu, aucun effet de l'ordre stable. Résultats, valeurs par appel, écarts d'estimation, limites et empreintes des données brutes : [sonde-cache-1a.md](../connaissance/sonde-cache-1a.md).** Le texte ci-dessous est le protocole tel qu'il a été figé avant l'exécution ; il n'a pas été modifié après coup, sauf cette note et les corrections signalées.
+
 *Autorisation et budget propres.* Question : le fournisseur déclare-t-il un cache sur un préfixe répété, combien de temps persiste-t-il, un ordre stable des blocs le rend-il plus profitable, et une ligne unique en tête de prompt isole-t-elle un groupe d'appels des autres ?
 
 **Résultat négatif.** Une absence de cache déclaré, ou l'absence d'effet de l'ordre, est un résultat négatif **dans les conditions testées** : ce fournisseur, ce client, ce modèle et cet effort, cette taille de prompt (≈ 47 000 caractères) et cette date. Elle ne réfute pas H28 en général : elle l'écarte pour ce chemin d'accès et arrête l'investissement réel sur lui, rien de plus.
@@ -77,7 +79,7 @@ Un appel qui ne déclare rien est compté au plafond du plan et marqué « estim
 
 **Budget demandé** : **plafond de 400 000 jetons pondérés et 20 appels**, attendu entre 200 000 et 300 000 si le cache fonctionne. Démarrage seulement sous 50 % de la fenêtre de 5 h et 75 % de l'hebdomadaire, comptes illisibles = pas de départ ; aucun paiement à l'usage, aucun repli, aucune relance.
 
-*Décision* : si le cache n'est pas déclaré ou ne dépend pas de l'ordre, l'investissement réel sur ce chemin d'accès s'arrête (résultat négatif, voir ci-dessus). Sinon l'étape 1B est proposée, avec les délais et l'isolation mesurés et non supposés.
+*Décision prévue* (appliquée : le cache de contenu n'a pas été déclaré, l'investissement réel sur ce chemin d'accès s'arrête) : si le cache n'est pas déclaré ou ne dépend pas de l'ordre, l'investissement réel sur ce chemin d'accès s'arrête (résultat négatif, voir ci-dessus). Sinon l'étape 1B est proposée, avec les délais et l'isolation mesurés et non supposés.
 
 ## 5. Étape 1B — petit pilote exploratoire (8 à 12 missions, comparaisons appariées)
 
@@ -130,10 +132,10 @@ Exposition mesurée à l'étape 0 : 4 `reply` sur 81 appels, tous TEAM, soit 5 %
 | Étape | Appels réels | Budget demandé (plafond) | Autorisation |
 |---|---|---|---|
 | 0 | non | aucun | exécutée |
-| 1A | 15 (plafond 20) | 400 000 jetons pondérés (plafond théorique du plan : 366 166) | à donner |
-| 1B | 10 missions (plafond 120 appels) | 900 000 jetons pondérés | à donner après 1A |
-| 1C | non | aucun | — |
-| 2 | à calculer | à calculer | à donner après 1C et l'exposition |
+| 1A | 15 (plafond 20) | 400 000 jetons pondérés (plafond théorique du plan : 366 166) | **exécutée** (397 423,6 déclarés) |
+| 1B | 10 missions (plafond 120 appels) | 900 000 jetons pondérés | **non lancée, suspendue** |
+| 1C | non | aucun | non lancée (sans objet sans 1B) |
+| 2 | à calculer | à calculer | non lancée : exposition faible, aucune campagne sans justification d'intérêt pratique |
 
 Aucune étape n'autorise la suivante. Quota : démarrage sous 50 % (fenêtre de 5 h) et 75 % (hebdomadaire), pause à 90 %, aucun paiement à l'usage, aucun repli, aucune relance automatique ; règles d'arrêt du banc inchangées.
 
@@ -154,4 +156,24 @@ Aucune étape n'autorise la suivante. Quota : démarrage sous 50 % (fenêtre de 
 
 ## 12. Protocole distinct, à prévoir ensuite (hors #31, ne retarde pas #28)
 
-Comparaison du coût propre de l'orchestration et de son bénéfice net, à qualité comparable : client **natif** (Claude Code, Sonnet effort bas) ; **MYRMIND SOLO** avec le même modèle et le même effort, optimisations éteintes ; **MYRMIND SOLO** avec les optimisations validées. Équivalent pour Codex. Questions de conception à régler : mêmes tâches, outils et permissions équivalents, mémoire et sessions, modalité native contre gérée, mesure du surcoût (SOLO éteint − natif) et du bénéfice net (SOLO optimisé contre natif). Suivi : issue dédiée.
+Comparaison du coût propre de l'orchestration et de son bénéfice net, à qualité comparable : client **natif** (Claude Code, Sonnet effort bas) ; **MYRMIND SOLO** avec le même modèle et le même effort, optimisations éteintes ; **MYRMIND SOLO** avec les optimisations validées. Équivalent pour Codex. Questions de conception à régler : mêmes tâches, outils et permissions équivalents, mémoire et sessions, modalité native contre gérée, mesure du surcoût (SOLO éteint − natif) et du bénéfice net (SOLO optimisé contre natif). Suivi : issue #58, protocole de conception dans [protocole-comparaison-natif-58.md](protocole-comparaison-natif-58.md).
+
+## 13. Bilan des critères d'acceptation de #31 et stratégie de clôture (22 décembre 2026)
+
+Critères de l'issue, un par un :
+
+| Critère d'acceptation | État | Preuve |
+|---|---|---|
+| Protocole écrit (`docs/connaissance/`) | **satisfait** | ce document (`docs/idees/`) et sa synthèse `docs/connaissance/sonde-cache-1a.md` ; version 4 |
+| Rapport reproductible sur journaux | **satisfait** | `scripts/audit/step0-journals.py`, `journals-input.py` : lecture seule, rejouables |
+| Comparaison `off` / `observe` automatisée | **satisfait** | tests de `scripts/ci/test-context-order.mjs` (mêmes prompts, quatre organisations) ; rejeu d'étape 0 : 10 sur 10 identiques à l'octet |
+| Premier rapport d'ordre des blocs sur simulation | **satisfait** | `scripts/audit/order-replay.mjs` : préfixe prédit = obtenu, 7 sur 7 |
+| Limites énoncées | **satisfait** | §11 et page de connaissance |
+| Proposition : comparaison réelle `off` contre `on` (gain net, volume / préfixe / pondérés) | **résultat négatif** pour #28 sur le chemin d'accès testé (sonde 1A) ; **non évaluée** pour #29 |
+| Garde-fous : qualité (valeur vérifiée) et reprises | **non évalués** : sans effet de cache, la comparaison de qualité n'a pas été engagée |
+| Répétitions pour la dispersion | **non évaluées** : une seule exécution de la sonde ; variance entre répétitions identiques inestimable |
+| Invariant : aucune économie annoncée sans mesure | **respecté** : `economy.claimed: false`, aucun gain déclaré |
+
+**Travaux reportables** : (1) comparaison native contre MYRMIND SOLO : issue #58 (priorité, protocole de conception ci-joint) ; (2) réévaluation de #28 si une autre modalité d'accès (sessions persistantes, autre fournisseur, client Claude) change la donne : à rouvrir sur justification, nouvelle sonde 1A avec son budget ; (3) #29 : exposition de 4 `reply` sur 81 appels, tous en TEAM ; aucune campagne réelle sans justification d'intérêt pratique (par exemple, des missions qui provoquent réellement des `reply`) ; (4) les deux valeurs de cache élevées des journaux (6 784 et 19 712 jetons) restent non expliquées : analyse de journaux seule, sans appel.
+
+**Stratégie de clôture scientifique proposée** (la décision de clôture appartient à la personne) : clôturer #31 en **résultat négatif documenté** plutôt que « validation » : (a) l'outillage et les contrôles sans appel sont livrés et satisfont les critères ; (b) la question économique de #28 reçoit une réponse négative bornée aux conditions testées ; (c) #29 est déclarée « non évaluée, faible exposition » avec le critère de réouverture ci-dessus ; (d) aucun mécanisme n'est présenté comme économiquement validé, tous restent désactivés par défaut. Les issues #28 et #29 sont déjà closes sur leur implémentation : leurs textes d'hypothèse d'économie restent des estimations non confirmées, ce que la page de connaissance dit.

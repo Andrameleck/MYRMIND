@@ -46,3 +46,7 @@ La ligne de tâche passe après les fichiers parce qu'elle nomme la révision, q
 - Un tour de lecture ajoute le texte demandé en fin de prompt, après les blocs : il n'est pas réordonné.
 - La mesure compare deux appels consécutifs **de la même tâche** (ou du même agent sans tâche) ; une session reprise chez le fournisseur n'est pas observable.
 - Le préfixe commun est mesuré en caractères, pas en jetons.
+
+## Mesure réelle de l'effet (étape 1A de #31)
+
+**Résultat négatif dans les conditions testées** (Codex, `gpt-6.1-sol`, effort bas, appels indépendants, ≈ 47 000 caractères) : aucun cache attribuable au contenu, aucune différence entre ordre historique et ordre stable. Le préfixe commun plus long est une condition nécessaire, pas une preuve de cache. Aucune économie n'est déclarée ; le mécanisme reste désactivé par défaut. Détails, limites et empreintes des données : [sonde du cache, étape 1A](sonde-cache-1a.md).

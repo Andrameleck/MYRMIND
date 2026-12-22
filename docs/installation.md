@@ -11,6 +11,8 @@
 
 ## Marketplace
 
+Publishing is manual and controlled: see [publication.md](publication.md) (French).
+
 Install **MYRMIND** from the Extensions view. The extension carries its own engine (`engine/` inside the package): there is
 nothing to set up apart from Node.js. An update keeps your configuration, which lives outside the extension
 (`~/.config/myrmind/`).

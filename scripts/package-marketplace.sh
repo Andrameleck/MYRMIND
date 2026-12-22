@@ -17,13 +17,12 @@ git ls-files -z package.json LICENSE core strategies adapters app \
 cp LICENSE vscode/LICENSE
 # The agent skills (MIT) go inside the package: the user does not need git.
 SKILLS=vendor/mattpocock-skills
-[[ -d $SKILLS ]] || git clone -q https://github.com/mattpocock/skills.git "$SKILLS"
-mkdir -p "vscode/engine/$SKILLS"
-cp -r "$SKILLS/LICENSE" "$SKILLS/.claude-plugin" "$SKILLS/skills" "vscode/engine/$SKILLS/"
+# The skills at the pinned commit (scripts/skills.commit), whatever the local copy holds: one repository commit, one package content.
+SKILLS_COMMIT="$(bash scripts/export-skills.sh "vscode/engine/$SKILLS")"
 VERSION="$(node -p 'require("./vscode/package.json").version')"
 # What the package was built from: version, commit and skills, so that any installed copy can be traced.
 printf '{"version":"%s","commit":"%s","dirty":%s,"skills":"%s"}\n' "$VERSION" "$(git rev-parse HEAD)" \
-  "$([[ -z $(git status --porcelain --untracked-files=no) ]] && echo false || echo true)" "$(git -C "$SKILLS" rev-parse HEAD)" > vscode/engine/build.json
+  "$([[ -z $(git status --porcelain --untracked-files=no) ]] && echo false || echo true)" "$SKILLS_COMMIT" > vscode/engine/build.json
 cp CHANGELOG.md vscode/CHANGELOG.md
 cd vscode
 npm ci --prefix "$ROOT/tools/vsce" --no-audit --no-fund >/dev/null

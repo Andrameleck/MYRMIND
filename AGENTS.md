@@ -26,6 +26,15 @@ Ces règles valent pour **tout agent et tout contributeur**, quel que soit le mo
 - `scripts/install-extension.sh` installe une version liée au dépôt : pour le développement seulement, pas pour une livraison.
 - Ne pas installer pendant une mission active (attendre ou suspendre).
 
+## Maintenance du dépôt
+- **Branches de travail** : les supprimer, en local et sur le dépôt distant, après fusion **et** vérification que leur commit de tête est accessible depuis `dev` (`git merge-base --is-ancestor <branche> origin/dev`). Jamais de suppression forcée pour contourner une vérification d'intégration échouée ; une branche dont le commit n'est pas accessible est archivée par un tag `archive/<nom>` avant toute suppression.
+- **Conserver** : `main`, `dev`, toute branche contenant du travail non intégré, toute branche d'une PR active, toute référence dont la suppression compromettrait une expérience ou une livraison (tags de jalon, `restore/*`, `archive/*`, sauvegardes d'historique).
+- **Avant toute suppression de référence** : sauvegarde Git locale vérifiable (`git bundle --all` et sa vérification, liste des références et empreintes), **hors du dépôt**, jamais publiée.
+- **Issues** : une issue résolue est close avec ses références (PR, commit) et ses résultats ; une issue close sans travail terminé documente la décision. Ne jamais fermer une issue pour réduire le nombre de tickets ouverts, ni supprimer une issue historique. Un report d'issue est documenté par un commentaire (de quel jalon, vers quel jalon, pourquoi) sans effacer l'historique.
+- **Clôture d'un jalon** : vérifier les issues qui lui restent, les clore ou les reporter explicitement.
+- **Historique** : jamais de réécriture ni de suppression des commits, des PR, des tags ni des références expérimentales.
+- **Audit de maintenance** (branches, issues, milestones, labels, worktrees, stashes, tags, dépôt de banc) à chaque version majeure de développement (`X.Y.0`) et avant toute nouvelle phase de sécurité. Une maintenance sans changement fonctionnel ne justifie pas de nouvelle version.
+
 ## Identité
 L'identifiant `andrameleck.curia` est **permanent** (nom affiché : MYRMIND). Le changer exige une autorisation explicite et une migration.
 

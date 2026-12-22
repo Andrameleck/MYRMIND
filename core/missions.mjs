@@ -9,6 +9,10 @@ import { checkAdaptive } from './adaptive.mjs'
 import { need, text, list, int, number, id } from './validate.mjs'
 
 export const STATUSES = ['SUCCESS', 'PARTIAL', 'BLOCKED', 'BUDGET_EXHAUSTED', 'CANCELLED', 'FAILED']
+/** Why a mission was closed, when the status alone does not say: no action was admissible any more (structural). */
+export const CAUSES = ['structural']
+/** Why a mission is left open (not closed). */
+export const CAUSES_SUSPENDED = ['inactivity']
 
 const budget = b => ({
   tokens: number(b?.tokens, 'budget.tokens', 1),
@@ -58,8 +62,20 @@ export const missionCommands = {
     return [{ type: 'budget.raised', version: 1, payload: { budget: budget({ ...state.budget, ...payload.budget }) } }]
   },
 
+  /** The engine leaves a mission open on purpose (nobody acted for as long as its policy was ready to wait) and keeps why. It changes no state: the journal event is the one that already records a decision about the plan, so that a version that does not know this command still reads the journal. */
+  'mission.suspend'({ state, payload, author }) {
+    need(author === 'engine', 'mission: the engine suspends on the evidence')
+    need(!state.status, 'mission: it is closed')
+    need(CAUSES_SUSPENDED.includes(payload.cause), `mission: unknown cause: ${payload.cause}`)
+    const num = (v, what) => { need(Number.isFinite(v) && v >= 0, `mission: ${what} is a number`); return v }
+    const epochs = num(payload.epochs, 'epochs'), elapsedMs = num(payload.elapsedMs, 'elapsedMs'), residualRisk = num(payload.residualRisk, 'residualRisk')
+    return [{ type: 'plan.noted', version: 1, payload: { kind: 'suspended', task: null, cause: payload.cause, epochs, elapsedMs, residualRisk,
+      reason: `no agent acted for ${epochs} epochs (${Math.round(elapsedMs / 1000)} s): ${(residualRisk * 100).toFixed(2)} % chance left that one still would; the mission is left open and can be resumed` } }]
+  },
+
   'mission.close'({ state, payload, author, db, mission }) {
-    const { status } = payload
+    const { status, cause } = payload
+    need(cause === undefined || CAUSES.includes(cause), `mission: unknown cause: ${cause}`)
     need(STATUSES.includes(status), `mission: unknown status: ${status}`)
     if (status === 'CANCELLED') need(author === 'user', 'mission: only the user cancels')
     else {
@@ -70,6 +86,6 @@ export const missionCommands = {
     if (status === 'SUCCESS') need(!state.tasks.some(t => ['ready', 'leased', 'running', 'review', 'waiting'].includes(t.state)), 'mission: tasks are still open')
     if (status === 'SUCCESS') need(!unmet(state).length, `mission: criteria not met: ${unmet(state).join(', ')}`)
     if (status === 'SUCCESS') need(!failedMandatory(state).length, `mission: a mandatory check is not satisfied (failed, impossible to run or not run): ${failedMandatory(state).join(', ')}`)
-    return [...promotions(db, mission), { type: 'mission.closed', version: 1, payload: { status, unmet: unmet(state) } }]
+    return [...promotions(db, mission), { type: 'mission.closed', version: 1, payload: { status, unmet: unmet(state), ...cause ? { cause } : {} } }]
   },
 }

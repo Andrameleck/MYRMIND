@@ -98,6 +98,15 @@ function approvalOf(workspace, mission) {
   try { return JSON.parse(readFileSync(approvalFile(workspace, mission), 'utf8')) } catch { return null }
 }
 
+/** The last suspension for inactivity, if nothing has started since (a mission that was resumed is no longer suspended) and the mission is not closed. */
+function suspension(events, status) {
+  if (status) return null
+  const last = events.findLastIndex(e => e.type === 'plan.noted' && e.payload.kind === 'suspended')
+  if (last < 0 || events.slice(last + 1).some(e => e.type === 'activation.started')) return null
+  const { cause, epochs, elapsedMs, residualRisk, reason } = events[last].payload
+  return { cause, epochs, elapsedMs, residualRisk, reason }
+}
+
 /** What a person needs to see of a mission, from the engine alone. */
 export function describe(workspace, mission, engine = open(workspace)) {
   const view = engine.view(mission)
@@ -106,6 +115,8 @@ export function describe(workspace, mission, engine = open(workspace)) {
   const asked = task => engine.db.prepare("SELECT content FROM messages WHERE mission = ? AND task = ? AND intent = 'REQUEST' AND recipient = 'user' ORDER BY seq DESC LIMIT 1").get(mission, task)?.content ?? null
   return {
     mission, mode: view.mode, objective: view.objective, status: view.status ?? null,
+    // Why the mission was left open by the engine itself (nobody acted for as long as its policy was ready to wait), when that is the last thing that happened to it.
+    suspended: suspension(events, view.status),
     // Four things kept apart: the work was DELIVERED; the engine ran the agent's check on a copy (INTERNAL validation, with its evidence); an
     // EXTERNAL evaluation (a bench, a reviewer) is never the engine's; and a person ACCEPTS or not. A delivered, internally checked task that awaits
     // the person is not unfinished work.
@@ -252,13 +263,13 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
       if (r.ok) for (const e of r.events ?? []) onEvent({ type: 'journal', event: e.type, payload: e.payload })
       return r
     } }
-    const runtime = createRuntime({ engine: watched, adapter, mission, policy, capabilities: adapter.capabilities(), unavailable: () => adapter.state.exhausted, interactive: true, deadlineMs: 900000, fingerprint: path => { try { return snapshot(workspace).get(path) ?? null } catch { return null } } })
-    signal?.addEventListener('abort', () => {
-      adapter.state.halted = signal.reason === 'pause' ? 'paused' : 'stopped by the user'
-      adapter.cancelAll()
-    })
+    const runtime = createRuntime({ engine: watched, adapter, mission, policy, capabilities: adapter.capabilities(), unavailable: () => adapter.state.exhausted, interrupted: () => signal?.aborted ? signal.reason === 'pause' ? 'paused' : 'stopped' : null, interactive: true, deadlineMs: 900000, fingerprint: path => { try { return snapshot(workspace).get(path) ?? null } catch { return null } } })
+    const halt = () => { adapter.state.halted = signal?.reason === 'pause' ? 'paused' : 'stopped by the user'; adapter.cancelAll() }
+    signal?.addEventListener('abort', halt)
+    // A signal that was triggered before the mission started is not an event the listener will see: nothing is called.
+    if (signal?.aborted) halt()
 
-    if (!view().tasks.length) {
+    if (!view().tasks.length && !signal?.aborted) {
       if (view().mode === 'agent') {
         // One unit of decision: the goal is its task, and it may split it itself.
         watched.execute({ key: `${mission}:goal`, type: 'task.propose', mission, author: 'engine', payload: { task: 'goal', title: view().objective, writeSet: ['./'] } })
@@ -284,12 +295,12 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
         agents: agents.map(a => ({ id: a.id, post: a.profile?.position ?? a.role, model: a.profile?.model ?? null })), budget: view().budget.limit ?? null, maxModelCalls: view().budget.maxModelCalls ?? null }))
       return { ...describe(workspace, mission, engine), status: null, halted: 'waiting for your approval of the plan' }
     }
-    const result = view().tasks.length ? await runtime.drive() : { status: 'FAILED' }
+    const result = signal?.aborted && !view().tasks.length ? { status: 'SUSPENDED', cause: 'interrupted' } : view().tasks.length ? await runtime.drive() : { status: 'FAILED' }
     observeFiles(engine, workspace, mission)
     // A pause leaves the mission open, to be taken up again; a stop closes it.
     const paused = signal?.aborted && signal.reason === 'pause'
     if (signal?.aborted && !paused && !view().status) user(engine, mission)('mission.close', { status: 'CANCELLED' })
-    return { ...describe(workspace, mission, engine), status: view().status ?? (paused ? 'PAUSED' : result.status), halted: paused ? null : adapter.state.halted === null || adapter.state.halted === undefined ? adapter.state.halted : scrub(String(adapter.state.halted)) }
+    return { ...describe(workspace, mission, engine), status: view().status ?? (paused ? 'PAUSED' : result.status), cause: paused || result.cause === 'interrupted' ? null : result.cause ?? null, halted: paused ? null : adapter.state.halted === null || adapter.state.halted === undefined ? adapter.state.halted : scrub(String(adapter.state.halted)) }
   } finally { engine.close() }
 }
 

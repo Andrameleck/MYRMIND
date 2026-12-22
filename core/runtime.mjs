@@ -17,14 +17,17 @@ import { choose, lastSession, checkpoint, checkpointText } from './sessions.mjs'
 const RENEW_MS = LEASE_MS / 3
 const IDLE_MS = 30000
 const MAX_IDLE = 40
+const IDLE_SLICE_MS = 1000
 
 /**
  * @param {{engine: any, adapter: any, policy: any, mission: string, capabilities?: any,
- *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean, fingerprint?: ((path: string) => string | null) | null, unavailable?: () => Set<string>}} options
+ *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean, patience?: boolean, interrupted?: () => string | null, fingerprint?: ((path: string) => string | null) | null, unavailable?: () => Set<string>}} options
  * unavailable: accesses that have used up their quota during this run; routing treats them as exhausted (never under a fixed policy, which has no fallback).
+ * patience: use the wait a policy sizes for itself (issue #37). false keeps the historical wait of 40 turns, which the experimental references (scripts/ci/core/references.mjs) were recorded with.
+ * interrupted: says why the caller wants the run to stop now (a pause, a stop), or null. drive then returns SUSPENDED (cause interrupted) at once and closes nothing: what to do with the mission is the caller's.
  * interactive: a person is there. A mission waiting for them is left open instead of being closed.
  */
-export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000, interactive = false, fingerprint = null, unavailable = () => new Set() }) {
+export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000, interactive = false, fingerprint = null, unavailable = () => new Set(), patience = true, interrupted = () => null }) {
   const run = (type, author, payload, key) => engine.execute({ key: key ?? `${mission}:${type}:${engine.lastSeq()}`, type, mission, author, payload })
   const view = () => engine.view(mission)
   /** The fingerprint of a cited file is what the engine reads, not what a model writes: a file it cannot read is not cited. */
@@ -250,15 +253,32 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
 
   const open = () => view().tasks.some(t => ['ready', 'leased', 'running', 'review', 'waiting'].includes(t.state))
 
+  /** Waits until a time, and says whether nothing happened meanwhile: a new event (a person answering, a stop) cuts the wait short. A virtual clock is moved on, not waited for. */
+  async function idleUntil(target) {
+    const seq = engine.lastSeq()
+    if (typeof engine.clock.advance === 'function') { engine.clock.advance(target); return engine.lastSeq() === seq }
+    while (engine.clock.now() < target && engine.lastSeq() === seq && !view().status && !interrupted()) {
+      const done = await adapter.next(Math.min(target, engine.clock.now() + IDLE_SLICE_MS))
+      if (done) settle(done)
+    }
+    return engine.lastSeq() === seq
+  }
+
+  /** @returns {Promise<{status: string, cause?: string, tasks?: string[], refusals?: string[], unknown?: string[], why?: string, epochs?: number, elapsedMs?: number, residualRisk?: number}>} */
   async function drive() {
     let idle = 0
+    /** The current period of inactivity, when the policy sized its patience (see `idleWait`). */
+    let quiet = null
     for (let step = 0; step < maxSteps; step++) {
       reconcile()
       if (view().status) return { status: view().status }
+      // A pause or a stop asked from outside ends the wait whether or not a call is in flight: nothing is closed here (a pause keeps the mission, a stop is closed by whoever asked for it).
+      if (interrupted() && !view().inFlight().length) return { status: 'SUSPENDED', cause: 'interrupted' }
       run('lease.sweep', 'engine', {})
       run('message.sweep', 'engine', {})
       const refusals = []
       let waiting = false
+      let plan = {}
       // A ready task that no declared configuration can do is said so once, with every reason, instead of being asked for again and again.
       for (const task of view().tasks) {
         if (task.state !== 'ready' || !MODEL_KINDS.includes(task.kind) || !view().params.resources) continue
@@ -267,7 +287,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       }
       {
         // Recruit first, then assign: propose again until the policy has no more commands.
-        let plan = policy.propose(view(), engine)
+        plan = policy.propose(view(), engine)
         for (let i = 0; i < 8 && plan.commands?.length; i++) {
           if (!plan.commands.map(c => run(c.type, c.author, c.payload)).some(r => r.ok)) break
           plan = policy.propose(view(), engine)
@@ -280,8 +300,40 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
         }
       }
       const flying = view().inFlight()
-      // Agents may rest with work still open: time passes and they are asked again, a bounded number of times.
-      if (!flying.length && waiting && !refusals.some(why => why.startsWith('budget') || why.startsWith('activations')) && idle++ < MAX_IDLE) {
+      if (flying.length) quiet = null
+      // Agents may rest with work still open. When the policy says how long to wait (patience), the wait is measured in the occasions it will have to act, not in turns of this loop.
+      let structural = false
+      let structuralFor = {}
+      if (patience && !flying.length && waiting && !refusals.length && plan.patience) {
+        const p = plan.patience
+        const now = engine.clock.now()
+        quiet ??= { since: now, spent: 0, still: 0, counted: new Set() }
+        // Two separate accounts. `spent`: the probabilistic cost of epochs where someone could have acted (their product is the residual risk). `still`: the cost of the CONSECUTIVE epochs where nobody could act and nothing time-driven was pending.
+        // An epoch where someone could act, or where something was due, breaks the second run: the grace for a structural block is not eaten by earlier chance, and chance is not eaten by the grace.
+        if (!quiet.counted.has(p.id)) {
+          quiet.counted.add(p.id)
+          if (p.structural) quiet.still += p.cost
+          else { quiet.still = 0; quiet.spent += p.cost }
+        } else if (!p.structural) quiet.still = 0
+        const quietFor = () => ({ epochs: quiet.counted.size, elapsedMs: now - quiet.since, residualRisk: Math.exp(-quiet.spent) })
+        const blocked = p.structural && quiet.still >= p.budget
+        if (blocked || quiet.spent >= p.budget || now - quiet.since >= p.maxMs) {
+          // Someone could still have acted (or time could still move the mission): only that nobody did. The mission is left open, with the reason kept in the journal, to be resumed.
+          if (!blocked) {
+            const why = quietFor()
+            run('mission.suspend', 'engine', { cause: 'inactivity', ...why })
+            return { status: 'SUSPENDED', cause: 'inactivity', ...why }
+          }
+          // Nothing admissible for the whole grace and nothing that time can move: the work is structurally blocked. It ends as any end does (a person to answer, or a closing), and says why.
+          structural = true
+          structuralFor = quietFor()
+        } else {
+          if (!await idleUntil(Math.min(p.until, quiet.since + p.maxMs))) quiet = null
+          continue
+        }
+      }
+      // Without it, a bounded number of turns of a second or so (policies that do not size their patience).
+      if (!structural && !flying.length && waiting && !refusals.some(why => why.startsWith('budget') || why.startsWith('activations')) && idle++ < MAX_IDLE) {
         await adapter.next(engine.clock.now() + IDLE_MS)
         continue
       }
@@ -289,8 +341,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       if (!flying.length) {
         if (interactive && unmet(view()).length && view().tasks.some(forUser)) return { status: 'WAITING_USER', tasks: view().tasks.filter(forUser).map(t => t.id), refusals }
         const status = outcome(view(), refusals)
-        run('mission.close', 'engine', { status })
-        return { status, refusals }
+        run('mission.close', 'engine', { status, ...structural ? { cause: 'structural' } : {} })
+        return { status, refusals, ...structural ? { cause: 'structural', ...structuralFor } : {} }
       }
       const done = await adapter.next(engine.clock.now() + RENEW_MS)
       if (done) settle(done)

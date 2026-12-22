@@ -14,5 +14,8 @@ export const TEST_SLOT = 136748161
 /** @param {{slot?: number, step?: number}} [options] step: milliseconds added at each reading */
 export function testClock({ slot = TEST_SLOT, step = 1 } = {}) {
   let reads = 0
-  return { now: () => slot * SLOT_MS + step * reads++ }
+  let moved = 0
+  const read = () => slot * SLOT_MS + step * reads + moved
+  /** A virtual clock: a runtime that waits moves it on to the time it waits for (no real waiting, same events on every run). */
+  return { now: () => { const t = read(); reads++; return t }, advance: to => { if (to > read()) moved += to - read() } }
 }

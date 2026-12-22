@@ -1,4 +1,4 @@
-// Issue #35 / #37: CHARACTERISATION of how a HIVE mission of the tests ends according to the 30-second slot of the clock it starts in.
+// Issue #35 / #37 (history kept, requirement added): CHARACTERISATION of how a HIVE mission of the tests ends according to the 30-second slot of the clock it starts in.
 //
 // This is not a specification. Two of the slots below end BLOCKED or FAILED: that is a known weakness of HIVE's liveness (issue #37), not a behaviour anyone wants, and no rate of
 // success is an invariant of the engine. The test records what the engine does TODAY at four predefined slots (two where the mission ends well, two where it does not), checks that each
@@ -18,8 +18,8 @@ import { runMission } from './core/mission.mjs'
 import { testClock, TEST_SLOT } from './core/clock.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
 
-/** What the engine does today at these slots (observed on 2026-12-20, step of 1 ms, seed 0, the stand-in model below). */
-const OBSERVED = [
+/** HISTORICAL record, kept as it was: what the engine did at these slots BEFORE the patience of the runtime was sized on epochs (observed on 2026-12-20, step of 1 ms, seed 0, the stand-in model below). */
+const HISTORICAL = [
   { offset: 0, status: 'SUCCESS', evaluations: 4, note: 'favourable: the slot of the functional tests' },
   { offset: 4, status: 'SUCCESS', evaluations: 4, note: 'favourable' },
   { offset: 1, status: 'BLOCKED', evaluations: 3, note: 'unfavourable: no agent was receptive, the runtime stopped waiting (issue #37)' },
@@ -42,18 +42,37 @@ async function at(offset) {
   return { status: done.status, types: events.map(e => e.type), evaluations: events.filter(e => e.type === 'population.evaluated').length }
 }
 
-test('characterisation: at predefined slots, a HIVE mission ends as recorded, and each slot gives the same events twice (a record of today, not a requirement)', { skip: !confined(), timeout: 240000 }, async () => {
-  const runs = await Promise.all(OBSERVED.map(async o => [o, await at(o.offset), await at(o.offset)]))
-  for (const [o, first, second] of runs) {
-    assert.deepEqual(first, second, `slot +${o.offset}: not reproducible`)
-    assert.equal(first.status, o.status, `slot +${o.offset} (${o.note})`)
-    assert.equal(first.evaluations, o.evaluations, `slot +${o.offset}: evaluations`)
-  }
-  assert.ok(runs.some(([o]) => o.status !== 'SUCCESS') && runs.some(([o]) => o.status === 'SUCCESS'), 'the table keeps slots of both kinds, so that it characterises and does not flatter')
+/** Since the patience is sized on epochs (issue #37): the same four slots, and a sweep of consecutive slots. The historical table above is not rewritten; this one is the requirement. */
+const CORRECTED = [
+  { offset: 0, status: 'SUCCESS', evaluations: 4 },
+  { offset: 4, status: 'SUCCESS', evaluations: 4 },
+  { offset: 1, status: 'SUCCESS', evaluations: 5, was: 'BLOCKED' },
+  { offset: 2, status: 'SUCCESS', evaluations: 6, was: 'FAILED' },
+]
+const SWEEP = 30
+
+test('HISTORICAL characterisation (before the correction of issue #37), as recorded: the table is kept, its two unfavourable slots are what the correction repairs', () => {
+  assert.deepEqual(HISTORICAL.map(o => [o.offset, o.status]), [[0, 'SUCCESS'], [4, 'SUCCESS'], [1, 'BLOCKED'], [2, 'FAILED']])
+  for (const c of CORRECTED.filter(c => c.was)) assert.equal(HISTORICAL.find(o => o.offset === c.offset).status, c.was)
 })
 
-test('the fixed slot of the functional tests is one of the favourable ones of this table (declared, not hidden)', () => {
-  const fixed = OBSERVED.find(o => o.offset === 0)
+test('at the same slots a HIVE mission now ends in success, with the same events twice (requirement, not luck: the wait covers the occasions to act)', { skip: !confined(), timeout: 240000 }, async () => {
+  const runs = await Promise.all(CORRECTED.map(async o => [o, await at(o.offset), await at(o.offset)]))
+  for (const [o, first, second] of runs) {
+    assert.deepEqual(first, second, `slot +${o.offset}: not reproducible`)
+    assert.equal(first.status, o.status, `slot +${o.offset}`)
+    assert.equal(first.evaluations, o.evaluations, `slot +${o.offset}: evaluations`)
+  }
+})
+
+test(`non-regression: ${SWEEP} consecutive slots all end in success (before: about half of them did not)`, { skip: !confined(), timeout: 480000 }, async () => {
+  const ended = []
+  for (let offset = 0; offset < SWEEP; offset++) ended.push([offset, (await at(offset)).status])
+  assert.deepEqual(ended.filter(([, status]) => status !== 'SUCCESS'), [])
+})
+
+test('the fixed slot of the functional tests is one of the favourable ones of the historical table (declared, not hidden)', () => {
+  const fixed = HISTORICAL.find(o => o.offset === 0)
   assert.equal(fixed.status, 'SUCCESS')
   assert.match(fixed.note, /functional tests/)
 })

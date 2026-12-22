@@ -8,7 +8,7 @@ import { MODEL_KINDS } from '../../core/state.mjs'
 import { allClaims } from '../../core/knowledge.mjs'
 import { toMessage } from '../../core/social.mjs'
 import { draw } from '../../core/util.mjs'
-import { choose, utility } from './agent.mjs'
+import { choose, utility, activationProbability } from './agent.mjs'
 import { hiveDirectives, vocabulary } from '../directives.mjs'
 import { inbox } from '../../core/social.mjs'
 import { perceive } from './signals.mjs'
@@ -16,6 +16,8 @@ import { evaluate, target } from './homeostasis.mjs'
 import { profile, mostReceptive } from './profiles.mjs'
 
 const EVALUATION_MS = 30000
+/** Patience (issue #37): the risk of giving up on a mission that could still move, per period of inactivity; the longest a period may last; epochs of grace when no action is admissible at all. */
+export const PATIENCE = { risk: 0.01, maxMs: 20 * 60000, grace: 3 }
 const create = (agent, name, seed) => ({ type: 'agent.create', author: 'engine', payload: { agent, role: 'peer', profile: profile(name, seed) } })
 
 /** Requests for help nobody answered yet. */
@@ -100,6 +102,8 @@ export const hive = params => ({
     const free = awake.filter(a => !view.modelCalls().some(x => x.agent === a.id))
       .sort((a, b) => draw(view.seed, 'order', epoch, a.id) - draw(view.seed, 'order', epoch, b.id))
     const taken = new Set()
+    /** The agents that drew for themselves this epoch, with what they could have taken: what the patience below is sized on. */
+    const drawn = []
     const files = []
     const requests = view.params.messaging !== false ? openRequests(db, view.mission) : []
     const disputes = allClaims(db).filter(c => c.status === 'disputed' && c.mission === view.mission)
@@ -160,6 +164,7 @@ export const hive = params => ({
           continue
         }
       }
+      if (!chosen) drawn.push(activationProbability(agent, candidates))
       chosen ??= choose(agent, candidates, view.seed, epoch)
       if (!chosen) continue
       slots--
@@ -169,6 +174,19 @@ export const hive = params => ({
     }
     // Work is open and nobody moved: not the end, time passes and the needs grow.
     // A task that waits for a person, or that nothing here can place or check, is not work that time will move: only a request to answer is.
-    return { commands, activations, waiting: open.some(t => t.state !== 'waiting') || openRequests(db, view.mission).length > 0 }
+    const waiting = open.some(t => t.state !== 'waiting') || openRequests(db, view.mission).length > 0
+    // What the runtime may wait for, in what this policy knows and it does not: the next epoch is the next occasion to draw, and each epoch without an action spends
+    // part of a budget of patience, -ln(1 - q) with q the probability that someone acts (agents draw independently), against -ln(risk). Nothing here calls a model.
+    let patience
+    if (waiting && !activations.length && !commands.length) {
+      const q = 1 - drawn.reduce((rest, p) => rest * (1 - p), 1)
+      const budget = -Math.log(PATIENCE.risk)
+      const epochEnd = (Math.floor(now / EVALUATION_MS) + 1) * EVALUATION_MS
+      // With no agent able to act, time can still move the mission: a lease that runs out frees its task, a request nobody answers expires and goes up to the person. Until the first of these, waiting is free and is not an absence.
+      const due = [...open.flatMap(t => t.lease && t.lease.expires > now ? [t.lease.expires] : []), ...openRequests(db, view.mission).flatMap(m => m.replyExpected && !m.expired && m.expires > now ? [m.expires] : [])]
+      const pending = q === 0 && due.length ? Math.min(...due) : null
+      patience = { id: epoch, until: pending === null ? epochEnd : Math.min(epochEnd, pending), cost: q > 0 ? -Math.log(1 - Math.min(q, 1 - 1e-12)) : pending === null ? budget / PATIENCE.grace : 0, budget, maxMs: params.patience?.maxMs ?? PATIENCE.maxMs, structural: q === 0 && pending === null, probability: q }
+    }
+    return { commands, activations, waiting, ...patience ? { patience } : {} }
   },
 })

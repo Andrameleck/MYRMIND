@@ -33,3 +33,30 @@ export function choose(agent, candidates, seed, epoch) {
   for (let i = 0; i < scored.length; i++) { ticket -= weights[i]; if (ticket < 0) return scored[i].c }
   return null
 }
+
+/**
+ * The probability that this agent, in one epoch, ends by taking an action rather than resting. It is derived from the same
+ * quantities as `choose` (receptivity per class, utility of each open candidate, rest as a candidate of utility 0) and decides nothing:
+ * the draws of `choose` are independent between classes (one draw per agent, epoch and class), so the open set is a product of
+ * Bernoulli events, and the softmax then picks among the open candidates and rest. Receptivity alone is NOT this probability:
+ * rest keeps its weight among the open candidates.
+ * @returns {number}
+ */
+export function activationProbability(agent, candidates) {
+  const { profile } = agent
+  const stimulus = new Map()
+  for (const c of candidates) stimulus.set(c.class, Math.max(stimulus.get(c.class) ?? 0, stimulusOf(c.signals)))
+  const classes = [...stimulus.keys()]
+  let probability = 0
+  for (let mask = 1; mask < 1 << classes.length; mask++) {
+    let weight = 1
+    classes.forEach((cls, i) => { const r = receptivity(stimulus.get(cls), profile.thresholds[cls]); weight *= mask & 1 << i ? r : 1 - r })
+    if (!weight) continue
+    const open = candidates.filter(c => mask & 1 << classes.indexOf(c.class))
+    const scored = [...open.map(c => utility(profile, c)), 0]
+    const top = Math.max(...scored)
+    const weights = scored.map(u => Math.exp((u - top) / profile.temperature))
+    probability += weight * (1 - /** @type {number} */ (weights.at(-1)) / weights.reduce((a, b) => a + b, 0))
+  }
+  return probability
+}

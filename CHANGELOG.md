@@ -2,6 +2,12 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.5.7
+- HIVE, revue de la patience (#37) : une pause ou un arrêt interrompt maintenant une attente sans appel en cours (avant : la mission attendait jusqu'à 20 minutes puis se clôturait, une pause pouvait la clore en `FAILED`) ; un signal déjà déclenché n'appelle aucun modèle. Le blocage structurel exige trois époques consécutives sans action possible, sans être raccourci par la chance déjà dépensée. La suspension pour inactivité est consignée dans le journal (événement `plan.noted`, `kind: suspended`, déjà connu des versions précédentes : aucun schéma ni migration) et lisible à la réouverture (`suspended`) ; la cause `structural` remonte dans le résultat de l'application.
+
+## 0.5.6
+- HIVE : la patience du runtime se mesure en occasions d'agir (époques de 30 s) et non en tours de boucle. La politique donne la probabilité qu'un agent agisse à l'époque (réceptivité, utilités, repos comme candidat) ; le runtime attend l'époque suivante, interruptible, jusqu'à un risque résiduel de 1 % par période d'inactivité ou 20 minutes. Une mission sans action possible est close avec la cause `structural` ; une inactivité qui épuise la patience suspend la mission (`SUSPENDED`, cause `inactivity`), reprenable sans perte. Seuils, stimuli, dépôt, évaporation, diffusion, recrutement et définition des époques sont inchangés. SOLO, DELEGATION et TEAM gardent leur attente historique (#37).
+
 ## 0.5.5
 - Transmission différentielle : un fichier que la sélection du contexte n'a fait qu'inventorier (code retiré d'une réponse) n'est plus enregistré comme transmis ; une lecture qui redonne le code l'enregistre (#56). Sans effet avec les fournisseurs actuels, qui ne déclarent pas la conservation du contexte ; `differential` reste éteint par défaut.
 

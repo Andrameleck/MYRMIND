@@ -34,7 +34,7 @@ When the shape of a task is not known in advance (explore, build, check, repair)
 ### How it works
 Things that happen (a task proposed, a check refused, a task accepted) leave **signals** on the task: *opportunity*, *error*, *uncertainty*, *validation*… Signals fade, but what is still needed keeps a floor (a red test stays a need however old). When the engine evaluates the state, each free agent **perceives** the signals of the tasks it could take, is more or less **receptive** to each kind of need, and **chooses** an action or rest. The engine wakes or puts agents to sleep according to the work and the budget. If nobody acts for too long while work remains, the mission is **suspended** (resumable), and some blocks end it instead.
 
-![HIVE loop](../diagrams/current/hive-loop.svg)
+[![HIVE loop](../diagrams/current/hive-loop.svg)](../diagrams/current/hive-loop.svg)
 
 ### A concrete picture
 A mission asks for a refactoring. First there is one generalist agent. It proposes tasks; two are ready and touch different files, so the engine estimates two units of independent work and, after two consecutive evaluations above the current size, wakes a second agent. A task is delivered; its *uncertainty* signal rises and attracts an agent whose profile is receptive to checking. The check is refused: *error* and *failure* signals are deposited and the author asks a peer, once, for advice. When every criterion is met and something deterministic can be run, the engine adds one last check of the whole objective. (A description of the mechanism, not a measured run.)

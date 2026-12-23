@@ -1,5 +1,7 @@
 # Audit de conformité : MYRMIND ADAPTIVE contre le moteur 0.4.0
 
+> **Document daté (écrit le 19 décembre 2026, sur le moteur 0.4.0).** Il décrit l'état d'alors, pas celui de 0.6.x : plusieurs écarts relevés ont été traités depuis. Pour l'état courant, voir le code, [ADAPTIVE](connaissance/README.md) et les bilans de jalon. Conservé tel quel, sans modification du fond.
+
 19 décembre 2026. Audit de lecture : aucun comportement du moteur, aucune interface, aucune campagne n'a été modifié ou lancé pour l'écrire. Il complète [la matrice](matrice-conformite-adaptive.md) (une ligne par concept) et précède [le plan d'intégration](plan-integration-adaptive.md). Rien n'est implémenté.
 
 ## 1. Périmètre, méthode, limites

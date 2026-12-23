@@ -53,3 +53,5 @@ L'archive de la galerie et le premier fichier ont la **même empreinte** : c'est
 
 ## 6. Première implémentation (autorisée, PR distincte)
 Schéma des enregistrements (JSON) et validation déterministe ; calcul des deux empreintes ; production **locale** d'un enregistrement de construction à partir d'un VSIX existant (aucune écriture dans le dépôt sans demande, aucun commit, aucun push, aucune publication) ; tests ; documentation de la procédure. Ne déclenche aucune livraison. **Exclus** : documentation embarquée (modifie le contenu distribué : traitée séparément), modification de `deliver.sh` (à proposer ensuite).
+
+**Statut de l'implémentation :** la première partie ci-dessus est réalisée dans `scripts/delivery/` (voir [docs/technical/delivery-records.md](../technical/delivery-records.md)), testée sur des archives de test et vérifiée sur les trois VSIX existants ; l'égalité de l'empreinte `content-v1-without-build-json` des deux archives 0.6.0 y est établie. Aucune modification de `deliver.sh`, aucun enregistrement committé.

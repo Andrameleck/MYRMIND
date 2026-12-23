@@ -15,14 +15,16 @@ When work requires different specialities and accountability matters, who is sui
 
 [![TEAM organisation, communication, arbitration](../diagrams/current/team-organisation.svg)](../diagrams/current/team-organisation.svg)
 
+*Reading the figure:* an orchestrator assigns tasks to members chosen by the score of §3 among those allowed by their mandate; members talk through typed messages; when options conflict, arbitration compares them on six weighted criteria and records dissent; the directory of who knows what (transactive memory) feeds the next assignment.
+
 ## 3. Foundations and adaptation
 The founding document grounds TEAM in organisation theory before any numeric rule. Candidate sources from [scientific-matrix.md](scientific-matrix.md) (metadata level; **not read in full**): Hübner et al. 2002 (MOISE, structural/functional/deontic specification), Wegner 1987 and Lewis 2003 (transactive memory), De Dreu & Weingart 2003 and Woolley et al. 2010 (conflict, collective intelligence), Dung 1995 (argumentation), Hayes-Roth 1985 (blackboard). **Analogies with human teams are hypotheses**; scales built for human groups are not validated for model agents.
-Verified in code: **no argumentation semantics (Dung) is implemented**; arbitration is a **weighted sum** of options over six criteria, which is an engineering choice (multi-criteria appraisal), not the transposition of a cited formula.
+Verified in code: **no argumentation semantics (Dung) is implemented**; arbitration is a **weighted sum** of options over six criteria, which is an engineering choice (multi-criteria appraisal), **not** an implementation of Dung's formalism nor of any argumentation semantics.
 
 ## 4. Implemented formalisms
 - Competence estimate `level` = `(4·declared + successes)/(4 + observations)` over counted observations (see [parametres-et-formalismes.md](parametres-et-formalismes.md) §2.6; declared level 0 gives an improper prior, see issue #93).
 - Fit: `fit = mean over needs of min(1, level_d / required_d)`; experience `min(1, n/5)`; load `min(1, open tasks/3)`; risk `(1 − fit)·(1 if critical else 0.5)`.
-- **Score** `= 0.6·fit + 0.2·experience − 0.15·load − 0.3·risk` (`WEIGHTS`; the `cost` weight 0.2 is defined but unused in `score`). Ties by identifier.
+- **Score** `= 0.6·fit + 0.2·experience − 0.15·load − 0.3·risk` (`WEIGHTS` in `core/competency.mjs`; the `cost` weight 0.2 is defined there but read by no code: it is exported by the module but imported by no code, reachable from no configuration, appears in no test, and was present since the first TEAM commit `1a41eb4`. Its origin and the effect of its absence are under investigation; no cost term has been added and the parameter has not been removed). Ties by identifier.
 - Appraisal of an option `Σ_c w_c · option_c` over `exactness, performance, maintainability, robustness, delay, reproducibility`; temperaments (`scientist, developer, optimiser, quality`) and the project weights `[0.30, 0.15, 0.20, 0.20, 0.05, 0.10]` are **declared tables**, not estimates.
 All coefficients are engineering choices, not calibrated.
 

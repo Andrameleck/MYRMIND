@@ -16,6 +16,8 @@ Many tasks do not need several agents. Splitting them costs calls and context, a
 
 [![SOLO resolution loop](../diagrams/current/solo-loop.svg)](../diagrams/current/solo-loop.svg)
 
+*Reading the figure:* a single agent repeats act → check → decide. After each check the loop either stops (satisfied, budget, no progress, repeated error, environment, permission, human, unknown) or repairs and goes round again; the limits on repairs, repetition and stagnation are those of §5.
+
 ## 3. Foundations and MYRMIND's adaptation
 | Idea | Source (concept only) | Status here |
 |---|---|---|

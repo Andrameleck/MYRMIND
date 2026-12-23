@@ -70,3 +70,5 @@ How much of the cost of an organisation is the cost of its bookkeeping? Does a s
 
 ## 10. Diagrams
 Overall architecture: [![architecture](../diagrams/current/architecture.svg)](../diagrams/current/architecture.svg). Mission lifecycle: [![lifecycle](../diagrams/current/core-lifecycle.svg)](../diagrams/current/core-lifecycle.svg). Journal and state: [![journal](../diagrams/current/core-journal.svg)](../diagrams/current/core-journal.svg). Relations between tasks, agents, activations and resources: [![relations](../diagrams/current/core-relations.svg)](../diagrams/current/core-relations.svg). Check, suspension and resume: [![resume](../diagrams/current/core-resume.svg)](../diagrams/current/core-resume.svg).
+
+*Reading the figures:* the architecture figure shows commands entering the engine, which checks them and writes events and projections in one transaction; the lifecycle figure shows a mission moving from creation through activations to a final status (SUCCESS, PARTIAL, BLOCKED, BUDGET_EXHAUSTED, CANCELLED, FAILED), with suspension and resume possible in between.

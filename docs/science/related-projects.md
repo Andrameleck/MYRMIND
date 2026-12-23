@@ -2,15 +2,34 @@
 
 > **MYRMIND is an open-source, provider-independent tool for orchestrating agents powered by large language models (LLMs).** *Exploring when, how, and whether AI agents should work together.*
 
+**Status of this page: a first descriptive map, not an in-depth analysis of the projects' mechanisms.** Nothing here was reproduced, installed or run.
+
 This page helps a reader see **why MYRMIND exists, what it explores, and how it sits among existing work**. It is **not a ranking** and does not try to show that MYRMIND is original or better: several of its ideas are shared with the projects below, and none of them has been compared with MYRMIND experimentally.
 
 ## 0. Method and its limits
-- Read on **23 December 2026** from each project's own pages (repository README, documentation site, the paper where one is listed). Pages carry no dates and the GitHub "Releases" sections were empty in the copies read, so **no version is attached to a project**, only a reading date; a statement may be out of date.
+- Read on **23 December 2026** from each project's own pages (repository README, documentation site, the paper where one is listed). Pages carry no dates and the "Releases" sections were empty in the copies read, and releases exist when queried through the API (§1): the reading is **not tied to a version**, only to a date; a statement may be out of date.
 - The pages were read through an automatic fetcher. For long pages only the first ~40,000 characters came verbatim and the rest as a **model summary**; passages known to be summaries are marked *(summary)*. Numbers from papers are the **authors' own claims** and some come from summaries: they must be checked against the papers before being quoted elsewhere.
 - *Offered* means: described by the documentation as a mechanism that exists. *Announced* means: stated as a goal or product claim. The two are kept apart.
 - Not read: Ruflo's architecture section of the user guide and its ADRs; the durable-execution page of LangGraph; the memory, tools and environment pages of CAMEL; the Magentic-One, teams and human-in-the-loop pages of AutoGen; the AFlow paper.
 
-## 1. Summary table
+### Evidence categories used on this page
+Each statement belongs to one of: **(R)** passage read directly in the fetched page text; **(D)** the project's own description of itself (README, documentation), possibly read only as a model summary; **(S)** automatic or model summary of a long page, not a direct reading; **(I)** my interpretation; **(H)** a comparison hypothesis. Unless a statement is marked, the section lines of §2 are **(D)**, partly **(S)**, and the comparisons of §3 are **(I)/(H)**. An **absence** ("no budget cap found") means only *not found in the pages read*: it must **not** be read as the feature not existing.
+
+## 1. Source register
+Repository data below were queried through the GitHub API on **23 December 2026**, after the pages were read. The commit and release are therefore those of the **query date**, not necessarily of the copy the fetcher read.
+
+| Project | Official repository (commit at query, date) | Latest release at query | Licence (GitHub) | Documentation / publication | Nature of what was consulted |
+|---|---|---|---|---|---|
+| Ruflo | [ruvnet/ruflo](https://github.com/ruvnet/ruflo) `497369c`, 22 Dec 2026 | v3.88.1 (22 Dec 2026) | MIT | repository README, status page and user guide | README and guide pages via fetcher (D, part S); no code read |
+| AutoGen | [microsoft/autogen](https://github.com/microsoft/autogen) `8390985`, 12 Nov 2026, **archived** | python-v0.7.5 (30 Sep 2025) | repo reported CC-BY-4.0 (documentation); code under a separate MIT licence file | [AgentChat guide](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/selector-group-chat.html), [termination](https://microsoft.github.io/autogen/stable/user-guide/agentchat-user-guide/tutorial/termination.html); paper [arXiv:2308.08155](https://arxiv.org/abs/2308.08155) | documentation pages (D, part S); paper figures from summaries (S) |
+| CrewAI | [crewAIInc/crewAI](https://github.com/crewAIInc/crewAI) `97ad500`, 23 Dec 2026 | 1.15.54 (19 Dec 2026) | MIT | [processes](https://docs.crewai.com/en/concepts/processes), [memory](https://docs.crewai.com/en/concepts/memory) | documentation pages (D, part S); no paper |
+| LangGraph | [langchain-ai/langgraph](https://github.com/langchain-ai/langgraph) `2d0dc8c`, 22 Dec 2026 | 1.3.6 (22 Dec 2026) | MIT | [persistence / checkpointing](https://docs.langchain.com/oss/python/langgraph/persistence) | documentation pages (D, part S); durable-execution page **not read** |
+| CAMEL | [camel-ai/camel](https://github.com/camel-ai/camel) `7e3ff3b`, 21 Dec 2026 | v0.2.90 (22 Mar 2026) | Apache-2.0 | [documentation](https://docs.camel-ai.org/), [Workforce](https://docs.camel-ai.org/key_modules/workforce); paper [arXiv:2303.17760](https://arxiv.org/abs/2303.17760) | documentation pages (D, part S); paper figures from summaries (S) |
+| MetaGPT | [FoundationAgents/MetaGPT](https://github.com/FoundationAgents/MetaGPT) `11cdf46`, 21 Jan 2026 | v0.8.1 (22 Apr 2024) | MIT | [documentation](https://docs.deepwisdom.ai/main/en/guide/get_started/introduction.html); paper [arXiv:2308.00352](https://arxiv.org/abs/2308.00352) | documentation pages (D, part S); paper figures from summaries (S) |
+
+The links were checked to **resolve** (HTTP 200, 23 December 2026). That proves the page exists, **not** that it says what §2 attributes to it: the section links below point to where the topic is documented and the exact passage of each important statement remains to be re-read directly (§7).
+
+## 1b. Summary table
 
 | Project | Kind, as it describes itself | Status at reading | Licence |
 |---|---|---|---|
@@ -53,6 +72,7 @@ The word *stigmergy* was not found in the pages read.
 *Paper (ICLR 2024):* reports pass@1 on HumanEval and MBPP and a self-built software benchmark against other agent systems (authors' figures); limits: UI/front-end tasks, interrupting a running agent, projects executed independently.
 
 ## 3. Concepts in common, differences, complements
+This table is **interpretation (I) and comparison hypothesis (H)**, descriptive, not a ranking. Dimensions **not yet compared** for lack of direct reading: choice of models per task, extensibility and plug-in mechanisms, resource management beyond budgets. A cell saying a feature is absent means *not found in the pages read*.
 
 | Concept | Where it appears | In MYRMIND | Comment |
 |---|---|---|---|
@@ -65,7 +85,7 @@ The word *stigmergy* was not found in the pages read.
 | Human in the loop | all | the person accepts or refuses; `human` stop kind | common |
 | Termination conditions | AutoGen conditions | stop kinds, budget, patience, suspension | MYRMIND stops are explicit and journaled |
 | Budget and cost | AutoGen token-usage termination; Ruflo budgets (partial); CrewAI rate limits | weighted-token budget with reservation and admission | an accounting unit, not a price |
-| Memory / knowledge | CrewAI memory, AutoGen memory, Ruflo vector memory | claims with evidence and derived status | MYRMIND stores *assertions with proof levels*; it has no semantic retrieval |
+| Memory / knowledge | CrewAI memory, AutoGen memory, Ruflo vector memory | claims with evidence and derived status | MYRMIND stores *assertions with proof levels*; retrieval is lexical and rule-based, with no semantic or vector search |
 | Verification by execution | MetaGPT executable feedback, AutoGen code executors | engine-run checks, proof levels, independent check | shared direction |
 | Provider independence | most frameworks support several providers | adapters for CLI clients and APIs | not unique |
 
@@ -82,4 +102,8 @@ Different goals (applications vs a research tool), different levels (a library v
 Each would need agreed measures, repeated runs and independent evaluation (see the BENCH reference page); a result would describe those configurations only. None is planned without a decision of the maintainer.
 
 ## 6. Verification still to do
+- Re-read directly (not through summaries), with a link to the exact section, each statement of §2 that §3 relies on.
 Read in full the papers cited (summaries were used), the licences' texts, the Ruflo architecture and security sections, the LangGraph durable-execution page, the CAMEL memory and tools pages; record versions or commits when a comparison is actually run.
+
+## 7. Remaining gap
+Per-statement section links are **not yet provided**: only entry pages are linked in §1. They are to be added when each statement is re-read directly; until then no statement of §2 should be quoted as verified.

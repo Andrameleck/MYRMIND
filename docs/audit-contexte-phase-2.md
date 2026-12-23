@@ -1,5 +1,7 @@
 # Audit du contexte transmis aux modèles (préalable à la phase 2)
 
+> **Document daté (20 décembre 2026).** Les chiffres et la cartographie décrivent le moteur de cette date ; ils ne valent pas pour 0.6.x sans nouvelle mesure. Conservé tel quel.
+
 20 décembre 2026. **Audit seulement** : aucun code du moteur modifié, aucune issue créée, aucun appel réel. Il s'appuie sur les 19 journaux du banc, les mesures de la phase 1 (#5, #6, #7, #8), le code de construction des prompts (`adapters/agent.mjs`, `core/context.mjs`, `core/runtime.mjs`, `strategies/`) et les documents fondateurs CORE et ADAPTIVE (`docs/models/`). HydroSim n'est utilisé que comme **scénario** de mesure, jamais comme cible fonctionnelle. Scripts reproductibles : `scripts/audit/journals-input.py` (journaux, lecture seule) et `scripts/audit/prompt-by-action.mjs` (composition exacte par action, faux client).
 
 ## 1. Sources, et ce qu'elles permettent

@@ -1,5 +1,7 @@
 # MYRMIND : les quatre modes
 
+> **Statut : document de conception daté (14 décembre 2026), partiellement dépassé.** Il décrit une cible, pas le code actuel : plusieurs éléments (la « reine » du Hive, le forum, le chef d'équipe) ne correspondent plus à l'implémentation, où le Hive n'a ni reine ni orchestrateur permanent (voir `strategies/hive/index.mjs`). Pour l'état courant : [architecture](architecture.md) et le code. Conservé pour l'histoire des décisions ; non modifié sur le fond.
+
 Définitions arrêtées le 14 décembre 2026. Elles décrivent la cible, pas le code actuel : rien de ceci n'est encore fait, sauf mention contraire.
 
 ## Vue d'ensemble

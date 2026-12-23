@@ -26,4 +26,6 @@ Les documents de ce dossier qui ne sont pas encore rangés dans `connaissance/` 
 
 **Phase 2 (économies de tokens).** [audit du contexte transmis aux modèles](audit-contexte-phase-2.md) : constats chiffrés, cartographie, candidates classées par bénéfice, risque et coût.
 
-**Bilans et plans encore actifs.** [plan d'intégration cognitive](plan-integration-cognitive.md), [feuille de route](roadmap.md), [revue de cohérence des stratégies](revue-coherence-strategies.md), [matrice de parité](matrice-parite.md), [bilan SOLO, DELEGATION, registre](bilan-solo-delegation-registre.md), [bilan de la version expérimentale](bilan-version-experimentale.md).
+**Bilans et plans encore actifs.** [plan d'intégration cognitive](plan-integration-cognitive.md), [revue de cohérence des stratégies](revue-coherence-strategies.md), [matrice de parité](matrice-parite.md), [bilan SOLO, DELEGATION, registre](bilan-solo-delegation-registre.md), [bilan de la version expérimentale](bilan-version-experimentale.md).
+
+**Historiques conservés (ne décrivent pas l'état courant).** [feuille de route des options non implémentées](roadmap.md), [les quatre modes, implémentation d'origine](historique/modes.md), [conception des modes du 14 décembre 2026](conception-modes.md), [audit ADAPTIVE sur 0.4.0](audit-adaptive.md), [matrice de conformité sur 0.4.0](matrice-conformite-adaptive.md).

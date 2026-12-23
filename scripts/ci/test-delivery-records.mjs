@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { buildRecord, eventRecord, writeRecord, validateRecord, validateSet, contentSha256, archiveSha256, recordId, BUILD_JSON, readRecords } from '../delivery/records.mjs'
+import { buildRecord, eventRecord, writeRecord, validateRecord, validateSet, verifyArtifact, isRealDate, RESERVED, contentSha256, archiveSha256, recordId, BUILD_JSON, readRecords } from '../delivery/records.mjs'
 import { readZip } from '../delivery/zip.mjs'
 
 const sha = b => createHash('sha256').update(b).digest('hex')
@@ -50,7 +50,7 @@ test('the content hash follows the method: lines of "sha256␠␠path", sorted b
 
 test('a duplicated or invalid path fails; the variant without build.json differs from the full hash and is named', () => {
   assert.throws(() => contentSha256(readZip(zip([['a', '1'], ['a', '2']]))), /duplicate/)
-  for (const bad of ['../x', '/x', 'a//b', './a', 'a\\b']) assert.throws(() => contentSha256(readZip(zip([[bad, '1']]))), /invalid path/, bad)
+  for (const bad of ['../x', '/x', 'a//b', './a', 'a/./b', 'a/../b', 'a\\b', 'a\nb', 'a\u0000b', 'C:x']) assert.throws(() => contentSha256(readZip(zip([[bad, '1']]))), /zip: /, JSON.stringify(bad))
   const r = buildRecord({ archive: zip(files()), now: NOW })
   assert.notEqual(r.content.sha256, r.contentWithoutBuildJson.sha256)
   assert.equal(r.contentWithoutBuildJson.algorithm, 'content-v1-without-build-json'); assert.deepEqual(r.contentWithoutBuildJson.excluded, [BUILD_JSON])
@@ -102,4 +102,121 @@ test('the command line: hash and check work, and check fails on an altered recor
   const h = JSON.parse(run('hash', arc).stdout); assert.equal(h.archiveSha256, sha(readFileSync(arc)))
   const out = join(dir, 'records'); assert.equal(run('build', arc, '--dir', out).status, 0); assert.equal(run('check', out).status, 0)
   const f = join(out, readRecords(out)[0].file); writeFileSync(f, readFileSync(f, 'utf8').replace('1.2.3', '1.2.4')); assert.equal(run('check', out).status, 1)
+})
+
+// ---- negative tests of the reader: every archive it can not interpret is refused with a message, never guessed ----
+const CD = b => b.readUInt32LE(b.length - 22 + 16)            // offset of the central directory (no archive comment in test archives)
+const patched = (b, fn) => { const c = Buffer.from(b); fn(c, CD(c), c.length - 22); return c }
+const refuses = (b, re) => assert.throws(() => readZip(b), re)
+const two = () => zip([['a.txt', 'alpha', 0], ['b.txt', 'beta'.repeat(50), 8]])
+
+test('zip reader: truncated, empty and trailing-garbage archives are refused', () => {
+  const b = two()
+  refuses(Buffer.alloc(0), /too short/); refuses(b.subarray(0, b.length - 5), /end of central directory|truncated/); refuses(b.subarray(0, 40), /end of central directory|too short/)
+  refuses(Buffer.concat([b, Buffer.from('junk')]), /end of central directory/)
+  refuses(Buffer.concat([Buffer.from('x'), Buffer.alloc(30)]), /end of central directory/)
+})
+
+test('zip reader: ZIP64, multi-disk, encryption and unknown methods are refused', () => {
+  refuses(patched(two(), (c, cd, e) => c.writeUInt16LE(0xffff, e + 10)), /ZIP64/)
+  refuses(patched(two(), (c, cd, e) => c.writeUInt32LE(0xffffffff, e + 16)), /ZIP64/)
+  refuses(patched(two(), (c, cd, e) => c.writeUInt16LE(1, e + 4)), /multi-disk/)
+  refuses(patched(two(), (c, cd) => c.writeUInt16LE(c.readUInt16LE(cd + 8) | 1, cd + 8)), /encrypted/)
+  refuses(patched(two(), (c, cd) => c.writeUInt16LE(c.readUInt16LE(cd + 8) | 0x40, cd + 8)), /encrypted/)
+  refuses(patched(two(), (c, cd) => c.writeUInt16LE(12, cd + 10)), /unsupported compression/)
+  refuses(patched(two(), (c, cd) => c.writeUInt16LE(1, cd + 34)), /multi-disk/)
+})
+
+test('zip reader: inconsistent structures are refused (counts, offsets, sizes, CRC, local headers, overlaps)', () => {
+  refuses(patched(two(), (c, cd, e) => { c.writeUInt16LE(3, e + 8); c.writeUInt16LE(3, e + 10) }), /bad central directory|outside the directory/)
+  refuses(patched(two(), (c, cd, e) => { c.writeUInt16LE(1, e + 8); c.writeUInt16LE(1, e + 10) }), /accounts for/)
+  refuses(patched(two(), (c, cd, e) => c.writeUInt32LE(cd + 7, e + 16)), /does not end where/)
+  refuses(patched(two(), (c, cd) => c.writeUInt32LE((c.readUInt32LE(cd + 16) ^ 1) >>> 0, cd + 16)), /CRC-32/)
+  refuses(patched(two(), (c, cd) => c.writeUInt32LE(2, cd + 24)), /size mismatch|inflate|different sizes/)
+  refuses(patched(two(), (c, cd) => c.writeUInt32LE(1e9, cd + 42)), /truncated|bad local header/)
+  refuses(patched(two(), (c, cd) => c.writeUInt32LE(c.readUInt32LE(cd + 20) + 100000, cd + 20)), /outside the file|different sizes/)
+  refuses(patched(two(), (c, cd) => { const second = cd + 46 + 5; c.writeUInt32LE(0, second + 42) }), /disagrees|overlapping/)
+  refuses(patched(two(), (c) => { c.writeUInt16LE(8, 8) }), /disagrees/)                                      // local header method differs from the central one
+  refuses(patched(two(), (c) => { c[30] = 'z'.charCodeAt(0) }), /disagrees/)                                   // local name differs
+})
+
+test('zip reader: duplicate entries, bad names and encodings are refused', () => {
+  refuses(zip([['a', '1', 0], ['a', '2', 0]]), /duplicate entry/)
+  for (const bad of ['', '/', './', '../', 'a//b', '.', '..']) if (bad) assert.throws(() => readZip(zip([[bad, '1', 0]])), /zip: /, JSON.stringify(bad))
+  refuses(patched(zip([['é.txt', 'x', 0]]), (c, cd) => { c.writeUInt16LE(0, cd + 8); c.writeUInt16LE(0, 6) }), /legacy code page|not flagged UTF-8/)
+  refuses(patched(zip([['abcd', 'x', 0]]), (c, cd) => { c[30] = 0xff; c[cd + 46] = 0xff }), /valid UTF-8|disagrees/)
+  const ok = zip([['é/ü.txt', 'x', 0]]); assert.equal(readZip(ok)[0].name, 'é/ü.txt')
+})
+
+test('zip reader: an archive comment is allowed, a signature inside it is not mistaken for the end record', () => {
+  const b = zip([['a', '1', 0]]); const comment = Buffer.concat([Buffer.from([0x50, 0x4b, 0x05, 0x06]), Buffer.alloc(18, 0xff)]); const withComment = Buffer.concat([b, comment])
+  withComment.writeUInt16LE(comment.length, b.length - 2)
+  assert.deepEqual(readZip(withComment).map(e => e.name), ['a'])
+})
+
+test('zip reader: declared sizes above the limits are refused before any inflation', () => {
+  refuses(patched(two(), (c, cd) => c.writeUInt32LE(0x40000000, cd + 24)), /larger than|different sizes/)
+  const big = patched(zip([['a', 'x'.repeat(100), 8]]), (c, cd) => c.writeUInt32LE(3, cd + 24))
+  refuses(big, /inflate|size mismatch/)
+})
+
+test('content hash: control characters and an NFC collision are refused (no ambiguity in the line format)', () => {
+  assert.throws(() => contentSha256([{ name: 'a\nb', data: Buffer.from('x'), directory: false }]), /invalid path/)
+  assert.throws(() => contentSha256([{ name: 'é', data: Buffer.from('1'), directory: false }, { name: 'e\u0301', data: Buffer.from('2'), directory: false }]), /duplicate/)
+  assert.throws(() => contentSha256([{ name: 'a/./b', data: Buffer.from('x'), directory: false }]), /invalid path/)
+})
+
+// ---- negative tests of the records ----
+test('details cannot redefine a structural field', () => {
+  const b = buildRecord({ archive: zip(files()), now: NOW })
+  for (const k of RESERVED) assert.throws(() => eventRecord({ kind: 'verify', archiveSha256: b.artifact.archiveSha256, now: NOW, details: { matches: true, method: 'm', [k]: 'x' } }), /structural field/, k)
+  assert.throws(() => eventRecord({ kind: 'verify', archiveSha256: b.artifact.archiveSha256, now: NOW, details: [] }), /object/)
+  const e = eventRecord({ kind: 'verify', archiveSha256: b.artifact.archiveSha256, now: NOW, details: { matches: true, method: 'm' } })
+  assert.equal(e.kind, 'verify'); assert.equal(e.createdAt, NOW); assert.deepEqual(validateRecord(e), [])
+})
+
+test('validation: real dates, exact fields, coherent counts and lists, unknown fields', () => {
+  for (const d of ['2026-02-30T10:00:00Z', '2026-13-01T10:00:00Z', '2026-12-23T25:00:00Z', '2026-12-23', 'yesterday']) assert.equal(isRealDate(d), false, d)
+  assert.equal(isRealDate('2026-12-23T10:00:00Z'), true); assert.equal(isRealDate('2028-02-29T00:00:00Z'), true); assert.equal(isRealDate('2027-02-29T00:00:00Z'), false)
+  const r = buildRecord({ archive: zip(files()), now: NOW })
+  const reseal = o => { const { id, ...b } = o; return { ...b, id: recordId(b) } }       // a forged record with a consistent identifier: only the structural checks can refuse it
+  assert.match(validateRecord(reseal({ ...r, createdAt: '2026-02-30T00:00:00Z' })).join(), /createdAt/)
+  assert.match(validateRecord(reseal({ ...r, extra: 1 })).join(), /extra: not a field/)
+  assert.match(validateRecord(reseal({ ...r, archive: { ...r.archive, entries: r.archive.entries + 1 } })).join(), /archive.entries/)
+  assert.match(validateRecord(reseal({ ...r, contentWithoutBuildJson: { ...r.contentWithoutBuildJson, files: 99 } })).join(), /one less/)
+  assert.match(validateRecord(reseal({ ...r, contentWithoutBuildJson: { ...r.contentWithoutBuildJson, excluded: [BUILD_JSON, 'extension/package.json'] } })).join(), /excluded/)
+  assert.match(validateRecord(reseal({ ...r, contentWithoutBuildJson: { ...r.contentWithoutBuildJson, sha256: r.content.sha256 } })).join(), /can not be equal/)
+  assert.match(validateRecord(reseal({ ...r, archive: { ...r.archive, file: '/home/x/a.vsix' } })).join(), /bare file name/)
+  assert.match(validateRecord(reseal({ ...r, buildJson: { ...r.buildJson, value: { ...r.buildJson.value, version: '9.9.9' } } })).join(), /buildJson: version/)
+  assert.match(validateRecord(reseal({ ...r, declared: 'tests passed' })).join(), /declared/)
+  assert.match(validateRecord({ ...r, id: 'XYZ' }).join(), /id: 16 hex/)
+})
+
+test('validation of a set: identifiers, file names, versions, dates, one build per archive', () => {
+  const b = buildRecord({ archive: zip(files()), now: NOW })
+  const ev = (kind, details, now = NOW) => eventRecord({ kind, archiveSha256: b.artifact.archiveSha256, now, details })
+  const inst = ev('install', { installedVersion: '1.2.3', client: 'code 1', userData: { unchanged: true } })
+  assert.match(validateSet([b, b]).join(), /duplicate identifier|second build/)
+  assert.match(validateSet([b, inst], [fileNameOf0(b), 'install-0000000000000000.json']).join(), /does not match the record/)
+  assert.deepEqual(validateSet([b, inst], [`build-${b.id}.json`, `install-${inst.id}.json`]), [])
+  assert.match(validateSet([b, ev('install', { installedVersion: '1.2.3', client: 'c', userData: { unchanged: true } }, '2026-12-01T00:00:00Z')]).join(), /before its build/)
+  assert.match(validateSet([b, ev('publish', { channel: 'm', authorisation: 'x', publishedVersion: '9.9.9' })]).join(), /published version/)
+})
+const fileNameOf0 = r => `${r.kind}-${r.id}.json`
+
+test('artifact verification recomputes what the record states; it says nothing about provenance', () => {
+  const arc = zip(files()), r = buildRecord({ archive: arc, file: 'a.vsix', now: NOW })
+  assert.deepEqual(verifyArtifact(r, arc), [])
+  assert.match(verifyArtifact(r, zip(files(buildJson({ commit: 'b'.repeat(40) })))).join(), /differs/)
+  assert.match(verifyArtifact(r, zip([...files(), ['extra.txt', 'x']])).join(), /differs/)
+  assert.match(verifyArtifact(r, arc.subarray(0, 50)).join(), /can not be read/)
+  assert.match(verifyArtifact({ ...r, version: '9.9.9' }, arc).join(), /version/)
+  assert.match(verifyArtifact({ kind: 'install' }, arc).join(), /build record/)
+})
+
+test('the historical VSIX archives, when present beside the repository, still yield the recorded fingerprints (skipped when absent)', { skip: !process.env.MYRMIND_HISTORICAL_VSIX }, () => {
+  for (const [file, expected] of JSON.parse(process.env.MYRMIND_HISTORICAL_VSIX)) {
+    const arc = readFileSync(file); const e = readZip(arc)
+    assert.equal(archiveSha256(arc), expected.archive); assert.equal(contentSha256(e, [BUILD_JSON]).sha256, expected.withoutBuild)
+  }
 })

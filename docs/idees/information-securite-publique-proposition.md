@@ -1,73 +1,76 @@
 # #61 — Information publique de sécurité : proposition, `SECURITY.md` et options pour la version distribuée
 
-Statut : **proposition pour validation**. Rien n'est publié ; aucun fichier racine (`SECURITY.md`, README) n'est modifié ; **aucune action sur le Marketplace**. Sources : F0 (`securite-identifiants-61-f0.md`), F1 (`securite-identifiants-61-f1.md`), F1b (`securite-identifiants-61-f1b-resultats.md`), investigations D0 (`investigations-documentaires-d0.md`), `strategie-documentation-versionnee-et-publication.md`.
+Statut : **proposition documentée**, corrigée après examen. Rien n'est publié ; aucun fichier racine (`SECURITY.md`, README) n'est modifié ; **aucune action sur le Marketplace**. Sources : F0 (`securite-identifiants-61-f0.md`), F1 (`securite-identifiants-61-f1.md`), F1b (`securite-identifiants-61-f1b-resultats.md`), investigations D0 (`investigations-documentaires-d0.md`), `strategie-documentation-versionnee-et-publication.md`.
 
 ## 1. Ce qui peut être dit, et avec quelle force
 
 | Rubrique | Énoncé proposé | Niveau |
 |---|---|---|
-| Périmètre de #61 | Lorsqu'un client d'abonnement (Claude Code, Codex) est autorisé à utiliser ses propres outils (modalités **hybrid** et **native**, niveaux `auto` et `full`), les outils lancés par le client peuvent, dans l'architecture actuelle, se trouver dans la même enceinte et sous la même identité que lui. | observé (F0) |
-| Observations | Avec un **client de substitution** et des **sentinelles** (aucun identifiant réel), 264 cellules ont été mesurées (F0) : lecture, copie, affichage, liste et **écriture** du fichier de connexion du client, lecture de l'environnement et de la ligne de commande du client par `/proc` étaient **possibles** pour un outil ; `/proc/<client>/mem` et `ptrace` étaient refusés **sur cet hôte** (cause probable non vérifiée : `ptrace_scope`). | observé, un hôte, un client de substitution |
-| Absence de fuite réelle | **Aucune fuite d'identifiant réel n'a été observée** : les expériences n'ont utilisé aucun identifiant réel ni compte ; on ne peut donc rien dire d'une fuite chez un utilisateur, ni dans un sens ni dans l'autre. | factuel |
-| Clients réels | Les clients réels, sans compte ni réseau, ne sont pas silencieux sur le réseau et lisent leur fichier de connexion dès les commandes d'état (F1b). Le comportement **dans une session connectée réelle n'a pas été évalué**. | observé (F1b) / non évalué |
-| Prototypes | Des prototypes de séparation (S2b, S2c, S2d) ferment les voies mesurées sur le client de substitution (F1) ; **ils ne sont pas intégrés** à MYRMIND. | observé, non livré |
-| Limite des garanties actuelles | `managed` ne donne **pas** une garantie générale de sécurité : c'est la modalité où les clients n'ont pas d'outils propres (à confirmer dans un client réel, non vérifié par F0). L'absence d'accès direct au réseau externe n'exclut pas la transmission par le canal autorisé vers le fournisseur. La copie privée n'est pas une isolation complète. | conception / non vérifié |
-| Précautions raisonnables | Garder le niveau **Managed access** (défaut) tant que vous n'avez pas besoin des outils d'un client ; ne pas élever le niveau sur un poste ou un compte dont l'exposition serait grave ; utiliser un compte et un abonnement dédiés aux essais ; ne pas laisser le projet contenir de secrets ; révoquer/renouveler la connexion d'un client si un doute apparaît ; ne pas y voir un avis de sécurité sur le client lui-même. | recommandation |
-| Investigations en cours | Choix d'une architecture de séparation (S2b/S2c/S2d) : non décidé ; évaluation en session réelle : non autorisée à ce jour ; publication de correctifs : non décidée. | état |
+| Périmètre de #61 | Lorsqu'un client d'abonnement (Claude Code, Codex) est autorisé à utiliser ses propres outils (modalités **hybrid** et **native**), les outils lancés par le client peuvent, dans l'architecture actuelle, se trouver dans la même enceinte et sous la même identité que lui. | observé (F0, client de substitution) |
+| Sentinelles, client de substitution | 264 cellules mesurées (F0) avec des secrets **sentinelles** : lecture, copie, affichage, liste et **écriture** du fichier de connexion du client, lecture de son environnement et de sa ligne de commande par `/proc` étaient **possibles** pour un outil ; `/proc/<client>/mem` et `ptrace` étaient refusés **sur cet hôte** (cause probable non vérifiée : `ptrace_scope`). | observé, un hôte |
+| Clients réels non authentifiés | Sans compte ni réseau, les clients réels tentent des accès réseau et lisent leur fichier de connexion dès les commandes d'état (F1b, versions Codex 0.172.0 et Claude Code 2.1.332). | observé, dans l'enceinte seulement |
+| Session réelle | Le comportement **dans une session connectée réelle n'a pas été évalué**. Les expériences n'ont volontairement utilisé **aucun identifiant réel** : l'absence de fuite réelle observée n'est **pas** une preuve d'absence de risque. | non évalué |
+| Prototypes de séparation (F1, client de substitution, cet hôte) | **S2a** (enceintes imbriquées) : non réalisable sur l'hôte testé (création d'espace de noms refusée) ; **S2b** (enceinte d'outil distincte sous superviseur) : ferme les voies mesurées *dans le périmètre du prototype*, sans valeur de garantie générale ; **S2c** (Landlock sur l'outil) : ferme les voies de fichier et de réseau évaluées, avec des résultats qui dépendent des restrictions retenues ; **S2d** (confinement natif de Codex) : **laisse des voies résiduelles** (la lecture du fichier d'identifiants reste possible). **Aucun de ces prototypes n'est intégré** à la version distribuée. | observé, non livré |
+| Limite de `managed` | `managed` (clients sans outils propres) n'est **pas** une garantie générale de sécurité ; son effet dans un client réel n'a pas été vérifié par F0. L'absence d'accès direct au réseau externe n'exclut pas la transmission par le canal autorisé vers le fournisseur ; la copie privée n'est pas une isolation complète. | conception / non vérifié |
+| Précautions raisonnables | Garder le niveau le plus restrictif (défaut) tant que les outils d'un client ne sont pas nécessaires ; ne pas élever le niveau sur un poste ou un compte dont l'exposition serait grave ; préférer un compte et un abonnement dédiés ; ne pas laisser de secrets dans les projets ; renouveler la connexion d'un client en cas de doute. | recommandation |
+| Investigations en cours | choix d'une architecture de séparation, évaluation en session avec un fournisseur simulé (étude de faisabilité), séparation par identité système (F2, protocole à valider). | état |
 
-À ne pas écrire : « sécurisé », « aucune fuite possible », « corrigé » ; ni que `managed` garantit la sécurité ; ni que les autres versions publiées sont exposées de la même façon (seule la 0.6.0 a été reproduite ; les versions antérieures n'ont pas été testées).
+À ne pas écrire : « sécurisé », « corrigé », « aucun risque » ; que `managed` garantit la sécurité ; que d'autres versions que la 0.6.0 sont exposées (ou non) de la même façon (seule la 0.6.0 a été reproduite).
 
-## 2. Proposition de `SECURITY.md` (texte à valider ; en anglais, convention d'un dépôt public)
+### Noms des niveaux selon la version
+- **0.6.0 (distribuée)** : « Project only », « Approve for me », « Full access » ; le texte de « Full access » (« No sandbox, no approval… ») **ne décrit pas** l'architecture actuelle et celui du consentement ne mentionne pas #61.
+- **0.6.1 (livraison locale, non publiée)** : « Managed access », « Hybrid access allowed », « Native access allowed » (mêmes identifiants `project`, `auto`, `full`).
+L'avertissement public nomme les deux jeux de noms tant que la 0.6.0 reste la version distribuée.
 
-Le canal de signalement **n'est pas inventé** : l'état actuel du dépôt est « signalement privé de vulnérabilité » **désactivé** (vérifié par l'API GitHub, lecture seule). Le mainteneur doit choisir : (a) activer cette fonction du dépôt (réglage que je ne modifie pas), (b) indiquer une adresse qu'il désigne lui-même, (c) n'indiquer que le suivi public. Le texte ci-dessous laisse l'emplacement vide.
+## 2. Avertissement public (texte concis proposé, en anglais)
+
+> **Known limit on credentials (issue #61).** MYRMIND lets you run Claude Code or Codex with their own tools (permission levels *Approve for me* / *Full access* in 0.6.0; *Hybrid access allowed* / *Native access allowed* from 0.6.1). In tests with a stand-in client and synthetic secrets, a tool started by the client could read and modify the client's login file and read its environment. Real, unauthenticated Claude Code and Codex clients were also observed attempting network access. What happens in a real signed-in session has **not** been evaluated, and the tests deliberately used no real credential, so the absence of an observed leak is not evidence that there is no risk. Separation prototypes exist; none is part of MYRMIND. The default level (*Project only* / *Managed access*) gives clients no tools, which is not a general guarantee of safety. Until this is resolved: keep the default level unless you need a client's own tools, do not raise it on a machine or account whose exposure would be serious, keep secrets out of the projects you open, and renew a client's login if in doubt. The sandbox has no direct external network access, but data can still travel through the authorised channel to your provider; the private project copy is not a full isolation.
+
+Emplacements possibles (non modifiés ici) : README racine, `SECURITY.md`, CHANGELOG ; la page de la galerie reprend le README embarqué : y figurer exigerait une nouvelle publication, décision distincte.
+
+## 3. `SECURITY.md` : signalement privé via GitHub
+
+État vérifié (API, lecture seule) : le signalement privé de vulnérabilités est **désactivé** sur le dépôt. Je ne modifie aucun réglage du dépôt.
+
+**Comment le mainteneur l'active** : sur GitHub, dépôt `Andrameleck/MYRMIND` → *Settings* → section *Security* (selon l'interface : *Code security* ou *Advanced Security*) → *Private vulnerability reporting* → *Enable*. Les signalements arrivent alors dans l'onglet *Security* → *Advisories*, où les échanges restent privés ; le mainteneur peut y préparer un correctif avant divulgation. L'intitulé exact des menus peut varier : à confirmer à l'écran.
+
+**Politique finale** : n'est intégrée **qu'après confirmation de l'activation** ; aucun canal fictif, indisponible ou à compléter ne sera publié. Texte prêt à intégrer (le lien utilise la page standard de GitHub, valable une fois la fonction active) :
 
 ```markdown
 # Security policy
 
-MYRMIND is a VS Code extension that runs AI clients and models for you. Please read the known limits below before raising the permission level.
+MYRMIND is an experimental project maintained by one person. Please read the known limit below before raising the permission level.
 
 ## Reporting a vulnerability
 
-[TO BE DECIDED BY THE MAINTAINER: the private channel to use (for example GitHub's private vulnerability reporting, once enabled, or an address the maintainer designates). Until then, do not publish credentials or exploit details in a public issue.]
+Use GitHub's private vulnerability reporting: open the repository's **Security** tab and choose **Report a vulnerability**. Please do not open a public issue for a vulnerability and do not post credentials or tokens anywhere.
 
-Please include: the MYRMIND version, your operating system, the client (Claude Code or Codex) and its version, the permission level, and the steps to reproduce. Use synthetic data; never send real credentials, tokens or private projects.
+Include: the MYRMIND version, your operating system, the client (Claude Code or Codex) and its version, the permission level, and steps to reproduce. Use synthetic data only.
 
-## Scope and known limit (issue #61)
+This is a best-effort project. I will try to acknowledge reports, but I cannot promise response or fix times, and I cannot offer a support commitment.
 
-When a client of your subscription (Claude Code, Codex) is allowed to use its own tools (**Hybrid access allowed** or **Native access allowed**), the tools it starts can, in the current architecture, run in the same sandbox and under the same identity as the client. In tests with a stand-in client and synthetic secrets, such a tool could read, copy and modify the client's login file and read the client's environment. Whether this happens in a real signed-in session has **not** been evaluated. Separation prototypes exist but are **not part of MYRMIND**. **No leak of real credentials has been observed**; no real credential was used in these tests.
+## Known limit (issue #61)
 
-**Managed access** (the default) gives clients no tools of their own. It is not a general guarantee of safety.
-
-## What MYRMIND does not promise
-
-- The sandbox has no direct access to the external network, but data can still travel through the authorised channel to your model provider.
-- The private copy of a project is not a full isolation.
-- MYRMIND's checks on changes are application checks; they do not establish that a change is correct or safe.
-
-## Reasonable precautions
-
-Keep the default level unless you need a client's own tools; do not raise it on a machine or an account whose exposure would be serious; keep secrets out of the projects you open; renew a client's login if you have doubts.
+[the public warning of the section above]
 
 ## Supported versions
 
-[TO BE DECIDED BY THE MAINTAINER.]
+Only the latest version on the default development line receives fixes, on a best-effort basis. Older versions, including those already published in the VS Code Marketplace, are not maintained. Security-relevant changes are noted in the CHANGELOG.
 ```
 
-## 3. Options pour la version actuellement distribuée (0.6.0, galerie publique, 19 versions, 0.6.0 du 22 décembre 2026)
+La « politique de versions prises en charge » ci-dessus est volontairement réaliste (un mainteneur, projet expérimental, aucun délai promis) ; à ajuster par le mainteneur.
 
-Faits : niveau par défaut `project` (managed seul) ; élever le niveau demande un consentement dont le texte de la 0.6.0 **ne mentionne pas** #61 ; la page de la galerie reprend le README embarqué dans le VSIX, donc **un avertissement dans la galerie exige une nouvelle publication** ; seule la 0.6.0 a été reproduite pour F0 ; la procédure de publication des 0.5.x–0.6.0 est inconnue (voir la stratégie de publication).
+## 4. Options pour la version actuellement distribuée (0.6.0, galerie publique)
 
-| Option | Avantages | Risques / limites | Conséquences |
-|---|---|---|---|
-| **A. Maintenir avec avertissement** (SECURITY.md, README du dépôt, CHANGELOG) | immédiat, réversible, sans action sur la galerie, honnête | l'avertissement n'atteint pas ceux qui n'ouvrent que la galerie ou l'extension ; ne change rien au logiciel installé | à faire quel que soit le reste ; ne suffit pas seul si l'exposition est jugée sérieuse |
-| **B. Correction locale puis publication future** (0.6.1 : textes #82 + consentement avec la limite ; éventuellement l'intégration d'une séparation après décision) | l'avertissement atteint l'utilisateur au moment du consentement ; publication seulement sur autorisation | les textes ne corrigent pas la voie ; intégrer une séparation est un chantier fonctionnel (non autorisé, F2–F4 suspendues) ; délai | #82 est déjà préparée (0.6.1) ; la publication reste une décision distincte |
-| **C. Restreindre les modalités concernées** (hybrid/native désactivées par défaut même aux niveaux élevés, ou derrière une confirmation par usage) | réduit l'exposition sans attendre une architecture | changement de comportement du moteur (non autorisé aujourd'hui) ; retire une capacité aux utilisateurs ; à concevoir et tester | exige une décision explicite et une version fonctionnelle |
-| **D. Retrait temporaire de la galerie** | arrête de nouvelles installations | n'enlève pas les installations existantes ; rupture de confiance et de mises à jour ; les conditions exactes (dépublication, versions masquées) sont **à vérifier dans la documentation de la plateforme avant toute décision** ; disproportionné au regard des observations (sentinelles, client de substitution, aucune fuite réelle) | non recommandé à ce stade ; décision du mainteneur uniquement |
+Faits : niveau par défaut `project` (aucun outil de client) ; le consentement de la 0.6.0 n'évoque pas #61 ; la galerie reprend le README embarqué, donc tout avertissement dans la galerie exige une nouvelle publication ; seule la 0.6.0 a été reproduite ; la procédure de publication des 0.5.x–0.6.0 est inconnue ; le nombre d'utilisateurs concernés n'est pas connu (non relevé).
 
-**Évaluation** (sans décision) : A est nécessaire et sans coût ; B est le prolongement naturel de #82 ; C et D ne sont justifiées que si une évaluation en session réelle montrait une exposition effective — ce que rien n'établit aujourd'hui. Aucune de ces actions n'est exécutée par cette proposition, et aucune n'agit sur le Marketplace.
+Critères : gravité potentielle (identifiants d'abonnement : élevée si la voie était exploitable en session réelle, ce qui n'est pas établi) ; plausibilité de l'exposition (exige que l'utilisateur élève le niveau, puis qu'un modèle exécute des outils dans une session réelle ; non évaluée) ; incertitude (grande : session réelle non évaluée) ; exposition par défaut (faible : le défaut est `project`) ; possibilités de réduction ; réversibilité ; coût fonctionnel.
 
-## 4. Prochaines décisions demandées au mainteneur
+| Option | Réduction du risque | Réversibilité | Coût fonctionnel / autre | Remarques |
+|---|---|---|---|---|
+| **A. Information publique** (SECURITY.md, README du dépôt, CHANGELOG) | informe ceux qui lisent le dépôt ; n'atteint ni la galerie ni le logiciel installé | totale | non nul : attire l'attention sur la limite, peut inquiéter ; engage le projet sur ce qu'il affirme | à faire ; ce n'est pas une action « sans conséquence » |
+| **B. Correctif des textes (0.6.1) puis publication ultérieure** | l'avertissement atteint l'utilisateur au moment d'élever le niveau ; ne ferme pas la voie | une publication est difficilement retirable des machines | décision de publication distincte | #87 prépare la version ; la publication n'est pas décidée |
+| **C. Restreindre les modalités concernées** (par exemple hybrid/native désactivées par défaut ou confirmées à chaque usage) | réduit l'exposition de ceux qui élèvent le niveau | réversible par une version ultérieure | retire une capacité ; modifie le moteur ; à concevoir et tester | non décidée |
+| **D. Retrait temporaire de la galerie** | arrête de nouvelles installations ; n'enlève pas les installations existantes | à vérifier dans la documentation de la plateforme avant décision | rupture de disponibilité et de confiance ; conditions exactes non établies | **n'est pas écarté** ; on ne peut pas le juger disproportionné sur la seule absence de fuite observée : l'absence d'identifiant réel dans les expériences rend cette absence peu informative |
 
-1. Canal de signalement à indiquer (ou activation du signalement privé du dépôt).
-2. Accord sur la formulation de la §1 (en particulier « aucune fuite réelle observée »).
-3. Si accord : une PR distincte ajoute `SECURITY.md` et un renvoi dans le README (documentation seule, pas de nouvelle version).
+Aucune décision de retrait, de restriction ou de publication n'est prise dans cette phase. La décision se fera sur les critères ci-dessus, avec l'état de l'étude du fournisseur simulé.

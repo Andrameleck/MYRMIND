@@ -35,7 +35,7 @@ Three things are kept apart: the **canonical representation** (claims, evidence,
 - **Not implemented**: semantic or vector search, learned ranking, any evaluation of retrieval quality (precision or recall have not been measured).
 
 ## 4. Foundations and adaptation
-Shared memory, retrieval and provenance are inspired, according to the founding documents, by external-memory and provenance work (Park et al. 2023; Lewis et al. 2020; Packer et al. 2023; W3C PROV-DM; Qian et al. 2024), which the founding documents say "inspire it" without prescribing the MYRMIND model. These sources are at *metadata* level here (see [scientific-matrix.md](scientific-matrix.md)). The status rules above are **engineering choices**; there is no probabilistic belief model. "Validated" means "a review with a qualified method exists", **not** "true".
+Shared memory, retrieval and provenance are inspired, according to the founding documents, by external-memory and provenance work (Park et al. 2023; Lewis et al. 2020; Packer et al. 2023; W3C PROV-DM; Qian et al. 2024), which the founding documents say "inspire it" without prescribing the MYRMIND model. These sources are at *metadata* level or, for Lewis, Park, Packer and PROV-DM, at *partial-reading* level (see [scientific-matrix.md](scientific-matrix.md) and [bibliography-notes.md](bibliography-notes.md): they establish what those works describe, not properties of MYRMIND). The status rules above are **engineering choices**; there is no probabilistic belief model. "Validated" means "a review with a qualified method exists", **not** "true".
 
 ## 5. Parameters
 Strength table (3/3/2/2/1), text limit 2000, `reviewAfter` (a claim can be marked for review), candidate-promotion rule at mission close. Not calibrated; fixed in code.

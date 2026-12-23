@@ -23,7 +23,7 @@ test('every entry has author, title, year, an identifier and a consultation leve
   for (const { key, fields } of entries) {
     for (const f of ['author', 'title', 'year', 'note']) if (!fields[f]) bad.push(`${key}: no ${f}`)
     if (!fields.doi && !fields.eprint && !fields.howpublished) bad.push(`${key}: no identifier`)
-    if (fields.note && !/consultation: (F|A|M|B|N)\b/.test(fields.note)) bad.push(`${key}: no consultation level`)
+    if (fields.note && !/consultation: (F|A|M|B|N|P)\b/.test(fields.note)) bad.push(`${key}: no consultation level`)
     if (fields.doi && !/^10\.\d{4,9}\/\S+$/.test(fields.doi)) bad.push(`${key}: malformed doi`)
     if (fields.eprint && !/^\d{4}\.\d{4,5}$/.test(fields.eprint)) bad.push(`${key}: malformed arXiv id`)
     if (fields.year && !/^(19|20)\d\d$/.test(fields.year)) bad.push(`${key}: malformed year`)

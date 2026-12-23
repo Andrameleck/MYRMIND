@@ -11,6 +11,7 @@ Status: **provisional, 2026-12-23**. These files are the research base for the f
 | [scientific-matrix.md](scientific-matrix.md) | component × mechanism × source × code correspondence × evidence level × limits |
 | [core.md](core.md), [solo.md](solo.md), [delegation.md](delegation.md), [team.md](team.md), [hive.md](hive.md), [knowledge-engine.md](knowledge-engine.md), [adaptive.md](adaptive.md), [bench.md](bench.md) | reference pages per component (problem, principles, foundations, formalisms, parameters, limits, code and tests, results, perspectives) |
 | [related-projects.md](related-projects.md) | related projects, without ranking |
+| [documentation-status.md](documentation-status.md) | state of D0–D8, canonical page of each component, maintenance rule |
 | [gaps-and-plans.md](gaps-and-plans.md) | scientific gaps, open questions, and the preparatory outlines of D3 and D4 |
 
 Offline structural check: `node --test scripts/ci/test-bibliography.mjs` (keys, required fields, identifier formats, duplicates, the citations written as an at-sign key in square brackets in these pages). It does not say that a source supports a claim.

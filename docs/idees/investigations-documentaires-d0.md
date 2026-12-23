@@ -151,6 +151,7 @@ Distinctions à tenir : *version fonctionnelle* (0.6.0) ≠ *commit source* (`ed
 | `publish.yml` et `docs/publication.md` ont été introduits le **21 déc. 2026** dans le même commit `4c0ba51` (« Marketplace publication by hand only… ») ; la règle correspondante d'AGENTS.md est de la même date | `git log --follow` |
 | `publish.yml` existe sur `dev` ; il **n'existe pas sur `main`**, branche par défaut ; le seul workflow enregistré dans GitHub est `test` ; aucune exécution de `publish` n'est listée | API GitHub Actions |
 | `docs/publication.md` exige que `publish.yml` soit sur `main` pour que GitHub propose son lancement | texte |
+| Le CHANGELOG de 0.6.0 dit : « La publication publique n'est pas autorisée par cette version (#61) », alors que la galerie liste 0.6.0 comme publique : **contradiction documentaire** à signaler, non tranchée ici | `CHANGELOG.md`, galerie |
 | Les versions 0.1.0 à 0.4.1 sont **antérieures** à cette règle (10 à 19 déc.) ; les versions 0.5.1 à 0.6.0 (22 déc.) lui sont **postérieures** | dates de la galerie |
 
 Conclusions permises : les publications antérieures au 21 déc. ne relèvent pas de cette règle ; pour 0.5.x–0.6.0, **aucune exécution de `publish.yml` n'est retrouvée**. **La procédure réelle utilisée pour 0.5.x et 0.6.0 est inconnue** : elle n'est pas établie par ce qui est consultable, et aucune responsabilité n'est attribuée. Un journal de la galerie ou du compte d'éditeur la préciserait ; il n'a pas été consulté (aucune connexion à un compte).

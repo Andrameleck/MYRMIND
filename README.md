@@ -1,11 +1,13 @@
 <p align="center"><img src="docs/logo.svg" width="128" alt="MYRMIND"></p>
 <h1 align="center">MYRMIND</h1>
-<p align="center"><i>Exploring how AI agents work better together.</i></p>
+<p align="center"><i>Exploring when, how, and whether AI agents should work together.</i></p>
 
-MYRMIND is an open-source **multi-agent orchestration extension** for VS Code. It runs and compares four
-organisations of AI agents (Solo, Delegation, Team, Hive) built from the models you declare: subscriptions, paid or free
-APIs, local servers. The organisation of the agents, their communication and the allocation of resources are treated as
-variables to study, not as settled good practice.
+**MYRMIND is an open-source, provider-independent tool for orchestrating agents powered by large language models (LLMs).**
+It is a VS Code extension that runs and compares four organisations of agents (Solo, Delegation, Team, Hive) on one deterministic
+engine, using the models you declare: subscriptions, paid or free APIs, local servers. How agents are organised, how they communicate
+and how resources are allocated are treated as variables to study, not as settled good practice. Improving *cognitive efficiency*
+(the value produced for the resources spent) is a **research objective, not a demonstrated benefit**: the best organisation for a task
+may be a single agent, or a deterministic procedure with no model call at all.
 
 > **Status.** Experimental engineering project. No controlled benchmark has compared the modes in quality or cost, so no
 > mode is known to be better than another. The published research is mixed ([science.md](docs/science.md)); the
@@ -73,6 +75,9 @@ yours ([configuration.md](docs/configuration.md#your-own-skills)).
 | [docs/installation.md](docs/installation.md) | Marketplace and repository install, accounts, historical identifiers |
 | [docs/science.md](docs/science.md) | research for and against, links to MYRMIND's mechanisms, references |
 | [docs/benchmark.md](docs/benchmark.md) | hypotheses, protocol, confounders, available results |
+| [docs/user/faq.md](docs/user/faq.md), [docs/user/glossary.md](docs/user/glossary.md), [docs/user/limits.md](docs/user/limits.md) | questions, vocabulary, and what MYRMIND does not do or has not shown |
+| [docs/science/](docs/science/README.md) | reference pages per component (CORE, SOLO, DELEGATION, TEAM, HIVE, Knowledge Engine, ADAPTIVE, BENCH), formalisms, sources, experiments |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | how to contribute: branches, tests, documentation, versions |
 | [docs/roadmap.md](docs/roadmap.md) | **historical** list of unimplemented options, kept for reference |
 
 ## Repository layout

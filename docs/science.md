@@ -1,23 +1,29 @@
-# Research basis and limits
+# Scientific documentation
 
-MYRMIND compares organisations of LLM agents. No controlled comparison of its four modes is available, and no cited study evaluated MYRMIND. The literature below motivates hypotheses; it does not establish a preferred mode. This is a focused selection, not a systematic review. See the [benchmark protocol](benchmark.md) for experiments and [modes](historique/modes.md) for implemented behaviour.
+MYRMIND compares organisations of LLM agents and mechanisms for using their resources better. **No controlled comparison of its four organisations is available, and no cited study evaluated MYRMIND.** The literature motivates hypotheses; it does not establish a preferred organisation. This page is the entry point to the current scientific documents; the references and the verification of each source are in [docs/science/](science/README.md).
 
-## Concepts and their implementation
+## Where to read what
 
-The distinction between an executable rule and a prompt instruction matters more than the biological metaphor. La Malfa et al. [22] caution against applying multi-agent terminology without specifying agency, environments and coordination.
+| Need | Document | Level |
+|---|---|---|
+| What MYRMIND is, how CORE and the four organisations fit together | [organisations/README.md](organisations/README.md) | educational, with the general schema |
+| HIVE: problem, principle, science, implementation, experiments | [organisations/hive.md](organisations/hive.md) | educational → scientific → technical → experimental |
+| HIVE mapped to files, functions, events and tests | [technique/hive.md](technique/hive.md) | technical |
+| Every implemented equation, its parameters and their status | [science/parametres-et-formalismes.md](science/parametres-et-formalismes.md) | scientific (formalisms) |
+| Schemas and mathematical graphs, with their reproducible source | [schemas/](schemas/README.md) | all |
+| Bibliography, verification method, consultation levels, founding documents | [science/](science/README.md) | scientific |
+| Component × mechanism × source matrix | [science/scientific-matrix.md](science/scientific-matrix.md) | scientific |
+| Related projects (first reading, no ranking) | [science/related-projects.md](science/related-projects.md) | scientific |
+| Experimental protocol and confounders | [benchmark.md](benchmark.md) | experimental |
+| The earlier page, which described the retired architecture | [historique/science-ancienne-architecture.md](historique/science-ancienne-architecture.md) | historical |
 
-| Concept | Representation in MYRMIND | Difference or limit | Testable hypothesis |
-|---|---|---|---|
-| Hierarchical coordination | Delegation assigns work through an orchestrator; Team adds grades and direct communication | Most choices of decomposition and review follow prompts; an orchestrator remains in Hive | Does central arbitration reduce integration failures enough to pay for its calls? |
-| Blackboard [12, 14] | Shared forum, spec and tickets in Team/Hive | No general controller activates specialists from arbitrary board content; Hive assigns the next eligible queued task | Do shared records reduce repeated investigation? Requires a memory ablation |
-| Stigmergy [16] | Hive observes file changes and exposes relevant traces on tool calls | File observation uses metadata, not semantic analysis; direct messages and central arbitration remain | Does exposing relevant changes prevent duplicate or conflicting work? Requires a trace ablation |
-| Cognitive stigmergy [17] | Agents deliberately read and update symbolic artifacts: findings, dead ends, tickets | These are engineered records, not evidence of emergent intelligence | Do explicit records improve recovery when an agent changes? |
-| Transient markers [18] | File changes can mark discoveries/dead ends as faded | No time decay. The exception compares trace authorship with the inferred task owner, not the actual writer; another agent can reinforce a trace | Does fading reduce reliance on obsolete claims without hiding useful ones? |
-| Shared external memory [13] | Specs, tickets and a short lessons file survive agents | No trained memory, similarity retrieval or measured learning; relevance and truth are not guaranteed | Does retained memory help a fixed task sequence compared with reset memory? |
-| Model routing [11] | Orchestrator selects from model profiles; Hive queue uses declared model tiers | No trained router or empirical allocation optimiser; provider diversity does not establish model diversity | Does profile-based allocation beat a fixed model at matched resources? |
-| Independent validation [1, 2] | Hive requires a different declared checker name; Team requests cross-provider review in its policy | Checker names are not authenticated; another agent may use the same model. A declared command is not executed by the server; a pass does not prove correctness | Does independent checking catch more defects than self-review with tests? |
+SOLO, DELEGATION, TEAM, the Knowledge Engine and ADAPTIVE will follow the same structure; until then their state is in [science/scientific-matrix.md](science/scientific-matrix.md) and in the [founding documents](models/).
 
-Implementation anchors: `claimable`, `sense`, `evolve`, `check` in `forum/hive.mjs` *(code retiré avec l'ancienne architecture)*, `forum_team` and board records in `forum/server.mjs` *(code retiré avec l'ancienne architecture)*, model profiles and tiers in `lib/config.js` *(code retiré avec l'ancienne architecture)*, and the [enforcement table](architecture.md#enforced-or-asked). The [mode diagrams](historique/modes.md) describe these mechanisms without implying their effectiveness.
+## Reading rules
+
+- A constant is not an optimal value. Parameters are classified as scientific concept, formalism, adaptation, parameter, engineering choice, hypothesis, observation or validation.
+- A source is cited for a *concept*, not for a formula or a value, unless the passage was read and is named. Consultation levels: **F** full text read for the relevant passages, **A** abstract or record, **M** metadata only, **B** industrial article read, **N** not consulted. A scientific section is never finalised on levels M or N alone.
+- Resemblance is not lineage: a conceptual correspondence is not an attested inspiration.
 
 ## Findings and counterevidence
 
@@ -43,9 +49,7 @@ Anthropic's company report [5] describes a research system improving an internal
 
 ## What remains a hypothesis
 
-MYRMIND has no measured quality, latency or token advantage for any mode. Shared memory may preserve mistakes; direct messages may spread them; independent reviewers may share blind spots. More agents can add interference. The [protocol](benchmark.md#confounders) therefore compares complete modes first and reserves causal claims about memory, traces or hierarchy for controlled ablations.
-
-Personality and tone are presentation features. No source consulted here establishes that they improve results. Character counts, debate thresholds, tier mappings and advisory team sizes are engineering choices, not values derived from these papers. Token minimisation is an objective in instructions, not a validated optimiser.
+MYRMIND has no measured quality, latency or token advantage for any organisation. Shared memory may preserve mistakes; direct messages may spread them; independent reviewers may share blind spots. More agents can add interference, and the mechanisms may as well lead to using a single agent or a deterministic procedure. The [experimental protocol](benchmark.md#confounders) lists what must be controlled. Personality and tone are presentation features; no source consulted establishes that they improve results.
 
 ## References
 

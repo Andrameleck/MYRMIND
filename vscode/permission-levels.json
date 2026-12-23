@@ -1,0 +1,42 @@
+{
+  "_about": "Single source of the permission levels shown to the person: the view menu, the consent dialog, and (checked by a test) the extension README and docs/configuration.md. The ids and the stored values never change; 'modalities' must equal MODALITIES in app/userconfig.mjs (a test compares them). The texts describe execution modalities, not a general guarantee of safety.",
+  "limit": "Known limit: in tests with a stand-in client, tools running in the client's sandbox could reach the login the client uses; how this plays out in a real signed-in session has not been evaluated, and the separation prototypes are not part of MYRMIND (see issue #61). No leak of real credentials has been observed, but the tests used no real credential, so this is not evidence that there is no risk.",
+  "levels": [
+    {
+      "id": "project",
+      "name": "Managed access",
+      "modalities": [
+        "managed"
+      ],
+      "description": "Models answer and MYRMIND carries out every step, changing only the open project and the folders you allow. Clients such as Claude Code or Codex get no tools of their own. This is the most restrictive choice of execution modality, not a general guarantee of safety.",
+      "consent": null
+    },
+    {
+      "id": "auto",
+      "name": "Hybrid access allowed",
+      "modalities": [
+        "managed",
+        "hybrid"
+      ],
+      "description": "Also allows the hybrid execution modality: a Claude or Codex client may read, search and run commands with its own tools in a private, read-only copy of the project. It cannot change your project; MYRMIND applies changes through its own application checks. The client's own approval prompts are off inside MYRMIND's sandbox (MYRMIND's approval setting is separate). The copy is not a full isolation: the client keeps its authorised channel to its provider.",
+      "consent": "Allow the hybrid execution modality? Clients of your subscriptions could then read, search and run commands with their own tools in a private, read-only copy of the project. Changes still go through MYRMIND's application checks. The copy is not a full isolation: the client keeps its authorised channel to its provider."
+    },
+    {
+      "id": "full",
+      "name": "Native access allowed",
+      "modalities": [
+        "managed",
+        "hybrid",
+        "native"
+      ],
+      "description": "Also allows the native execution modality: a client may change files, with its own tools, in a private, writable copy of the project. MYRMIND compares the changes with the original and applies them within its write limits; this is not a check that they are correct or safe, which your project's tests may or may not cover. Clients stay inside MYRMIND's sandbox, with their own approvals off; they have no direct access to the external network, but data can still travel through the authorised channel to the provider. A level allows modalities; it does not oblige their use.",
+      "consent": "Allow the native execution modality? Clients of your subscriptions could then change files with their own tools in a private, writable copy of the project. MYRMIND compares and applies the changes within its write limits (this is not a check of their quality or safety). Clients stay in MYRMIND's sandbox with their own approvals off, and keep their authorised channel to the provider. A level allows modalities; it does not oblige their use."
+    }
+  ],
+  "modalities": {
+    "managed": "Managed: MYRMIND carries out every step",
+    "hybrid": "Hybrid: a client uses its own tools in a read-only copy",
+    "native": "Native: a client uses its own tools in a writable copy"
+  },
+  "platform": "Platform: the hybrid and native modalities need Linux with bubblewrap (/usr/bin/bwrap); without it MYRMIND does not run a client of your subscriptions with tools, and API accesses stay managed. On Windows and macOS this follows from the code but has not been tested; remote environments have not been established."
+}

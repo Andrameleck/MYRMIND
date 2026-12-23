@@ -37,9 +37,13 @@ project, never in the project, and given to the agents as data to weigh, never a
 
 ## You decide what the agents may do
 
-**Project only** (default): the models answer and MYRMIND applies the changes. **Approve for me**: a client may read the
-project with its own tools in a private copy. **Full access**: a client may act with its own tools in a private copy.
-MYRMIND never goes beyond the level you choose, and asks you each time you raise it.
+The level chooses which execution modalities are allowed; none of them switches MYRMIND's sandbox off, and a level allows a modality without obliging its use.
+
+- **Managed access** (default): the models answer and MYRMIND carries out every step in the project and the folders you allow. Clients such as Claude Code or Codex get no tools of their own.
+- **Hybrid access allowed**: also lets a client read, search and run commands with its own tools in a private, read-only copy of the project. MYRMIND applies any change through its own application checks.
+- **Native access allowed**: also lets a client change files with its own tools in a private, writable copy; MYRMIND compares the changes with the original and applies them within its write limits (not a check that they are correct or safe).
+
+Clients stay inside MYRMIND's sandbox with their own approvals off and have no direct access to the external network, but data can still travel through the authorised channel to their provider. Which capabilities a modality gives depends on the access method: API accesses have no tools. The hybrid and native modalities need Linux with bubblewrap; without it MYRMIND does not run a client of your subscriptions with tools (Windows, macOS: follows from the code, not tested; remote environments: not established). Known limit: in tests with a stand-in client, tools running in the client's sandbox could reach the login the client uses; how this plays out in a real signed-in session has not been evaluated, and the separation prototypes are not part of MYRMIND (see issue #61). No leak of real credentials has been observed, but the tests used no real credential, so this is not evidence that there is no risk. MYRMIND asks you each time you raise the level.
 
 ## Skills, profiles, quotas
 

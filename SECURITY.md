@@ -12,7 +12,11 @@ MYRMIND is an experimental project maintained by one person. This page says how 
 
 **The default level** (*Project only* / *Managed access*) gives clients no tools of their own. This is **not** a general guarantee of safety: data can still travel to your provider through the authorised channel, and the private copy of the project is not a full isolation.
 
-**Reasonable precautions for now.** Keep the default level unless you need a client's own tools; do not raise it on a machine or an account whose exposure would be serious; prefer a dedicated account or subscription; keep secrets out of the projects you open; renew a client's login if in doubt.
+**Reasonable precautions for now.** None of these is a guarantee.
+- Keep the default level unless you need a client's own tools, and do not raise it on a machine or an account whose exposure would be serious.
+- Keep secrets out of the projects you open.
+- A **dedicated account or subscription** may reduce the extent of the consequences of an exposure; it does not prevent one.
+- If you suspect that a credential was exposed, these are **different actions**, to be taken according to the provider's own documented procedure: renew the client's login; revoke the sessions; revoke or rotate the keys; review the account's recent activity. Logging in again does **not** necessarily invalidate earlier credentials, and this page does not say which action suits which provider.
 
 **State of the investigation.** Experiments on how to separate the client's credentials from its tools are done with stand-in clients; the study of a simulated provider (preliminary results on the API path only) and of separation by system identity (not run) are in preparation. No fix is claimed. Details: [docs/idees/](docs/idees/securite-identifiants-61-f1b-resultats.md) (French).
 

@@ -25,21 +25,25 @@ Les chemins déjà référencés sont **préservés** : les anciennes pages devi
 
 **Sources de vérité** : le code fait foi pour le comportement implémenté ; le lexique pour la terminologie ; la documentation scientifique pour motivations et hypothèses ; les résultats expérimentaux pour les observations ; la page des limites synthétise. Plusieurs sources techniques peuvent coexister si leurs relations sont dites ; une constante dans le code ne suffit pas à documenter un comportement.
 
-## 3. Conventions de statut (capacités)
+## 3. Conventions de statut (capacités) : une matrice, pas un statut unique
 
-| Statut | Sens | Exigence |
-|---|---|---|
-| **Implémenté** | présent dans le code et couvert par un test | renvoi test |
-| **Implémenté, non validé en réel** | testé avec simulation, jamais avec le service réel | dire lequel |
-| **Expérimental** | disponible, sans bénéfice démontré | résultats ou « aucun » |
-| **Partiel** | une partie du périmètre | périmètre écrit |
-| **Non implémenté** | proposé | jamais décrit au présent |
-| **Non évalué** | comportement non établi | jamais traité comme sûr |
-| **Historique** | décrit l'état d'une version passée | version et date |
+Un statut unique est ambigu : une capacité peut être partiellement implémentée, expérimentale, désactivée par défaut **et** non évaluée avec des modèles réels. Chaque capacité est décrite sur des **dimensions indépendantes** :
+
+| Dimension | Valeurs indicatives |
+|---|---|
+| État d'implémentation | absent · partiel · présent · historique |
+| État d'activation | non applicable · désactivé par défaut · activé par défaut · à la demande |
+| Couverture de tests | aucune · simulée (modèle de substitution) · automatique complète · avec service réel |
+| Niveau de validation | non évalué · observé ponctuellement · validé dans un périmètre écrit |
+| Niveau de preuve | affirmation · conception · argument architectural · observation expérimentale · démonstration (au sens d'un résultat répliqué dans son périmètre) |
+| Périmètre | organisation, plateforme, client, modèle, conditions |
+| Limitations | texte libre, obligatoire dès que la validation n'est pas « validé » |
+
+« Expérimental », « partiel » et « non évalué » ne s'excluent pas : ce sont des valeurs de dimensions différentes. « Implémenté » ne signifie pas « testé » ; ce sont deux colonnes. Une cellule non examinée est marquée **NE**. La [matrice provisoire](capabilities-matrix-draft.md) applique ces colonnes ; elle n'est pas exhaustive.
 
 ## 4. Page « Capacités et limites » (structure)
 
-1. Ce que MYRMIND fait aujourd'hui (tableau : capacité · statut · version · source).
+1. Ce que MYRMIND fait aujourd'hui : la [matrice provisoire](capabilities-matrix-draft.md) (implémentation · activation · tests · validation · périmètre · limites · source).
 2. Ce qu'il ne fait pas (constructeur d'organisations, bac à sable universel, garantie d'économie).
 3. Plateformes (Linux + bubblewrap pour les clients ; API : tous systèmes — à vérifier).
 4. Sécurité : frontières établies maintenant ; routes ouvertes (#61) ; non évalué.
@@ -52,19 +56,28 @@ Les chemins déjà référencés sont **préservés** : les anciennes pages devi
 
 Titre et définition → devise → ce que c'est / ce que ce n'est pas → trois dimensions → démarrage (installation, première mission) → les quatre organisations (schéma + tableau) → capacités et limites (renvoi) → sécurité en bref (sans garantie absolue) → science et résultats (renvoi, avertissement) → documentation (index, lexique, FAQ) → contribuer → licence.
 
-## 6. Avertissement scientifique (proposition)
+## 6. Avertissement scientifique (proposition, anglais)
 
-> MYRMIND est un outil d'étude autant que d'usage. Les organisations qu'il propose résultent d'hypothèses de recherche ; aucune n'a démontré un avantage de qualité ou de jetons. Les résultats expérimentaux publiés sont limités à leurs conditions, y compris les résultats négatifs ; ils ne valent pas au-delà. Les références citées sont un point de départ, non une revue exhaustive.
+> **What MYRMIND is, and what it is not yet shown to be.** MYRMIND is a tool you can use to orchestrate agents powered by language models. Some of its mechanisms are also objects of study: they come from research hypotheses and are evaluated as such.
+>
+> Some observations and specific results exist, each valid within its stated conditions, including negative ones. What has **not** been demonstrated is a general superiority of any organisation, a systematic improvement in quality, a token saving that holds across contexts, or an efficiency independent of the task and the model. Nothing here should be read as a promise of any of these.
+>
+> The references cited are a starting point, not an exhaustive review. Where a statement is a design choice, a hypothesis, an internal observation or a behaviour of the software, the documentation says which.
 
-## 7. FAQ (structure d'abord)
+Version française, pour la relecture : MYRMIND est un outil utilisable ; certains de ses mécanismes sont aussi des objets d'étude. Des observations ponctuelles existent, dans leur périmètre, y compris négatives ; ne sont pas démontrées une supériorité générale, une amélioration systématique, une économie de jetons généralisable ni une efficacité indépendante du contexte.
 
-Qu'est-ce que MYRMIND ? · En quoi diffère-t-il d'un autre outil multi-agents ? (sans affirmation de supériorité ni d'absence de fonctionnalité chez un tiers) · Faut-il un abonnement ou une clé ? · Quelle organisation choisir ? · Qu'est-ce qu'ADAPTIVE ? · Mes identifiants sont-ils en sécurité ? (réponse bornée par #61) · Que signifie le niveau `full` ? · Le budget est-il un plafond ? · Quelles plateformes ? · Où sont mes données ? · Comment reproduire une expérience ?
+## 7. FAQ (structure d'abord ; réponses après D2–D5)
+
+Qu'est-ce que MYRMIND ? · Pourquoi développer MYRMIND alors que d'autres outils existent ? · MYRMIND est-il meilleur que Ruflo ? (réponse : aucune comparaison de supériorité ; renvoi à la page des projets apparentés) · MYRMIND est-il un framework ? · Peut-on créer sa propre organisation ? (non : quatre organisations ; pas de constructeur) · Plusieurs agents sont-ils toujours préférables ? · HIVE est-il meilleur que TEAM ? · MYRMIND économise-t-il réellement des jetons ? · Pourquoi utiliser parfois un modèle plus performant ? · Pourquoi privilégier certaines opérations déterministes ? · Tous les fournisseurs sont-ils compatibles ? · Que signifie une validation scientifique dans le contexte de MYRMIND ? · Que se passe-t-il lorsqu'une hypothèse est invalidée ? · Faut-il un abonnement ou une clé ? · Quelle organisation choisir ? · Qu'est-ce qu'ADAPTIVE ? · Mes identifiants sont-ils en sécurité ? (réponse bornée par F0, F1 et #61 : voies observées ouvertes dans l'architecture actuelle avec un client de substitution ; prototype de séparation non intégré) · Que signifie le niveau `full` ? · Le budget est-il un plafond ? · Quelles plateformes ? · Où sont mes données ? · Comment reproduire une expérience ?
 
 ## 8. Convention graphique
 
 Formes par rôle : modèle = rectangle arrondi bleu ; programme ou fichier = rectangle vert ; utilisateur = orange ; état partagé = gris. Flèche pleine = message ou transmission directe ; **flèche pointillée = coordination indirecte par l'état partagé** ; trait vert épais = règle imposée par le moteur. Légende dans chaque schéma ; l'information ne repose **jamais sur la couleur seule** (forme, trait, libellé) ; contrastes vérifiés en clair et en sombre (`prefers-color-scheme`) ; marquage **courant / conceptuel / futur** ; titre et description accessibles dans le SVG (`<title>`, `<desc>`) ; sources versionnées et **génération reproductible** (`scripts/docs/schemas.mjs`) ; rendu GitHub à vérifier ; schémas d'organisations sans échelle de performance ; courbes théoriques étiquetées « théorique », issues des équations implémentées, sans donnée de performance inventée ; schémas de sécurité limités aux frontières établies, S2b et S2c séparés (prototypes expérimentaux), routes F0 et limites ouvertes visibles.
 
-**Premier schéma fourni pour valider le style** : [organisations.svg](schemas/organisations.svg) (HIVE sans reine, coordination indirecte ; TEAM avec hiérarchie et échanges ; DELEGATION avec mandats et sous-agents indépendants ; SOLO avec vérification, sans sous-agent inventé ; moteur commun en bandeau). Les 11 autres schémas visés restent à produire après validation du style.
+**Schémas fournis pour valider le style** (générés par `scripts/docs/schemas.mjs`, un seul fichier, deux sorties) :
+- [organisations.svg](schemas/organisations.svg) : entrée utilisateur commune aux quatre organisations ; panneaux 2×2 pour rester lisibles à largeur réduite ; formes distinctes pour agent, composant déterministe, opération cognitive, tâche/mandat, état partagé, utilisateur ; **HIVE** avec deux flèches par agent (perception de l'état, puis action qui le modifie) et signaux présentés comme non-messages ; **TEAM** avec échanges dans les deux sens et attribution, arbitrage, état partagé et vérification distingués ; **DELEGATION** avec mandats, sous-agents, dépendance facultative, intégration, indépendance *organisationnelle* et non sécuritaire, délégation facultative ; **SOLO** avec vérifications déterministes « si définies » et revue cognitive « si demandée », sans sous-agent ; nombres d'agents illustratifs (DELEGATION : au plus quatre, d'après les règles du moteur) ; bandeau du moteur partageant les responsabilités : règles d'admissibilité, régulation des ressources, mécanismes déterministes, preuves, journal, dimensionnement de la population HIVE ; les agents choisissent leur action dans ce cadre.
+- [agent-model-provider.svg](schemas/agent-model-provider.svg) : un agent n'est pas un modèle ; l'activation mobilise une ressource cognitive (modèle atteint par un moyen d'accès d'un fournisseur) ; le moteur réserve le budget avant l'appel et règle après.
+Vérifications faites : rendu clair (PNG), thème sombre par `prefers-color-scheme` (feuille de style, rendu GitHub à confirmer à la fusion), rendu à 450 px, texte alternatif `<title>`/`<desc>`, régénération identique. Les 10 autres schémas visés restent à produire après validation du style ; les schémas conservent le statut **provisoire**.
 
 ## 9. Contrôles documentaires (préparation, rien d'implémenté)
 

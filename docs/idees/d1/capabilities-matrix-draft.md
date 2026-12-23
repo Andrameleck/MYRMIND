@@ -1,0 +1,29 @@
+# Capabilities and limitations — provisional matrix (D1)
+
+> **Provisional, incomplete.** First version built from what D0, F0, F1 and the corrected investigations established. It is **not** a verification of every capability: rows marked *not evaluated* (NE) are to be examined in D3, D4 or D5. No capability is described as validated unless the cell says so and cites its source. A capability can be partial, experimental, off by default and unvalidated with real models all at once: the columns are independent.
+
+Columns: **Implementation** (what exists in the code) · **Activation** (default and how to change it) · **Tests** (automatic coverage, and whether a real service was involved) · **Experimental validation** (observations, with their scope) · **Scope** · **Limits** · **Source**.
+
+| Capability | Implementation | Activation | Tests | Experimental validation | Scope | Limits | Source |
+|---|---|---|---|---|---|---|---|
+| SOLO organisation | implemented (one decision unit, `strategies/rules.mjs`) | selectable | simulator, CI, no real model | NE for quality gain | one agent; checks when defined | no check guaranteed for every task | code, `docs/architecture.md` |
+| DELEGATION | implemented (orchestrator, mandates, ≤ 4 sub-agents) | selectable | simulator, CI | NE | independent sub-agents; not a security isolation | may be skipped by the orchestrator | `rules.mjs` |
+| TEAM | implemented (posts, messages, arbitration) | selectable | simulator, CI | NE | one orchestrator, members | | `rules.mjs`, `strategies/team/` |
+| HIVE | implemented (no queen; engine sizes the population; signals, receptivity, softmax choice) | selectable | simulator, CI; liveness characterised with a stand-in model | liveness corrected **within that experimental scope** (0.5.6–0.5.7); no benefit shown | stand-in model only | not validated with real models | `strategies/hive/`, `docs/connaissance/vivacite-hive.md`, CHANGELOG |
+| Cognition policy `rules / adaptive / always` | implemented | default `adaptive` for team, hive, delegation | CI | NE | decides who organises | `adaptive` here ≠ ADAPTIVE | `myrmind.cognition` |
+| Resource selection policy `first / fixed / multi / adaptive` | implemented | default `first` | CI | none recorded | ranks admissible resources | `adaptive` = smoothed success rate; not tied to ADAPTIVE states; no demonstrated benefit | `core/routing.mjs`, investigations § 2 |
+| ADAPTIVE `context`, `selection`, `differential` | implemented, instrumented | **off by default**; `observe`/`on` per mission | CI | no saving demonstrated; probe 1A negative for block order on the tested path; the two others NE | per mission | none recommended in `on` by default | CHANGELOG 0.6.0, `core/adaptive.mjs` |
+| ADAPTIVE `routing` | **not implemented** (`implemented: false`) | — | — | — | — | the `routing.policy` heuristic is a separate thing | `core/adaptive.mjs` |
+| Execution modalities `managed / hybrid / native` | implemented | by permission level and `myrmind.modality` | CI (stand-ins) | real client sessions: NE | clients: private copy; API: managed only | native clients run with their own protections bypassed inside the sandbox | `adapters/`, investigations § 1 |
+| Permission levels `project / auto / full` | implemented (choose admissible modalities) | default `project` | `test-userconfig.mjs` | — | selects modalities, does not remove confinement | UI text of `full` contradicts the code (to correct) | `app/userconfig.mjs`, investigations § 1 |
+| Client sandbox (bubblewrap) | implemented | automatic where available | Linux CI | F0/F1 with a stand-in client | Linux + bubblewrap only | other systems: clients refuse to start; userns-restricted hosts NE | `adapters/sandbox.mjs`, investigations § 1.5 |
+| Credential isolation from client tools | **not guaranteed** | — | F0 (264 cells), F1 (1,380 cells) with sentinels and a stand-in client | F0: routes **open** in the current architecture; F1: a **prototype** (S2b) closed the routes it tested | stand-in client | real clients NE; prototype not integrated | F0/F1 reports, #61 |
+| Network from the sandbox | no direct external access; one authorised channel to a restricted proxy | automatic | F0/F1 | a sentinel reached the authorised destination in the tested set-up | tested routes | an authorised channel can carry data; real destinations NE | investigations § 1.4 |
+| API access, 4 protocols | implemented (`openai-completions`, `openai-responses`, `anthropic-messages`, `google-generative-ai`) | by configuration | simulated server per protocol | **no validation with real services documented** | no tools; managed | `docs/configuration.md` still says otherwise (to fix) | `adapters/backends/openai.mjs`, `test-protocols.mjs` |
+| Subscription clients (Claude Code, Codex) | implemented | by configuration | stand-ins; two real runs of the adapter reported in the README | partial | Linux | not recently validated; Claude Code confinement NE | README, adapters |
+| Budget | implemented (reservation, settlement, stop at limit) | default 200,000 weighted tokens, 60 activations, 20 model calls | CI | — | checked before each activation | **not an absolute cap**; no financial cost computed; per-protocol provider caps differ | `core/resources.mjs`, investigations § 3 |
+| Proofs and journal | implemented | always | CI | — | per mission | | `core/` |
+| Wiki / knowledge | implemented (services) | per project | CI | quality NE | | provenance claims to be checked in D4 | `app/` |
+| VS Code extension | implemented | — | stand-in for VS Code; package test on 3 OS | young; used locally | published `andrameleck.curia` 0.6.0 | publication procedure for 0.5.x–0.6.0 unknown | investigations § 4 |
+
+**Not in this matrix, to be examined:** user-facing error and state messages, the full configuration reference, the knowledge engine in detail, benchmark infrastructure (D3–D5).

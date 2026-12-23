@@ -28,7 +28,7 @@ are kept in the configuration but not offered yet.
 | `auto` | Hybrid access allowed | managed, hybrid: a client uses its own tools in a private, read-only copy of the project |
 | `full` | Native access allowed | managed, hybrid, native: a client uses its own tools in a private, writable copy; the changes are compared with the original before they are applied |
 
-The names shown and their descriptions come from `vscode/permission-levels.json`. The limit on credentials (#61) applies as soon as client tools are allowed (`auto` and `full`).
+The names shown and their descriptions come from `vscode/permission-levels.json`. Hybrid and native need Linux with bubblewrap (`/usr/bin/bwrap`): elsewhere the clients of subscriptions are not run (by reading the code; not tested on Windows or macOS, not established for remote environments). The limit on credentials (#61) applies as soon as client tools are allowed (`auto` and `full`).
 
 An unknown level is treated as `project`. The earlier engine's levels were wider (`full` let a client act in the project
 itself); the equivalence here is deliberately stricter.

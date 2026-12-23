@@ -453,7 +453,7 @@ function renderPermissions() {
     ...permissionLevels().map(({ id, name, description }) => el('button', { className: `choice${id === 'full' ? ' danger' : ''}`, role: 'menuitemradio', ariaChecked: String(id === level), onclick: () => {
       showPermissions(false)
       if (id !== level) vscode.postMessage({ type: 'permissions', level: id })
-    } }, el('b', { textContent: `${name}${id === level ? '  ✓' : ''}` }), el('span', { className: 'dim', textContent: description }), id === 'project' ? null : el('span', { className: 'dim', textContent: state.levels.limit }))))
+    } }, el('b', { textContent: `${name}${id === level ? '  ✓' : ''}` }), el('span', { className: 'dim', textContent: description }), id === 'project' ? null : el('span', { className: 'dim', textContent: `${state.levels.platform} ${state.levels.limit}` }))))
 }
 $('perm').onclick = e => { e.stopPropagation(); showModes(false); showPermissions($('permMenu').hidden) }
 document.addEventListener('click', e => { if (!$('permMenu').contains(e.target)) showPermissions(false) })

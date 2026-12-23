@@ -114,7 +114,7 @@ test('the view: the extension activates, the page asks, and the engine answers (
     assert.equal(last('state').permissions, 'project')
     assert.equal(shown.length, 1, 'raising to auto asked once')
     assert.match(shown[0], /hybrid execution modality/); assert.match(shown[0], /read-only copy/); assert.match(shown[0], /issue #61/, 'the limit on credentials is told for auto')
-    assert.match(shown[0], /lower this level at any time/)
+    assert.match(shown[0], /lower this level at any time/); assert.match(shown[0], /Linux with bubblewrap/); assert.match(shown[0], /no real credential/)
     assert.deepEqual(last('state').levels.levels.map(l => l.id), ['project', 'auto', 'full'], 'the page receives the three levels with their texts')
     assert.deepEqual(last('state').levels.levels.map(l => l.name), ['Managed access', 'Hybrid access allowed', 'Native access allowed'])
     warnings.push('Allow')
@@ -129,7 +129,17 @@ test('the view: the extension activates, the page asks, and the engine answers (
     await send({ type: 'permissions', level: 'full' })
     assert.equal(last('state').permissions, 'full', 'the stored value is the unchanged identifier')
     assert.equal(JSON.parse(readFileSync(join(home, 'cfg', 'config.json'), 'utf8')).permissions, 'full')
-    const asked = shown.length
+    // full to auto: a narrower level, no dialog; auto to project likewise; then project straight to full asks, and a refusal keeps project
+    let asked = shown.length
+    await send({ type: 'permissions', level: 'auto' })
+    assert.equal(last('state').permissions, 'auto'); assert.equal(shown.length, asked, 'full to auto shows no dialog')
+    await send({ type: 'permissions', level: 'project' })
+    assert.equal(shown.length, asked)
+    warnings.push(undefined)
+    await send({ type: 'permissions', level: 'full' })
+    assert.equal(last('state').permissions, 'project', 'a refusal keeps the level'); assert.equal(shown.length, asked + 1, 'project to full asks')
+    assert.match(shown.at(-1), /native execution modality/)
+    asked = shown.length
     await send({ type: 'permissions', level: 'project' })
     assert.equal(last('state').permissions, 'project', 'a narrower level needs no confirmation')
     assert.equal(shown.length, asked, 'lowering the level shows no dialog')

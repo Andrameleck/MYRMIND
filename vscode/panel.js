@@ -232,7 +232,7 @@ function create(context, { engine, memory }) {
     const after = next.permissions ?? before
     if ((LEVELS[after] ?? 0) > (LEVELS[before] ?? 0)) {
       const level = LEVEL_TEXTS.levels.find(l => l.id === after)
-      const what = `${level.consent} ${LEVEL_TEXTS.limit}`
+      const what = `${level.consent} ${LEVEL_TEXTS.platform} ${LEVEL_TEXTS.limit}`
       if (await sure(`${what} You can lower this level at any time.`, 'Allow') !== 'Allow') { await refresh(); return false }
     }
     await ask({ op: 'config.save', config: next })

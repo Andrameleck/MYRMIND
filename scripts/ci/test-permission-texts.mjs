@@ -19,6 +19,15 @@ test('the levels of the texts are the levels of the engine, with the same modali
   assert.deepEqual(modalitiesOf('full'), ['managed', 'hybrid', 'native'])
 })
 
+test('the platform and the evidence wording: Linux with bubblewrap is told, untested platforms are said untested, the absence of observed leak is not offered as proof', () => {
+  assert.match(texts.platform, /Linux with bubblewrap/); assert.match(texts.platform, /not been tested/); assert.match(texts.platform, /not been established|have not been established/)
+  assert.match(texts.limit, /used no real credential/); assert.match(texts.limit, /not evidence that there is no risk/)
+  assert.match(read('vscode/README.md'), /Linux with bubblewrap/); assert.match(read('docs/configuration.md'), /bwrap/)
+  // what the code does without the sandbox: the clients refuse to run (so the text may say so)
+  for (const f of ['adapters/backends/claude.mjs', 'adapters/backends/codex.mjs']) assert.match(read(f), /needs the Linux sandbox \(bubblewrap\)/)
+  assert.match(read('adapters/sandbox.mjs'), /process\.platform === 'linux' && existsSync\('\/usr\/bin\/bwrap'\)/)
+})
+
 test('the names shown: the three decided names, short enough for the selector, distinct', () => {
   assert.deepEqual(texts.levels.map(l => l.name), ['Managed access', 'Hybrid access allowed', 'Native access allowed'])
   for (const l of texts.levels) assert.ok(l.name.length <= 28, `${l.id}: the name fits the selector`)

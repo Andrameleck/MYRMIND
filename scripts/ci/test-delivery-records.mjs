@@ -1,4 +1,5 @@
 // Delivery records (scripts/delivery/): hashes, immutability, links and refusals, on archives built in the test. No real VSIX, no network, nothing written outside a temporary directory.
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'

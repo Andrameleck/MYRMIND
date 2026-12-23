@@ -28,3 +28,14 @@ test('what the index promises is there: every section it links to is a folder of
   const index = readFileSync('docs/README.md', 'utf8')
   for (const dir of ['models', 'connaissance', 'journal', 'idees', 'historique']) assert.ok(index.includes(`(${dir}/`), `${dir} is linked from the index`)
 })
+
+test('the positioning is the same in the entry pages (README, science overview) and the efficiency claim stays a research objective', () => {
+  const sentence = 'open-source, provider-independent tool for orchestrating agents powered by large language models (LLMs)'
+  const tagline = 'Exploring when, how, and whether AI agents should work together.'
+  for (const page of ['README.md', 'docs/science/overview.md']) {
+    const s = readFileSync(page, 'utf8')
+    assert.ok(s.includes(sentence), `${page}: positioning sentence`)
+    assert.ok(s.includes(tagline), `${page}: tagline`)
+  }
+  assert.match(readFileSync('README.md', 'utf8'), /research objective, not a demonstrated benefit/)
+})

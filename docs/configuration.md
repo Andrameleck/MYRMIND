@@ -15,8 +15,7 @@ in Git:
 A **provider** is an account or a server: `codex` or `claude` (a subscription, through its client; give the account
 folder, a login of MYRMIND's own), or `openai` (any server that speaks chat/completions: OpenAI, a compatible API, a local
 server). A **model** belongs to a provider; each declared model becomes an access the agents can use. A key typed in the
-form goes to `keys.env`; the configuration and the view only ever show its name. Protocols other than chat/completions
-are kept in the configuration but not offered yet.
+form goes to `keys.env`; the configuration and the view only ever show its name. Four protocols are implemented for an API provider (`openai-completions`, `openai-responses`, `anthropic-messages`, `google-generative-ai`; the form of a provider offers the choice); an API call is text only, with no tool and no session resume. They are checked against stand-in servers, not against a real provider (see [capacites.md](capacites.md)).
 
 ## Permissions
 

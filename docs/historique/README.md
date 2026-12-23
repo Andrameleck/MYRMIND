@@ -8,4 +8,4 @@ Bilans, audits et analyses de chantiers terminés, **conservés tels quels** : i
 | [audit du retrait de l'ancienne architecture](audit-retrait-ancienne-architecture.md), [bilan du retrait](bilan-retrait-ancienne-architecture.md) | Passage à un moteur unique |
 | [bilan de la restauration de l'interface](bilan-restauration-interface.md), [bilan de l'essai de l'adaptateur de l'extension](bilan-essai-adaptateur-extension.md) | Interface et adaptateur |
 | [conditions de l'expérience 1](experience-1-conditions.md), [vérification finale (0.3.70-0.3.71)](verification-finale.md), [propositions pour les quatre organisations](propositions-organisations.md) | Expériences et versions 0.3.x |
-| [les quatre modes (description de l'implémentation d'origine, en anglais)](modes.md) | Remplacé par [les quatre modes](../conception-modes.md) |
+| [les quatre modes (description de l'implémentation d'origine, en anglais)](modes.md) | Remplacé dans l'usage par [architecture](../architecture.md) et le code ; [la conception du 14 déc.](../conception-modes.md) est elle-même un document daté, partiellement dépassé |

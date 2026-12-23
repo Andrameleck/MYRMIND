@@ -38,6 +38,9 @@ Ces règles valent pour **tout agent et tout contributeur**, quel que soit le mo
 - **Historique** : jamais de réécriture ni de suppression des commits, des PR, des tags ni des références expérimentales.
 - **Audit de maintenance** (branches, issues, milestones, labels, worktrees, stashes, tags, dépôt de banc) à chaque version majeure de développement (`X.Y.0`) et avant toute nouvelle phase de sécurité. Une maintenance sans changement fonctionnel ne justifie pas de nouvelle version.
 
+## Documentation et fonctionnel (même PR)
+Toute modification fonctionnelle qui touche un mécanisme documenté vérifie et met à jour **dans la même PR**, proportionnellement à l'ampleur du changement : la page canonique de la composante (`docs/science/documentation-status.md`), la matrice des capacités (`docs/capacites.md`), l'inventaire des paramètres et formalismes s'il est concerné, les limites et garanties affectées, et les figures si le mécanisme représenté change. Une modification mineure n'appelle aucune procédure supplémentaire ; une source lue seulement dans ses métadonnées n'est jamais citée comme établissant une propriété de MYRMIND.
+
 ## Labels
 Une issue porte normalement **une nature**, **une ou plusieurs composantes**, éventuellement **une priorité** et le drapeau `bloqué` (cause indiquée dans l'issue).
 - Nature : `type:fonctionnalité`, `type:défaut`, `type:sécurité`, `type:documentation`, `type:expérimentation`, `type:maintenance`, `type:étude`.

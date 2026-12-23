@@ -33,7 +33,7 @@ Claims about organisations (does delegation help? does a thresholded swarm?) nee
 5. A trial is not a benchmark: a single run per cell, one model, one scenario is **exploratory** and says nothing about variance.
 
 ## 4. Foundations
-Reporting and reproducibility practice in machine learning and agent evaluation (Henderson et al. 2018; Bouthillier et al. 2021; Kapoor et al. 2024) and the ODD protocol for describing simulations (Grimm et al. 2020) are candidate references, at *metadata* level; the bench does not yet follow them formally.
+Reporting and reproducibility practice in machine learning and agent evaluation (Henderson et al. 2018; Bouthillier et al. 2021; Kapoor et al. 2024) and the ODD protocol for describing simulations (Grimm et al. 2020) are candidate references, at *metadata* level except Henderson et al. 2018 and Kapoor et al. 2024, read in part (level P: motivation for repeated runs, significance reporting and cost-controlled comparison, not a required number of runs); the bench does not yet follow them formally.
 
 ## 5. Hypotheses and limits
 Confounders not controlled in the existing runs: single model, single scenario, one run per organisation, evaluator revisions between runs, sandbox issues, earlier architecture (0.3.x). Results **do not generalise** to other models, tasks or versions. The substitute provider checks the engine, **not** model behaviour.

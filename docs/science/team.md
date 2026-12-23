@@ -11,6 +11,7 @@ When work requires different specialities and accountability matters, who is sui
 3. **Assignment** by score among eligible, free members; if none is suited and room exists, a new post is created (up to `MAX_EXECUTORS` = 4); after two refusals the task is **transferred**; the orchestrator may be asked (`steer`) a bounded number of times when `cognition.team ≠ rules`.
 4. **Direct communication**: addressed messages with intents (`INFORM, ASK, REQUEST, WARN, PROPOSE, CHALLENGE, REFUTE, CONCLUDE`), ≤ 600 characters, threads of ≤ 3 participants and ≤ 6 contributions, no history dump (`core/social.mjs`).
 5. **Arbitration** of a declared trade-off: two members of different temperaments each propose and challenge; the decision is taken by the **project weights**, not the loudest voice, and the losing view is kept as **dissent**.
+6a. **Competence estimate** `q = (4d+s)/(4+n)`: a success rate smoothed by a pseudo-count of four; it can be read as a Beta posterior mean when 0 < d < 1 (see [bibliography-notes.md](bibliography-notes.md) for the conditions and what this does not show); it is a point value, not a sampled one.
 6. **Transactive directory**: `directory` lists, per member, declared, observed (counted) and estimated competence, load and excluded observations.
 
 [![TEAM organisation, communication, arbitration](../diagrams/current/team-organisation.svg)](../diagrams/current/team-organisation.svg)

@@ -436,28 +436,24 @@ function renderPicker() {
   renderPermissions()
 }
 
-// [level, name, what it means]: one setting for the orchestrator and every agent.
-const PERMISSIONS = [
-  ['project', 'Project only', 'Changes files in the open project and in the folders you allow, nowhere else. Claude agents edit files but do not run commands.'],
-  ['auto', 'Approve for me', 'Same limits. Claude and Codex agents also get their risky actions reviewed automatically, so they can run commands without asking you.'],
-  ['full', 'Full access', 'No sandbox, no approval: any command, any file of this computer, and the internet.'],
-]
+// The levels come from the extension (vscode/permission-levels.json): the same texts for the menu and the consent dialog.
+const permissionLevels = () => state.levels?.levels ?? []
 function showPermissions(open) {
   $('permMenu').hidden = !open
   $('perm').setAttribute('aria-expanded', open)
 }
 function renderPermissions() {
   const level = state.permissions ?? 'project'
-  $('permText').textContent = PERMISSIONS.find(p => p[0] === level)[1]
+  $('permText').textContent = permissionLevels().find(p => p.id === level)?.name ?? level
   $('perm').classList.toggle('danger', level === 'full')
   $('perm').disabled = state.busy
   if (state.busy) showPermissions(false)
-  if (!changed('permissions', level)) return
+  if (!changed('permissions', `${level}|${permissionLevels().length}`)) return
   $('permMenu').replaceChildren(el('div', { className: 'dim', textContent: 'What may the orchestrator and the agents do?' }),
-    ...PERMISSIONS.map(([id, name, text]) => el('button', { className: `choice${id === 'full' ? ' danger' : ''}`, role: 'menuitemradio', ariaChecked: String(id === level), onclick: () => {
+    ...permissionLevels().map(({ id, name, description }) => el('button', { className: `choice${id === 'full' ? ' danger' : ''}`, role: 'menuitemradio', ariaChecked: String(id === level), onclick: () => {
       showPermissions(false)
       if (id !== level) vscode.postMessage({ type: 'permissions', level: id })
-    } }, el('b', { textContent: `${name}${id === level ? '  ✓' : ''}` }), el('span', { className: 'dim', textContent: text }))))
+    } }, el('b', { textContent: `${name}${id === level ? '  ✓' : ''}` }), el('span', { className: 'dim', textContent: description }), id === 'project' ? null : el('span', { className: 'dim', textContent: state.levels.limit }))))
 }
 $('perm').onclick = e => { e.stopPropagation(); showModes(false); showPermissions($('permMenu').hidden) }
 document.addEventListener('click', e => { if (!$('permMenu').contains(e.target)) showPermissions(false) })
@@ -955,7 +951,7 @@ function providerCard(p) {
 }
 
 const POLICIES = [['', 'Adaptive (the router weighs each step)'], ['first', 'First declared access'], ['multi', 'Spread over several accesses'], ['fixed', 'Only the model chosen in the chat']]
-const MODALITIES = [['', 'Automatic (within the permission level)'], ['managed', 'Managed: MYRMIND carries out every step'], ['hybrid', 'Hybrid: a client may read the project'], ['native', 'Native: a client acts with its own tools']]
+const MODALITIES = [['', 'Automatic (within the permission level)'], ['managed', 'Managed: MYRMIND carries out every step'], ['hybrid', 'Hybrid: a client uses its own tools in a read-only copy'], ['native', 'Native: a client uses its own tools in a writable copy']]
 function renderExecution() {
   const o = state.config?.orchestrator ?? {}
   const pick = (list, value, key) => { const s = el('select', {}, ...list.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === (value ?? '') }))); s.onchange = () => vscode.postMessage({ type: 'execution', [key]: s.value }); return s }

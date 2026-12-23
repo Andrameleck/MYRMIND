@@ -68,6 +68,7 @@ test('the view: the extension activates, the page asks, and the engine answers (
   const handlers = {}
   const answers = ['Autoriser']
   const warnings = []
+  const shown = []
   const errors = []
   let approvalChoice = null
   const config = (section) => ({ get: (k) => k === 'root' ? root : undefined, inspect: k => k === 'approval' && approvalChoice ? { globalValue: approvalChoice } : undefined })
@@ -76,7 +77,7 @@ test('the view: the extension activates, the page asks, and the engine answers (
   let provider
   const fakeVscode = {
     Uri, ViewColumn: { One: 1 }, ConfigurationTarget: { Global: 1 },
-    window: { showInformationMessage: async () => answers.shift(), showWarningMessage: async () => warnings.shift(), showErrorMessage: async m => { errors.push(m) }, registerWebviewViewProvider: (id, p) => { provider = p; return { dispose() {} } }, createWebviewPanel: () => ({ webview, reveal() {}, onDidDispose() {} }), activeTextEditor: null },
+    window: { showInformationMessage: async () => answers.shift(), showWarningMessage: async m => { shown.push(m); return warnings.shift() }, showErrorMessage: async m => { errors.push(m) }, registerWebviewViewProvider: (id, p) => { provider = p; return { dispose() {} } }, createWebviewPanel: () => ({ webview, reveal() {}, onDidDispose() {} }), activeTextEditor: null },
     workspace: { workspaceFolders: [{ uri: { fsPath: project } }], isTrusted: true, getConfiguration: config, getWorkspaceFolder: () => null, createFileSystemWatcher: () => ({ dispose() {}, onDidCreate: () => ({ dispose() {} }), onDidChange: () => ({ dispose() {} }), onDidDelete: () => ({ dispose() {} }) }) },
     commands: { registerCommand: () => ({ dispose() {} }) }, env: { clipboard: {}, openExternal() {} },
   }
@@ -111,11 +112,27 @@ test('the view: the extension activates, the page asks, and the engine answers (
     warnings.push(undefined)
     await send({ type: 'permissions', level: 'auto' })
     assert.equal(last('state').permissions, 'project')
+    assert.equal(shown.length, 1, 'raising to auto asked once')
+    assert.match(shown[0], /hybrid execution modality/); assert.match(shown[0], /read-only copy/); assert.match(shown[0], /issue #61/, 'the limit on credentials is told for auto')
+    assert.match(shown[0], /lower this level at any time/)
+    assert.deepEqual(last('state').levels.levels.map(l => l.id), ['project', 'auto', 'full'], 'the page receives the three levels with their texts')
+    assert.deepEqual(last('state').levels.levels.map(l => l.name), ['Managed access', 'Hybrid access allowed', 'Native access allowed'])
     warnings.push('Allow')
     await send({ type: 'permissions', level: 'auto' })
     assert.equal(last('state').permissions, 'auto')
+    // from auto to full: asked again, with the native modality and the same limit
+    warnings.push(undefined)
+    await send({ type: 'permissions', level: 'full' })
+    assert.equal(last('state').permissions, 'auto', 'a refusal keeps the level')
+    assert.match(shown.at(-1), /native execution modality/); assert.match(shown.at(-1), /writable copy/); assert.match(shown.at(-1), /issue #61/); assert.match(shown.at(-1), /authorised channel/)
+    warnings.push('Allow')
+    await send({ type: 'permissions', level: 'full' })
+    assert.equal(last('state').permissions, 'full', 'the stored value is the unchanged identifier')
+    assert.equal(JSON.parse(readFileSync(join(home, 'cfg', 'config.json'), 'utf8')).permissions, 'full')
+    const asked = shown.length
     await send({ type: 'permissions', level: 'project' })
     assert.equal(last('state').permissions, 'project', 'a narrower level needs no confirmation')
+    assert.equal(shown.length, asked, 'lowering the level shows no dialog')
     // the choice of the model, the routing and the kind of access are kept as the person chose them
     await send({ type: 'orchestrator', agent: 'm1', effort: 'low', mode: 'squad' })
     await send({ type: 'execution', routing: 'fixed', modality: 'managed' })

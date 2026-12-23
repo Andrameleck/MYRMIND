@@ -23,7 +23,7 @@ Une tâche déclare les **opérations** dont elle a besoin (`requirements.operat
 | Recherche dans le projet (`search`) | — | N | N | en gérée, l'agent lit la liste des fichiers et nomme ce qu'il veut |
 | Exécution de tests (`check`) | E | E (+N) | E (+N) | une commande proposée par l'agent, lancée par le moteur sur une copie, sans réseau |
 | Exécution de commandes (`shell`) | — | N | N | bac à sable, sans réseau |
-| Accès réseau (`network`) | — | — | — | jamais offert : le bac à sable n'a pas de réseau |
+| Accès réseau (`network`) | — | — | — | jamais offert comme capacité à l'outil : l'enceinte n'a pas d'accès direct au réseau externe ; seul subsiste le canal autorisé vers le fournisseur de l'abonnement, par lequel des données peuvent encore transiter |
 | Lecture de connaissances (`knowledge.read`) | E | E | E | le wiki est mis dans le contexte par le moteur |
 | Écriture de connaissances (`knowledge.write`) | E | E | E | affirmations et leçons posées par le moteur |
 | Outils externes (`external`) | — | — | — | jamais offert |

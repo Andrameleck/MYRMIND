@@ -11,6 +11,7 @@ const { wikiexport } = { wikiexport: () => require('./wikiexport.js') }
 
 const TYPES = { INFORM: 'INFO', ASK: 'QUESTION', REQUEST: 'TASK', WARN: 'BLOCKED', PROPOSE: 'PROPOSAL', CHALLENGE: 'OBJECTION', REFUTE: 'OBJECTION', CONCLUDE: 'DECISION' }
 const LEVELS = { project: 0, auto: 1, full: 2 }
+const LEVEL_TEXTS = require('./permission-levels.json')
 const LIVE = ['running', 'unknown']
 
 function create(context, { engine, memory }) {
@@ -119,7 +120,7 @@ function create(context, { engine, memory }) {
     try { known = dir ? await memory.where(dir) : null } catch (e) { log.appendLine(String(e.message ?? e)) }
     const cfg = await ask({ op: 'config.get' }).catch(e => { log.appendLine(String(e.message ?? e)); return null })
     const out = { type: 'state', version, folder: dir ?? null, folders: roots(), busy: !!running, config: null, session: null, history: [], wiki, quotas, loadingQuotas, threads: [], hives: {}, pending: [],
-      permissions: cfg?.config?.permissions ?? 'project', clients: cfg?.clients, savedKeys: cfg?.keys ?? [], skillCount: cfg?.skills ?? null, skipped: cfg?.skipped ?? [], policy: cfg?.config?.orchestrator?.policy ?? '' }
+      permissions: cfg?.config?.permissions ?? 'project', levels: LEVEL_TEXTS, clients: cfg?.clients, savedKeys: cfg?.keys ?? [], skillCount: cfg?.skills ?? null, skipped: cfg?.skipped ?? [], policy: cfg?.config?.orchestrator?.policy ?? '' }
     if (cfg) {
       const c = cfg.config
       const agents = (c.models ?? []).map(m => { const p = (c.providers ?? []).find(x => x.id === m.provider) ?? {}; return { id: m.id, model: m.model, provider: m.provider, type: p.type, cost: m.cost, api: p.api, reasoning: p.reasoning, disabled: m.disabled === true || m.worker === false } })
@@ -230,8 +231,9 @@ function create(context, { engine, memory }) {
     const before = cfg.permissions ?? 'project'
     const after = next.permissions ?? before
     if ((LEVELS[after] ?? 0) > (LEVELS[before] ?? 0)) {
-      const what = after === 'full' ? 'Let the clients of your subscriptions act with their own tools in a private copy of the project? This is the widest level.' : 'Let the clients of your subscriptions read the project with their own tools in a private copy?'
-      if (await sure(`${what} Changes still go through MYRMIND's checks. You can lower this level at any time.`, 'Allow') !== 'Allow') { await refresh(); return false }
+      const level = LEVEL_TEXTS.levels.find(l => l.id === after)
+      const what = `${level.consent} ${LEVEL_TEXTS.limit}`
+      if (await sure(`${what} You can lower this level at any time.`, 'Allow') !== 'Allow') { await refresh(); return false }
     }
     await ask({ op: 'config.save', config: next })
     post({ type: 'saved' })

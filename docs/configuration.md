@@ -20,14 +20,15 @@ are kept in the configuration but not offered yet.
 
 ## Permissions
 
-`project` (default), `auto`, `full`. They decide how a model may act, and MYRMIND never goes beyond the level you choose
-nor raises it by itself:
+`project` (default), `auto`, `full`: stored values, unchanged. They select the **execution modalities allowed**; they do not switch the sandbox off, and a level allows a modality without obliging its use. MYRMIND never goes beyond the level you choose nor raises it by itself:
 
-| Level | Modalities offered |
-|---|---|
-| `project` | managed: the model answers, MYRMIND applies the changes |
-| `auto` | managed, hybrid: a client may read the project with its own tools in a private copy |
-| `full` | managed, hybrid, native: a client may act with its own tools in a private copy |
+| Level (stored) | Name shown | Modalities offered |
+|---|---|---|
+| `project` | Managed access | managed: the model answers, MYRMIND carries out every step |
+| `auto` | Hybrid access allowed | managed, hybrid: a client uses its own tools in a private, read-only copy of the project |
+| `full` | Native access allowed | managed, hybrid, native: a client uses its own tools in a private, writable copy; the changes are compared with the original before they are applied |
+
+The names shown and their descriptions come from `vscode/permission-levels.json`. The limit on credentials (#61) applies as soon as client tools are allowed (`auto` and `full`).
 
 An unknown level is treated as `project`. The earlier engine's levels were wider (`full` let a client act in the project
 itself); the equivalence here is deliberately stricter.

@@ -7,7 +7,7 @@
     "AI",
     "Other"
   ],
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "Andrameleck",
   "preview": true,
   "license": "AGPL-3.0-only",
@@ -124,7 +124,7 @@
           ],
           "default": "auto",
           "scope": "machine",
-          "markdownDescription": "How a model acts. `managed`: it only proposes, MYRMIND executes. `native`: the client's own tools, in a private copy of the project inside MYRMIND's sandbox. `hybrid`: its tools to look around, MYRMIND to change. `auto`: the router chooses among what each access offers (`modalities` of an access)."
+          "markdownDescription": "How a model acts. `managed`: it only proposes, MYRMIND executes. `native`: the client's own tools, in a private, writable copy of the project inside MYRMIND's sandbox (changes compared with the original before they are applied). `hybrid`: the client's own tools in a private, read-only copy; MYRMIND applies any change. `auto`: the router chooses among what each access offers (`modalities` of an access)."
         },
         "myrmind.routing": {
           "type": "object",

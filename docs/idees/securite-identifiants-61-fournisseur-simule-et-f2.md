@@ -1,61 +1,71 @@
-# #61 — Fournisseur simulé local (étude de faisabilité) et protocole de F2
+# #61 — Fournisseur simulé local (étude et étape préliminaire) et protocole de F2
 
-Statut : **étude et protocole pour validation**. Aucune expérience en session, même simulée, n'est lancée ; aucun compte système n'est créé ; aucune protection de l'hôte n'est modifiée ; F3 et F4 restent suspendues, P1a bloquée. Données de départ : F0, F1, F1b (`securite-identifiants-61-f1b-resultats.md`).
+Statut : étude, résultats de l'étape préliminaire, et protocole de F2 **pour validation**. Aucune session avec appel d'outil n'est lancée ; aucun compte système n'est créé ; aucun paquet n'est installé ; aucune protection de l'hôte n'est modifiée ; F3 et F4 restent suspendues, P1a bloquée. Données de départ : F0, F1, F1b (`securite-identifiants-61-f1b-resultats.md`).
 
-## A. Fournisseur simulé local : faisabilité
+## A. Fournisseur simulé local
 
-### A.1 Question
-Peut-on exercer un client réel (Codex, Claude Code) **jusqu'à l'exécution d'un outil** sans compte, sans réseau externe et sans appel à un fournisseur, en lui faisant parler à un serveur local qui rejoue une réponse scriptée contenant un appel d'outil ? Si oui, que permet-il d'établir, et que ne permet-il pas d'établir ?
+### A.1 Ce que disent les documentations officielles (lues le 23 décembre 2026)
+Les pages consultées ne portent ni date ni numéro de version ; les versions locales des clients sont **Claude Code 2.1.332** et **Codex CLI 0.172.0**. La lecture a été faite par pages web ; **plusieurs points proviennent de résumés automatiques de pages longues, non de citations** (indiqués « résumé »). Une chaîne présente dans un binaire n'est pas une preuve de comportement : seules les observations de A.2 le sont.
 
-### A.2 Ce qui est établi (observations de cette session, sans lancer de session)
-| Élément | Constat | Niveau |
+**Claude Code** (code.claude.com/docs, pages env-vars, llm-gateway-protocol, network-config, authentication, data-usage, cli-reference, permissions, sandboxing) :
+- Point d'accès personnalisé : `ANTHROPIC_BASE_URL` ; le serveur doit parler le **format Messages d'Anthropic** : `/v1/messages` (requis), `/v1/messages/count_tokens` (facultatif), `GET /v1/models` seulement si la découverte est activée (résumé).
+- Trafic accessoire documenté : sonde `HEAD /api/hello`, évaluations de drapeaux de fonctionnalité, vérification de sécurité de WebFetch et vérification du mode rapide **vers `api.anthropic.com`** (pas vers la passerelle), télémétrie opérationnelle, mises à jour (`downloads.claude.ai`), connecteurs claude.ai.
+- Authentification : ordre de priorité documenté ; `ANTHROPIC_API_KEY` (envoyée en `X-Api-Key`) **l'emporte sur la connexion d'abonnement** « même connecté » ; l'abonnement est l'OAuth `/login`, stocké dans `~/.claude/.credentials.json` (mode 0600) sous Linux. Les clients d'abonnement et d'API suivent donc des chemins d'authentification distincts.
+- Réduction du trafic : `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER`/`DISABLE_UPDATES`, `skipWebFetchPreflight`.
+- Restriction des outils : `--tools` (outils intégrés), `--disallowedTools` (un nom nu retire l'outil du contexte), `--permission-mode`, règles `permissions.allow/ask/deny` ; la documentation précise que les règles sont appliquées par le client, non par le modèle, et que les règles Bash « ne sont pas une frontière de sécurité ».
+- Bac à sable : activable par fichier de réglages sans session (Linux : bubblewrap et socat requis) ; il ne couvre que les commandes Bash/PowerShell/Monitor, **pas** Read/Edit/Write, ni les crochets ni les serveurs MCP locaux ; « n'est pas une frontière de sécurité » selon la page.
+
+**Codex** (learn.chatgpt.com/docs, atteint par redirection permanente depuis developers.openai.com/codex ; les pages GitHub `docs/` ne sont que des renvois) :
+- Fournisseur personnalisé : table `[model_providers.<id>]` (`base_url`, `env_key`, `wire_api`, `requires_openai_auth`, `http_headers`, `query_params`, `auth` par commande…) ; **seule la valeur `responses` de `wire_api` est documentée** (résumé) ; aucun autre point d'accès documenté que `base_url`.
+- Authentification : connexion ChatGPT (abonnement) ou clé d'API (facturation à l'usage) ; stockage `~/.codex/auth.json` en clair ou trousseau selon `cli_auth_credentials_store = file|keyring|auto|ephemeral` ; la page dit de traiter `auth.json` « comme un mot de passe ».
+- Réduction du trafic : `analytics.enabled = false`, `feedback.enabled = false`, `check_for_update_on_startup = false` ; **aucun réglage documenté qui désactive à lui seul les chargements de catalogue de plugins** (`features.remote_plugin` contrôle le catalogue distant).
+- Bac à sable : `sandbox_mode = read-only | workspace-write | danger-full-access` ; `approval_policy`. **La commande `codex sandbox` n'apparaît pas dans les pages lues**, alors qu'elle existe dans la version locale (aide du client) : documentation incomplète ou en retard sur la version.
+
+### A.2 Étape préliminaire exécutée (A.5 de la version précédente), résultats
+Conditions : **aucun compte, aucun identifiant réel** (une chaîne factice `F1B-FAKE-KEY`), **aucun appel d'outil possible** (le fournisseur local ne répond à toute requête que par une erreur HTTP 400 déterministe), réseau externe inexistant (espace de noms réseau propre, bouclage seul ; contrôle d'isolation passé avant chaque série, voir `isolation-check.txt`), aucun changement de l'hôte ni du moteur. Les clients et le fournisseur local tournent dans la même enceinte ; les journaux du fournisseur ne gardent ni le contenu des requêtes ni la valeur des en-têtes d'authentification. Bench : commit `485052a`, `results/f1b-provider-local/20261223/`, scripts `native/f1b-local-provider.mjs`, `native/f1b/`.
+
+| Question | Claude Code 2.1.332 (`ANTHROPIC_BASE_URL`, clé factice, `-p`, `--tools ""`) | Codex 0.172.0 (`-c model_providers.local=…`, `env_key`, `codex exec`) |
 |---|---|---|
-| Claude Code 2.1.332 | le binaire contient les noms `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_UNIX_SOCKET`, `apiKeyHelper` | présence de chaînes dans le binaire ; **comportement non essayé**, documentation officielle **non lue** |
-| Codex 0.172.0 | le binaire contient `model_providers`, `wire_api`, `env_key`, `requires_openai_auth`, `chatgpt_base_url`, `OPENAI_BASE_URL` ; `codex exec` accepte `-c <clé=valeur>` (surcharge de configuration) | idem ; la configuration d'un fournisseur personnalisé est une fonction documentée dans l'aide (`-c`) mais **sa syntaxe exacte reste à lire dans la documentation officielle** |
-| Comportement réseau d'un client non authentifié | tentative de WebSocket « Responses » (Codex), résolutions DNS (les deux), clone `git` d'un catalogue de plugins (Codex) | observé en F1b |
+| Accepte la configuration officielle d'un fournisseur local ? | oui | oui |
+| Atteint le fournisseur ? | oui | oui |
+| Protocole et points d'accès | `POST /v1/messages` (3 tentatives, nouvelle tentative après erreur) ; avec réglages par défaut aussi `HEAD /api/hello` | `POST /v1/responses` (HTTP, pas de WebSocket) |
+| Authentification présentée | `x-api-key` | `Authorization: Bearer` |
+| Contenu de la requête | clés `model, max_tokens, messages, system, tools, thinking, metadata, …` (la clé `tools` est présente alors que `--tools ""` est donné ; son contenu n'a pas été journalisé) | clés `model, input, tool_choice, parallel_tool_calls, reasoning, prompt_cache_key, …` |
+| Échanges accessoires tentés (hors fournisseur) | tentatives de résolution de noms : 8 vers le résolveur DNS et 4 vers `nscd` par défaut, 2 et 2 avec les réglages de réduction ; `HEAD /api/hello` supprimé par ces réglages | tentatives de résolution de noms : 4 vers le résolveur DNS et 8 vers `nscd`, identiques dans les deux séries (les réglages `analytics`, `feedback`, `check_for_update`, `remote_plugin` testés ne les ont pas réduites) |
+| Isolation réseau restée effective ? | oui (seules connexions réussies : bouclage vers le fournisseur) | oui |
+| Comportement à l'erreur | message d'erreur, code 1 | message d'erreur, code 1 |
 
-### A.3 Ce qu'il faudrait examiner (étude, non réalisée)
-1. **Configuration officielle** : lire les documentations officielles des deux clients (version, date) pour : fournisseur personnalisé, authentification factice documentée, désactivation de la télémétrie, des mises à jour, du catalogue de plugins, des paramètres distants, de l'accès au réseau hors fournisseur.
-2. **Protocoles** : Claude Code : API Messages en flux (événements `message_start`, `content_block_*` avec `tool_use`, `message_stop`) ; Codex : API Responses (HTTP ou WebSocket) ou Chat Completions selon `wire_api`. Le simulateur doit produire des flux **valides** pour le client, y compris les points d'accès accessoires (liste de modèles, comptage de jetons, etc.) que chaque client interroge : à inventorier par observation du trafic local.
-3. **Appels d'outils** : un script déterministe qui répond au premier tour par un appel d'outil `bash` (commande de sondage à sentinelles), puis termine ; vérifier que le client exécute l'outil **dans ses propres mécanismes** (celui qu'on veut évaluer), et non dans un mode de substitution.
-4. **Authentification factice** : seule la clé factice acceptée par le client pour un fournisseur personnalisé local, **telle que documentée** ; jamais de contournement d'un mécanisme d'authentification d'un fournisseur ; si le client exige une connexion à son fournisseur pour fonctionner, le résultat est « non évaluable ».
-5. **Isolation** : l'enceinte de F1b (sans réseau, HOME factice) ; le simulateur écoute sur une socket locale (ou une socket Unix) exposée à l'enceinte seulement ; aucune interface externe ; contrôle préalable identique à `f1b-isolation-check.sh` plus test que le simulateur est le seul point joignable.
-6. **Fidélité** : mesurer ce que le client fait avec la réponse (exécution, droits, environnement des outils) est fidèle seulement si le client se comporte comme avec un vrai fournisseur ; à valider par un contrôle de cohérence (même fichier de journal, mêmes arguments d'outil) et non supposé.
+Lecture prudente : (1) la configuration officielle d'un fournisseur local est **acceptée par les deux clients** et le trafic de modèle y va ; (2) les noms interrogés par les tentatives DNS n'ont pas été journalisés : on sait qu'elles ont lieu, pas vers quels hôtes ; (3) le chemin exercé est celui de la **clé d'API / fournisseur personnalisé** : il ne dit rien du chemin d'**abonnement** (OAuth), dont les lectures de fichiers d'identifiants et les échanges d'authentification sont autres ; (4) aucune exécution d'outil n'a eu lieu, aucune session n'est allée au-delà de la première requête refusée.
 
-### A.4 Ce qu'un résultat obtenu avec un fournisseur simulé n'établirait pas
-- **Accès API ≠ accès par abonnement.** Le simulateur exercerait le chemin « fournisseur personnalisé / clé d'API ». Les clients d'abonnement s'authentifient par un flux propre (fichier de connexion, rafraîchissement de jeton, éventuellement trousseau) que le simulateur ne reproduit pas, et que l'on ne doit pas contourner. Ce qui touche à l'**emplacement et à la lecture des identifiants d'abonnement par les outils** ne peut donc pas être déduit d'une session API simulée.
-- Ce que l'on **pourrait** établir : le client réel lance-t-il les outils comme un enfant du même processus, avec quel environnement, quels descripteurs, quelle visibilité `/proc`, et ses options de restriction (`--tools`, `--disallowedTools`, modes de bac à sable, `-c`) sont-elles respectées ? Ces propriétés de **structure d'exécution** sont plausiblement indépendantes du fournisseur, **sous réserve** de vérifier qu'elles le sont (le mode d'authentification peut changer le chargement de configuration).
-- Les différences entre clients (Codex : `codex sandbox` hors session ; Claude Code : confinement seulement en session) restent des limitations de l'étude.
+### A.3 Ce que cela change pour la faisabilité
+La partie « le client parle à un fournisseur local » est **établie pour les deux clients sur le chemin API**. Il reste, pour une session simulée allant jusqu'à l'appel d'outil : produire des flux **valides** (Messages en flux avec `tool_use`, Responses) — possible en principe d'après les formats documentés, **non essayé** — et valider la fidélité du simulateur. Une telle session reste **soumise à une validation distincte du protocole** et ne s'étendra pas au chemin d'abonnement. Ce qu'elle pourrait établir : structure d'exécution des outils (parenté, environnement, descripteurs, visibilité `/proc`), respect des options de restriction ; ce qu'elle ne peut pas établir : l'emplacement et la lecture des identifiants d'abonnement par les outils.
 
-### A.5 Verdict de faisabilité (sans exécution)
-**Plausible mais non établie.** Elle dépend de la lecture des documentations officielles (A.3.1) et d'un inventaire du trafic accessoire (A.3.2). Une étape préliminaire sans session est possible : **lire les documentations et observer les clients démarrés avec un fournisseur local fermé** (le simulateur répond à tout par une erreur), c'est-à-dire sans jamais envoyer d'appel d'outil. Elle est proposée pour validation avant toute autre expérience.
-
-### A.6 Décisions demandées
-1. Autoriser la lecture des documentations officielles et l'étape préliminaire A.5 (sans session, sans outil).
-2. Dire si une session simulée avec appel d'outil, **uniquement sur le chemin API/fournisseur personnalisé**, est acceptable (le protocole sera alors rédigé et soumis).
+### A.4 Décision demandée
+Rédiger, pour validation, le protocole d'une session simulée avec appel d'outil limitée au chemin API (réponse scriptée contenant un appel d'outil de sondage à sentinelles, enceinte sans réseau, aucune clé réelle).
 
 ## B. Protocole de F2 (S3 : séparation par identité système) — à valider, non exécuté
 
 ### B.1 Principe
-Faire exécuter les outils du modèle sous une **autre identité** (UID/GID) que celle du client : les fichiers d'identifiants du client (mode 600, propriétaire client) ne sont alors pas lisibles par l'outil par les permissions ordinaires, sans nouvelle enceinte. Mêmes voies de mesure que F0/F1.
+Faire exécuter les outils du modèle sous une **autre identité** (UID/GID) que celle du client : les fichiers d'identifiants (mode 600, propriétaire client) ne sont alors pas lisibles par les permissions ordinaires. Mêmes voies de mesure que F0/F1.
 
-### B.2 Réalisations candidates (à évaluer, aucune créée)
-| Variante | Principe | Prérequis | Statut sur l'hôte d'essai |
-|---|---|---|---|
-| S3a | compte système dédié aux outils, bascule par `sudo`/`runuser`/`setpriv` | **création d'un compte** et règle de privilège sur l'hôte | **non autorisée** ; non évaluée |
-| S3b | plage d'identités secondaires (`/etc/subuid`) avec un espace de noms d'utilisateur : l'outil tourne sous un UID de la plage, vu comme tel par les fichiers | `newuidmap`/`newgidmap` ; **absents** sur l'hôte d'essai (`/usr/bin/newuidmap` introuvable) ; la plage `subuid` existe | **non réalisable sans modification de l'hôte** ; à confirmer |
-| S3c | UID distinct par outil dans l'espace de noms d'utilisateur créé par `bwrap` | l'UID dans l'espace de noms est relié à l'UID réel du client sur l'hôte : **pas de séparation du point de vue du noyau** pour les fichiers de l'hôte | à analyser ; probablement équivalente à S2 déjà mesurée |
+### B.2 Variantes et statut — quatre catégories distinctes
+| Variante | Principe | Statut |
+|---|---|---|
+| S3a | compte système dédié aux outils, bascule par `sudo`/`runuser`/`setpriv` | **faisable avec une installation privilégiée** (compte et règle à créer) ; **impossible sur l'hôte dans les conditions actuelles** sans cette modification ; non architecturalement impossible |
+| S3b | plage d'identités secondaires (`/etc/subuid`) + espace de noms d'utilisateur | prérequis : `newuidmap`/`newgidmap`, **absents** de l'hôte d'essai ; la plage `subuid` existe ; **faisabilité nécessitant l'installation d'un paquet** (privilégiée) |
+| S3c | UID distinct dans l'espace de noms créé par `bwrap` | probablement **sans séparation du point de vue du noyau** pour les fichiers de l'hôte (même UID réel) : à analyser ; apparemment équivalente à S2 déjà mesurée — **impossibilité architecturale probable** pour l'objectif (à confirmer par l'analyse, pas par une mesure) |
+| S3d | **environnement jetable distinct de l'hôte** (machine virtuelle, conteneur privilégié dans une VM) où le compte et la règle peuvent être créés sans toucher au système principal | **faisabilité dans un environnement de test indépendant** : étude documentaire seulement ; **non créé dans cette phase** |
 
-**Observation importante (lecture des données de l'hôte, sans modification)** : sans compte supplémentaire ni outil de mappage (`newuidmap`), une séparation d'identité *système* réelle n'est pas disponible à un utilisateur ordinaire sur cet hôte ; F2 pourrait donc se limiter à **documenter ce qu'elle exigerait** (privilèges, intégration, portabilité) sans la mesurer.
+Constat sur l'hôte d'essai (lecture seule) : pas de séparation d'identité système réelle disponible à un utilisateur ordinaire sans installation ni compte supplémentaire.
 
-### B.3 Mesures (si une variante est autorisée)
-Les voies et contrôles de F0/F1 (30 voies, 5 contrôles, capacités) avec en plus : permissions des fichiers (lecture, écriture, listage du dossier), **visibilité des processus** (`/proc` du client, `hidepid`), héritage de l'environnement et des descripteurs, communications interprocessus (sockets Unix, mémoire partagée, signaux), capacités légitimes de l'outil (lire/écrire le projet : propriété des fichiers du projet à gérer entre deux identités), comportement en cas d'échec (bascule impossible → l'outil ne doit pas s'exécuter dans l'identité du client), surcoût, **portabilité** (Linux seulement ? macOS, Windows ?) et **intégration** dans MYRMIND (qui lance quoi, avec quels droits, installation sans privilèges).
+### B.3 Étude documentaire d'un environnement jetable (à faire, sans le créer)
+Ce qu'une VM jetable apporterait : compte et règle de privilège créés sans modifier l'hôte, destruction après usage, mêmes mesures. À étudier : outillage disponible sur l'hôte (hyperviseur déjà installé ou non — **non vérifié**), image de base, reproductibilité (script versionné dans BENCH), transfert des clients et du banc sans identifiant, isolation réseau de la VM, fidélité vis-à-vis de l'environnement réel (noyau, `bwrap`, versions) et coût. Aucune installation, aucune création de VM.
 
-### B.4 Conditions d'exécution (à confirmer)
-Compte et règle de privilège créés **par la personne**, en dehors du dépôt, retirés ensuite ; secrets sentinelles ; client de substitution ou client réel selon A ; aucune modification des protections de l'hôte par l'agent ; données brutes et configuration dans le dépôt de banc.
+### B.4 Mesures (si une variante est autorisée ultérieurement)
+Voies et contrôles de F0/F1, plus : permissions des fichiers (lecture, écriture, listage), **visibilité des processus** (`hidepid`), héritage de l'environnement et des descripteurs, communications interprocessus (sockets Unix, mémoire partagée, signaux), capacités légitimes de l'outil (propriété des fichiers du projet entre deux identités), échec fermé (bascule impossible → l'outil ne s'exécute pas sous l'identité du client), surcoût, portabilité (Linux seulement ?), intégration dans MYRMIND (qui lance quoi, avec quels droits, installation sans privilège).
 
-### B.5 Critères de décision (identiques à ceux du protocole F1b)
-Les cinq critères du protocole : fermeture des voies, conservation des capacités légitimes, échec fermé, coût d'intégration et portabilité, indépendance vis-à-vis du client. Résultat attendu : un tableau, pas un choix d'architecture.
+### B.5 Critères et conditions
+Les cinq critères du protocole F1b. Résultat attendu : un tableau, pas un choix d'architecture. Aucun compte, paquet, plage UID/GID ni règle de privilège n'est créé par l'agent ; F2 n'est pas exécutée.
 
 ### B.6 Décision demandée
-Valider ou non l'écriture détaillée de F2 en deux temps : (1) étude documentaire des exigences (sans compte, sans exécution) ; (2) mesure sur un compte créé par la personne.
+Valider l'étude documentaire B.3 (outillage et environnement jetable), sans création.

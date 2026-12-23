@@ -1,5 +1,6 @@
 // The diagrams of docs/diagrams/current are generated: the committed files must be what the generators produce (deterministic), every SVG must have a title and a description
 // for assistive technology, and the palette must keep the contrast thresholds. Does not need a browser (the rendering check is a manual script).
+import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'

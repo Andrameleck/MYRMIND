@@ -24,3 +24,6 @@
 - Reading, not only matching, of the 24 additions, and of related-project papers.
 - Topics with no entry yet: division of labour beyond thresholds, knowledge provenance and revision, resource allocation theory, model-selection beyond routers, coordination costs in LLM teams (partly covered by `science.md` #9, #10), organisational theory of delegation.
 - Verification of the claims `science.md` makes in its concept table against the *current* code (the table cites a retired architecture; see [gaps-and-plans.md](gaps-and-plans.md)).
+
+## Theraulaz, Bonabeau and Deneubourg 1998: passage check (23 December 2026)
+Attempted for the response function used in HIVE. The publisher page returned HTTP 403; the PubMed Central record (PMC1688885, Proc. R. Soc. Lond. B 265(1393):327–332, doi 10.1098/rspb.1998.0299) gives the title and the **abstract only** (the PDF was not retrievable). Read: thresholds refer to the likelihood of reacting to task-associated stimuli; performing a task lowers the corresponding threshold, not performing it raises it. **Not read: the equation of the response function, its exponent, the update coefficients.** Level stays **A**; the form `s²/(s²+θ²)` is therefore not attributed to this publication. To close the point, the PDF must be obtained by another route (browser download) and read.

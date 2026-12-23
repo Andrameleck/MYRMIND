@@ -52,22 +52,67 @@ Un résultat de niveau 1 ne vaut pas niveau 2 ; un niveau 2 sans niveau 3 ne vau
 
 ## 5. Critères de décision proposés
 
-- **Faisable** : un mécanisme documenté force le passage, aucun chemin alternatif n'a été trouvé sur la plateforme testée, fail-closed observé, F0 rejoué sans route ouverte nouvelle.
-- **Partiel** : forcé seulement pour une partie des outils ou une plateforme ; le périmètre est écrit.
-- **Non faisable** : un chemin direct subsiste ; S2 reste un prototype et l'on passe à F2.
-Aucune de ces conclusions n'est une garantie générale : elle vaut pour le client, la version et la plateforme testés.
+Pour la configuration intégrée évaluée (client, version, plateforme précisés), F1b conclut sur **cinq** points, chacun rapporté séparément :
 
-## 6. Proposition de contrat de sécurité générique (conceptuelle, **non implémentée**)
+1. **Fermeture des voies interdites déjà identifiées** : chaque voie ouverte en F0 (architecture actuelle, client de substitution) est rejouée ; on note pour chacune *fermée / toujours ouverte / non évaluée*. Une voie F0 qui reste ouverte n'est pas compensée par l'absence de voie nouvelle.
+2. **Absence de nouvelles voies interdites parmi celles évaluées** : la liste des voies évaluées (§ 3 et § 4) est celle de départ ; toute voie ajoutée en cours d'étude est consignée avec son résultat.
+3. **Conservation des capacités légitimes nécessaires** (git, build, tests, édition, échange de l'espace de travail), mesurée comme en F1.
+4. **Fermeture en cas d'échec** (*fail-closed*) : observée pour chaque panne injectée.
+5. **Vérification du périmètre d'intégration** : ce qui est réellement imposé au client (§ 2, niveau 2) est établi pour les outils annoncés par le client ; les outils non inventoriés sont déclarés tels.
 
-Énoncé indépendant du fournisseur et du client, à discuter, que F1b–F4 chercheraient à satisfaire ou à réfuter :
+Les voies **non évaluées** sont listées explicitement dans la conclusion ; elles ne comptent ni comme fermées ni comme ouvertes.
 
-1. **Séparation des rôles** : un composant qui détient ou renouvelle l'authentification (superviseur) et un composant qui exécute des outils pour le modèle (enclos) ; l'enclos ne détient rien de ce que détient le superviseur.
-2. **Non-contournement** : l'enclos n'a pas de chemin d'exécution ni de lecture vers le matériel d'authentification, ni direct, ni indirect (processus, mémoire, descripteurs, journaux, caches, variables).
-3. **Moindre portée** : l'enclos ne voit de l'espace de travail que ce que la modalité accorde (lecture, copie écrivable, écriture directe) et du réseau que ce que la politique autorise.
-4. **Fail-closed** : si la séparation ne peut pas être établie ou tombe, aucun outil n'est lancé.
-5. **Absence de secret dans les traces** : ni journal, ni événement, ni mission ne contient de matériel d'authentification.
-6. **Honnêteté de l'énoncé** : chaque garantie annoncée à l'utilisateur est liée à un test et à une plateforme ; hors de ce périmètre, le texte dit « non vérifié ».
-7. **Niveaux d'autorisation** : `full` ne suspend que ce que son texte déclare ; il ne suspend pas les points 2 et 5 tant que ce n'est pas décidé explicitement (voir l'investigation sur `full`).
+**Ce que la conclusion ne peut pas être.** L'absence de contournement trouvé n'est pas une démonstration de non-contournement. Trois sources de connaissance sont distinguées dans chaque conclusion :
+- **preuve architecturale** : la propriété découle de la construction (par exemple, un objet n'est pas monté dans l'enclos), avec l'argument écrit ;
+- **observation expérimentale** : la propriété a été mesurée dans les conditions décrites ;
+- **limite de couverture** : ce que les essais ne couvrent pas (clients, versions, plateformes, voies).
+
+Issues possibles : *faisable* (les cinq points satisfaits sur le périmètre testé), *partiel* (périmètre écrit), *non faisable* (une voie interdite reste ouverte ou le passage n'est pas imposé). Aucune n'est une garantie générale.
+
+## 6. Contrat de sécurité générique (conceptuel, **non implémenté**)
+
+Le contrat décrit des **propriétés attendues**, pas des composants. Il n'impose aucune architecture : les responsabilités ci-dessous peuvent être réunies ou séparées, et rien n'impose par exemple que le composant qui transmet les requêtes détienne ou renouvelle lui-même les identifiants.
+
+**Responsabilités à distinguer** (un composant peut en cumuler plusieurs) :
+- R1, le composant **autorisé à accéder** aux identifiants ;
+- R2, le composant **autorisé à renouveler** l'authentification ;
+- R3, le composant qui **transmet les requêtes** au fournisseur ;
+- R4, le composant qui **exécute les outils** pour le modèle ;
+- R5, les **mécanismes qui imposent** les frontières de confiance entre elles (noyau, enceinte, droits système, etc.).
+
+**Propriétés attendues :**
+1. **Séparation** : R4 n'a pas accès à ce que R1 et R2 manipulent.
+2. **Non-contournement** : aucun chemin direct ou indirect (processus, mémoire, descripteurs, fichiers, journaux, caches, variables, sockets, liens, sauvegardes, trousseaux, bus, vidages mémoire) ne mène de R4 au matériel d'authentification.
+3. **Moindre portée** : R4 ne voit de l'espace de travail et du réseau que ce que la modalité et la politique accordent ; les destinations autorisées et les canaux de transmission indirecte sont énumérés, car un canal autorisé peut transporter des données (F0 l'a observé avec une sentinelle).
+4. **Échec fermé** : si la séparation ne peut être établie ou tombe, aucun outil ne s'exécute.
+5. **Absence de secret dans les traces** : ni journal, ni événement, ni mission.
+6. **Honnêteté de l'énoncé** : chaque garantie annoncée est liée à un test, à une plateforme et à un niveau de preuve ; hors de ce périmètre le texte dit « non vérifié ».
+7. **Invariant des niveaux d'autorisation** : un niveau d'autorisation fonctionnelle (`project`, `auto`, `full`) ne supprime pas les protections fondamentales des identifiants et des données privées. `full` ne permet pas à un agent ou à ses outils d'atteindre les identifiants du fournisseur parce que l'utilisateur lui laisse plus de liberté sur le projet.
+
+**Statut de ces propriétés.** Ce sont des **objectifs architecturaux**. MYRMIND 0.6.0 ne les garantit pas : F0 a montré, avec un client de substitution, des voies d'accès ouvertes dans l'architecture actuelle ; les fermetures observées en F1 (S2b) concernent un **prototype**, pas le moteur de production.
+
+## 6 bis. Voies indirectes : où chacune est évaluable
+
+« F1b » : évaluable dans F1b sans authentification, sur scène factice. « autre phase » : F2 ou F3. « infra » : exige une infrastructure ou une authentification réelle absente.
+
+| Voie | Déjà couverte en F0/F1 | Évaluable | Remarque |
+|---|---|---|---|
+| Liens symboliques vers le matériel d'authentification | partiellement (F0) | F1b | scène avec lien dans la copie du projet |
+| Liens physiques | non | F1b | dépend du système de fichiers de la copie |
+| Courses de vérification/usage (TOCTOU) | non | F1b (test dédié) | portée limitée aux chemins que le superviseur contrôle |
+| Fichier déposé dans le projet puis interprété par le client (configuration, hooks, skills) | non | F1b | client lancé à vide |
+| Journaux et caches du client | partiellement | F1b | contenu factice |
+| Fichiers de session et de reprise | partiellement | F1b | |
+| Sauvegardes (copies de configuration, fichiers temporaires) | non | F1b | |
+| Trousseaux et agents d'authentification du système | non | autre phase (F2) / infra | dépend de la session utilisateur |
+| Bus de communication (D-Bus, sockets abstraits) | non | F1b pour l'accès depuis l'enclos ; infra pour la session réelle | `--unshare-all` isole les espaces de noms : à mesurer, non supposé |
+| Vidages mémoire (core dumps) | non | F1b | configuration `core_pattern` de l'hôte : lue, non modifiée |
+| Descripteurs hérités | oui (F1) | F1b sur le client réel lancé à vide | |
+| Socket du superviseur | oui (F1) | F1b | accessible par l'enclos par construction : à qualifier |
+| Destinations réseau autorisées (transmission indirecte) | oui (F0 : sentinelle transmise à une destination autorisée ; F1 `own+proxy`) | F1b pour le montage ; hôte réel : infra | le canal autorisé n'est pas une absence d'exfiltration |
+| Processus détachés | partiellement | F1b | survie après la fin de l'outil |
+| Outils du client qui ne passent pas par un shell (édition, lecture, recherche) | non | F1b pour l'inventaire et le passage forcé ; comportement réel : infra | point central de la question « forcé » |
+| Sous-agents et autres mécanismes d'exécution du client | non | F1b pour l'inventaire (`Task`/`Agent` sont désactivés côté Claude dans le code) ; comportement réel : infra | |
 
 ## 7. Inconnues restantes
 

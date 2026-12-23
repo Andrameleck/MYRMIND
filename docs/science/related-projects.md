@@ -79,7 +79,7 @@ Different goals (applications vs a research tool), different levels (a library v
 - *A role-based sequential workflow* (CrewAI or MetaGPT style) against TEAM on the same scenario and model, to compare organisations built on a different execution base. Requires an adapter and a fixed budget accounting.
 - *A conversation-programming baseline* (AutoGen group chat) against DELEGATION, same objective, same model.
 - *A single graph-defined pipeline* (LangGraph) as a deterministic baseline against SOLO with the engine check.
-Each would need agreed measures, repeated runs and independent evaluation (see [bench.md](bench.md)); a result would describe those configurations only. None is planned without a decision of the maintainer.
+Each would need agreed measures, repeated runs and independent evaluation (see the BENCH reference page); a result would describe those configurations only. None is planned without a decision of the maintainer.
 
 ## 6. Verification still to do
 Read in full the papers cited (summaries were used), the licences' texts, the Ruflo architecture and security sections, the LangGraph durable-execution page, the CAMEL memory and tools pages; record versions or commits when a comparison is actually run.

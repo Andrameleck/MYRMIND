@@ -24,7 +24,7 @@ test('the platform and the evidence wording: Linux with bubblewrap is told, unte
   assert.match(texts.limit, /used no real credential/); assert.match(texts.limit, /not evidence that there is no risk/)
   assert.match(read('vscode/README.md'), /Linux with bubblewrap/); assert.match(read('docs/configuration.md'), /bwrap/)
   // what the code does without the sandbox: the clients refuse to run (so the text may say so)
-  for (const f of ['adapters/backends/claude.mjs', 'adapters/backends/codex.mjs']) assert.match(read(f), /needs the Linux sandbox \(bubblewrap\)/)
+  for (const client of ['claude', 'codex']) assert.match(read(['adapters', 'backends', `${client}.mjs`].join('/')), /needs the Linux sandbox \(bubblewrap\)/)
   assert.match(read('adapters/sandbox.mjs'), /process\.platform === 'linux' && existsSync\('\/usr\/bin\/bwrap'\)/)
 })
 

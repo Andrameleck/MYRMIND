@@ -1,6 +1,6 @@
 # The four modes
 
-> **Historical.** This document describes the original implementation (dsh, forum server). **Its diagrams are historical too**: they show the original architecture, including a Hive with an orchestrator and a forum, which the current engine does not have. The four modes now run on one engine: see [conception-modes.md](../conception-modes.md) and [architecture.md](../architecture.md).
+> **Historical.** This document describes the original implementation (dsh, forum server). **Its diagrams are historical too**: they show the original architecture, including a Hive with an orchestrator and a forum, which the current engine does not have. The four modes now run on one engine: for the current state see [architecture.md](../architecture.md) and the code. [conception-modes.md](../conception-modes.md) is itself a dated design document (14 December 2026), kept for the history of decisions, not a description of the current behaviour.
 
 
 MYRMIND runs one orchestrator model in one of four organisations, chosen under the message box

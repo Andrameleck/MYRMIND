@@ -37,7 +37,7 @@ journal) and four strategies that only decide who does what.
 | Communication | none | orchestrator ↔ agent | typed messages, threads with limits | indirect: traces left in a shared state |
 | Independent check | a test, or you | the orchestrator | asked | a different agent (enforced) |
 
-Hive has no queen and no permanent central orchestrator: coordination is indirect, through the shared state. The deterministic engine keeps its own duties in every mode (budget, proofs, journal, admissibility rules) and decides nothing about which action an agent takes. The design intent of each mode, written on 14 December 2026 and partly superseded by the code: [docs/conception-modes.md](docs/conception-modes.md). The engine, its proofs and its journal:
+Hive has no queen and no permanent central orchestrator: coordination is indirect, through the shared state and its signals. The deterministic engine keeps its duties in every mode: it sets the admissibility rules, regulates resources (budget, concurrency), applies the deterministic mechanisms, and keeps the proofs and the journal. Within that frame each Hive agent selects its own action; this is not unlimited autonomy. The design intent of each mode, written on 14 December 2026 and partly superseded by the code: [docs/conception-modes.md](docs/conception-modes.md). The engine, its proofs and its journal:
 [docs/architecture.md](docs/architecture.md).
 
 ## Installation
@@ -92,7 +92,7 @@ yours ([configuration.md](docs/configuration.md#your-own-skills)).
 - No measured benefit, on quality or tokens.
 - Native clients (Codex, Claude) work in a private copy of the project; what they changed is compared with the original and only what a task may write is kept.
 - The API backend speaks four protocols (chat completions, OpenAI responses, Anthropic messages, Google generative AI); the key is read from the environment and sent in a header, never in an address.
-- A subscription's login stays in a directory MYRMIND manages and is copied into the private home of the client while it runs, inside the sandbox. Whether the client's own tools can reach it is under study ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)); until that is settled, no guarantee of isolation is claimed. API keys stay outside the repository and the project (`~/.config/myrmind/keys.env`).
+- A subscription's login stays in a directory MYRMIND manages and is copied into the private home of the client while it runs, inside the sandbox. Experiments with a stand-in client (not the real clients) showed that, in the current architecture, a tool running in that sandbox could reach it by several routes (file, environment, process information, the allowed destination); a prototype separation closed the routes it tested but is not part of MYRMIND. How the real clients behave is not yet evaluated ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)). No guarantee of isolation is claimed. API keys stay outside the repository and the project (`~/.config/myrmind/keys.env`).
 - Confinement of the clients needs Linux and bubblewrap; elsewhere the clients do not start. Remaining operational limits are tracked in [#18](https://github.com/Andrameleck/MYRMIND/issues/18) and [#61](https://github.com/Andrameleck/MYRMIND/issues/61).
 - The view has been exercised against a stand-in for VS Code and two real runs of the adapter; it is young.
 

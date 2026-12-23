@@ -16,7 +16,7 @@ Les documents de ce dossier qui ne sont pas encore rangés dans `connaissance/` 
 
 ## Par thème (documents encore à la racine de `docs/`)
 
-**Architecture et modes.** [architecture](architecture.md), [spécification du socle](spec-socle.md), [les quatre modes](conception-modes.md), [boucle de SOLO](solo-boucle.md), [capacités](capacites.md), [configuration](configuration.md), [installation](installation.md).
+**Architecture et modes.** [architecture](architecture.md), [spécification du socle](spec-socle.md), [les quatre modes (conception du 14 déc., historique)](conception-modes.md), [boucle de SOLO](solo-boucle.md), [capacités](capacites.md), [configuration](configuration.md), [installation](installation.md).
 
 **Événements, mesures, preuve.** [événements](evenements.md), [mode d'observation](mode-observation.md), [composition de l'entrée](composition-entree.md), [valeur vérifiée et coûts](valeur-verifiee-et-couts.md), [ventilation des coûts sur journaux réels](ventilation-couts-journaux-reels.md), [niveaux de preuve](niveaux-de-preuve.md), [origine des échecs](origine-des-echecs.md), [observations de compétence](observations-competence.md), [secrets et journal](secrets-journal.md), [inventaire des données internes](inventaire-donnees-internes.md).
 

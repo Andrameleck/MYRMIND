@@ -58,12 +58,12 @@ Règles : un projet ne figure que si son dépôt officiel, sa documentation et, 
 ## 3. Stratégie bibliographique
 1. **Deux couches** : (a) fondations disciplinaires (stigmergie, seuils de réponse, rationalité limitée, coordination, délégation, mémoire transactive, intelligence collective, provenance, planification expérimentale, évaluation) ; (b) travaux LLM (déjà couverts par `science.md`, 22 références) à étendre pour la délégation, la mémoire, le routage, la mesure.
 2. **Une base unique** `docs/science/references.bib`, clé stable, champs `doi`/`eprint`, `note` = statut (article évalué, préprint, rapport industriel) et **date et niveau de consultation** (reprendre les niveaux F/A/M/B de `science.md`).
-3. **Matrice affirmation → source** par page scientifique : chaque phrase non triviale renvoie à une clé ; une affirmation sans clé est écrite comme hypothèse.
+3. **Matrice affirmation → source** par page scientifique : chaque phrase non triviale renvoie à une clé ; une affirmation sans clé est classée : **définition**, **décision de conception**, **observation expérimentale interne**, **comportement du logiciel** (soutenu par le code et les tests) ou **hypothèse**.
 4. **Vérification** : existence, auteurs, titre, année, venue, DOI/identifiant, statut ; puis **lecture du passage** qui soutient l'affirmation ; mention explicite si le texte n'a pu être consulté. Les références des six PDF fondateurs ([1]–[19]) sont recoupées, pas reprises.
-5. **Contre-évidence** obligatoire dans chaque page (coûts de coordination, échecs collectifs, cas où l'organisation simple suffit) ; analogies biologiques et organisationnelles marquées comme analogies.
+5. **Contre-évidence** recherchée pour chaque page (coûts de coordination, échecs collectifs, cas où l'organisation simple suffit) ; lorsqu'aucune source pertinente n'est trouvée, la page le dit et décrit les **limites de la recherche** au lieu d'en imposer une ; analogies biologiques et organisationnelles marquées comme analogies.
 
 ### Première liste de références vérifiées (existence et métadonnées seulement)
-Vérifiées le 23 décembre 2026 par interrogation de Crossref (DOI) et de l'API arXiv : **existence, auteurs, titre, année, venue, pages**. Cela **ne vaut pas** vérification qu'elles soutiennent une affirmation de MYRMIND : c'est le travail de D2.
+Vérifiées le 23 décembre 2026 par interrogation de Crossref (DOI) et de l'API arXiv : **existence, titre, année, venue, pages et, lorsque la notice les fournit, auteurs**. Deux informations manquent : les **auteurs** de la notice Crossref de Bonabeau et al. 1996, et la **venue** des trois préprints de frameworks (non vérifiée). Cela **ne vaut ni validation de leur pertinence scientifique, ni vérification qu'elles soutiennent une affirmation de MYRMIND** : c'est le travail de D2. Cette liste est un **point de départ**, pas la bibliographie définitive ; les références de `science.md` et des six PDF fondateurs restent à examiner en D2. Niveau de consultation de toutes ces entrées : **M** (métadonnées) au sens de `science.md`.
 
 | Domaine | Référence | Identifiant | Remarque |
 |---|---|---|---|
@@ -111,8 +111,8 @@ Aucun graphique de performance sans données. Les exemples synthétiques sont é
 ## 6. Incohérences à corriger avant ou pendant D1 (corrections de faible risque)
 Proposition : un **correctif documentaire immédiat** (hors VSIX, sans version) limité à : bandeau « historique » sur `conception-modes.md` et sur `historique/modes.md` et ses diagrammes ; correction de la ligne HIVE du tableau du README (A-3) ; bandeau « audit au 0.4.0 » sur deux pages ; statut de `vivacite-hive.md` ; contradiction d'index (D-4). Les textes de l'interface (C-1, C-2) et `vscode/README.md` **ne sont pas touchés** : ils relèvent d'une décision de livraison.
 
-## 7. Contrôles automatiques proposés (déterministes, CI)
-Étendre `test-docs.mjs` : liens relatifs de **tous** les Markdown (README, vscode) ; ancres ; chemins et fichiers cités dans les pages ; en-tête de statut présent sur chaque page de `docs/` (hors `models/`, `journal/`) ; version citée = `package.json` ; réglages cités ⊂ `contributes.configuration` ; organisations, modalités, statuts cités ⊂ listes du code ; clés `\cite` ⊂ `references.bib` et champs obligatoires présents ; SVG générés = sources ; `vscode/README.md` = copie contrôlée du bloc de limites. **Pas de LLM.** Ces contrôles ne garantissent pas l'exactitude scientifique.
+## 7. Contrôles automatiques proposés (déterministes, CI, sans LLM)
+Étendre `test-docs.mjs` en tenant compte du **statut de chaque page** (courante, historique, proposition, migration, résultat expérimental, fondatrice) : liens relatifs de tous les Markdown (README, vscode) ; ancres ; fichiers cités ; en-tête de statut présent (hors `models/`, `journal/`) ; **version citée = `package.json` seulement pour une page qui se déclare courante ou décrit la version distribuée** (les pages historiques, protocoles et résultats gardent leurs versions) ; réglages, organisations, modalités et statuts cités ⊂ listes du code **sauf** pour les pages historiques, propositions, exemples de migration et fonctionnalités supprimées ; bibliographie : clés citées ⊂ `references.bib`, champs obligatoires, identifiants, doublons, références manquantes (sans prétendre qu'une référence valide soutient son affirmation) ; diagrammes : sources présentes, fichiers valides, SVG régénérés identiques, légende et description alternative présentes. Éviter toute infrastructure disproportionnée. Ces contrôles ne garantissent pas l'exactitude scientifique.
 
 ## 8. Découpage et critères de validation
 | Phase | Contenu | Critères d'acceptation | Dépend de |
@@ -128,10 +128,22 @@ Proposition : un **correctif documentaire immédiat** (hors VSIX, sans version) 
 | **D8** | contrôles CI, AGENTS.md, bilan | CI verte ; audit de cohérence ; critères du § 36 de la demande | D7 |
 Une PR par phase (D3 et D4 éventuellement scindées), sous l'issue parente #76 ; des sous-issues seulement pour D2, D5 et D7 si leur taille le justifie. Les phases touchant le VSIX (D7) passent par une **décision de livraison** et une version.
 
-## 9. Décisions demandées au mainteneur
-1. Valider ou ajuster la définition, la devise et le vocabulaire (« organisation », « modalité d'exécution », « mode d'ADAPTIVE »).
-2. Autoriser le **correctif immédiat** du § 6 (documentaire, sans version) ou le fondre dans D1.
-3. Autoriser l'**investigation** du comportement réel de `full` (C-1) et de `routing: adaptive` (C-2) **sans modifier le moteur** (lecture du code et tests existants), afin d'établir quel texte est exact.
-4. Établir l'**état de publication** (Marketplace) avant la rédaction de la section d'installation (A-6) et décider de la synchronisation de `main` avant toute publication (B-4).
-5. Valider la politique linguistique, l'emplacement des nouveaux dossiers (`docs/user`, `docs/science`, `docs/technical`) et BibTeX.
-6. Valider Mermaid + SVG scripté et la convention du § 5.
+## 9. Décisions du mainteneur (23 décembre 2026) et compléments
+Validées : définition (« MYRMIND is an open-source, provider-independent tool for orchestrating agents powered by large language models (LLMs). »), devise (« Exploring when, how, and whether AI agents should work together. »), architecture documentaire dans son principe, politique linguistique, BibTeX, stratégie bibliographique en deux couches, Mermaid + SVG scripté, convention graphique, terminologie ci-dessous. Précisions : (a) la page des limitations **synthétise** ; le code reste la référence du comportement, le lexique celle de la terminologie, les documents scientifiques celle des hypothèses, les résultats expérimentaux celle des observations ; plusieurs sources techniques peuvent coexister, leurs **relations** sont à documenter ; (b) les contrôles de versions et de paramètres tiennent compte du **statut du document** (état courant vs historique, proposition, migration) ; (c) une affirmation sans référence n'est pas forcément une hypothèse : définition, décision de conception ou observation interne ; (d) les licences se vérifient dans les fichiers `LICENSE` appropriés (la licence affichée par GitHub pour AutoGen, CC-BY-4.0, est celle du dépôt de documentation et de code mêlés : à examiner) ; (e) D2 n'est pas autorisée en entier ; (f) les schémas S2b et S2c sont des prototypes expérimentaux, jamais dessinés dans l'architecture actuelle.
+
+**Terminologie de référence** (convention documentaire ; les identifiants du moteur ne sont pas renommés) :
+
+| Concept | Français | English |
+|---|---|---|
+| SOLO, DELEGATION, TEAM, HIVE | Organisation | Organisation |
+| `managed`, `native`, `hybrid` | Modalité d'exécution | Execution modality |
+| `myrmind.sessions` | Politique de session | Session policy |
+| `myrmind.routing` | Politique de sélection des ressources | Resource selection policy |
+| `myrmind.cognition` | Politique de décision cognitive | Cognitive decision policy |
+| ADAPTIVE | Démarche et mécanismes d'adaptation cognitive | Cognitive adaptation |
+| `off`, `observe`, `on` | État d'activation d'un mécanisme ADAPTIVE | ADAPTIVE mechanism activation state |
+| `project`, `auto`, `full` | Niveau d'autorisation | Permission level |
+Ne pas écrire « mode » sans préciser ; ADAPTIVE n'est pas une cinquième organisation ; la modalité `hybrid` et la politique de session `hybrid` sont deux choses distinctes.
+
+## 10. Suite décidée
+Ordre fixé par le mainteneur : fusion de #75 (faite) puis de la présente PR ; protocole F1b (préparation seule) ; investigations non fonctionnelles (`full`, `routing: adaptive`, budgets, publication) ; correctif documentaire immédiat en PR distincte ; D1 (lexique, structure, page des limitations, convention graphique, premiers schémas, README structuré, FAQ structurée, contrôles préparés). D2, D3, D4, D5, D7 et D8 ne sont pas autorisées en entier ; D6 est transversale. Le correctif du § 6 ne touche ni l'interface, ni les textes embarqués, ni le README du VSIX, ni les PDF fondateurs, ni les résultats historiques.

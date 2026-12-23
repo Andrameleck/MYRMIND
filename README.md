@@ -32,12 +32,12 @@ journal) and four strategies that only decide who does what.
 
 | | **Solo** | **Delegation** | **Team** | **Hive** |
 |---|---|---|---|---|
-| In short | one agent does the work | independent tasks run in parallel | members with posts, assigned and arbitrated | peers that organise themselves by signals |
-| Allocation | none | an orchestrator splits and picks models | an orchestrator assigns posts and files | the core hands out ready tasks |
-| Communication | none | orchestrator ↔ agent | typed messages, threads with limits | traces in a shared state |
+| In short | one agent does the work | independent tasks run in parallel | members with posts, assigned and arbitrated | peers that each pick their own action from signals |
+| Allocation | none | an orchestrator splits and picks models | an orchestrator assigns posts and files | no one hands out tasks: each agent chooses its own action; the engine only refuses what two agents cannot both hold |
+| Communication | none | orchestrator ↔ agent | typed messages, threads with limits | indirect: traces left in a shared state |
 | Independent check | a test, or you | the orchestrator | asked | a different agent (enforced) |
 
-The rules of each mode: [docs/conception-modes.md](docs/conception-modes.md). The engine, its proofs and its journal:
+Hive has no queen and no permanent central orchestrator: coordination is indirect, through the shared state and its signals. The deterministic engine keeps its duties in every mode: it sets the admissibility rules, regulates resources (budget, concurrency), applies the deterministic mechanisms, and keeps the proofs and the journal. Within that frame each Hive agent selects its own action; this is not unlimited autonomy. The design intent of each mode, written on 14 December 2026 and partly superseded by the code: [docs/conception-modes.md](docs/conception-modes.md). The engine, its proofs and its journal:
 [docs/architecture.md](docs/architecture.md).
 
 ## Installation
@@ -67,13 +67,13 @@ yours ([configuration.md](docs/configuration.md#your-own-skills)).
 
 | Document | Contents |
 |---|---|
-| [docs/modes.md](docs/historique/modes.md) | the four modes: objective, operation, code or prompt status of each rule, five diagrams |
+| [docs/historique/modes.md](docs/historique/modes.md) | **historical** description of the original implementation of the four modes (its diagrams predate the single engine) |
 | [docs/architecture.md](docs/architecture.md) | layers, components, enforced or asked, memory files, tokens, permissions, limits |
 | [docs/configuration.md](docs/configuration.md) | providers, models, orchestrator, reasoning levels, skills |
 | [docs/installation.md](docs/installation.md) | Marketplace and repository install, accounts, historical identifiers |
 | [docs/science.md](docs/science.md) | research for and against, links to MYRMIND's mechanisms, references |
 | [docs/benchmark.md](docs/benchmark.md) | hypotheses, protocol, confounders, available results |
-| [docs/roadmap.md](docs/roadmap.md) | proposed changes, not implemented |
+| [docs/roadmap.md](docs/roadmap.md) | **historical** list of unimplemented options, kept for reference |
 
 ## Repository layout
 
@@ -92,7 +92,8 @@ yours ([configuration.md](docs/configuration.md#your-own-skills)).
 - No measured benefit, on quality or tokens.
 - Native clients (Codex, Claude) work in a private copy of the project; what they changed is compared with the original and only what a task may write is kept.
 - The API backend speaks four protocols (chat completions, OpenAI responses, Anthropic messages, Google generative AI); the key is read from the environment and sent in a header, never in an address.
-- Credentials of subscriptions are never extracted or copied; API keys stay outside the repository and the project (`~/.config/myrmind/keys.env`).
+- A subscription's login stays in a directory MYRMIND manages and is copied into the private home of the client while it runs, inside the sandbox. Experiments with a stand-in client (not the real clients) showed that, in the current architecture, a tool running in that sandbox could reach it by several routes (file, environment, process information, the allowed destination); a prototype separation closed the routes it tested but is not part of MYRMIND. How the real clients behave is not yet evaluated ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)). No guarantee of isolation is claimed. API keys stay outside the repository and the project (`~/.config/myrmind/keys.env`).
+- Confinement of the clients needs Linux and bubblewrap; elsewhere the clients do not start. Remaining operational limits are tracked in [#18](https://github.com/Andrameleck/MYRMIND/issues/18) and [#61](https://github.com/Andrameleck/MYRMIND/issues/61).
 - The view has been exercised against a stand-in for VS Code and two real runs of the adapter; it is young.
 
 ## Licence

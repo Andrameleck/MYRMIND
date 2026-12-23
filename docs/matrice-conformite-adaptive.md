@@ -1,5 +1,7 @@
 # Matrice de conformité : ADAPTIVE contre le moteur 0.4.0
 
+> **Document daté (écrit le 19 décembre 2026, sur le moteur 0.4.0).** Il décrit l'état d'alors, pas celui de 0.6.x : plusieurs écarts relevés ont été traités depuis. Pour l'état courant, voir le code, [ADAPTIVE](connaissance/README.md) et les bilans de jalon. Conservé tel quel, sans modification du fond.
+
 19 décembre 2026. Une ligne par concept ; le détail (objectif, existant, divergences, modifications, bénéfice, protocole) est dans l'[audit](audit-adaptive.md), l'ordre d'intégration dans le [plan](plan-integration-adaptive.md). Aucun comportement n'a été modifié pour établir cette matrice.
 
 **Légende.** *Impl.* : absent · partiel · présent. *Écart* : **créer** (absent) · **généraliser** (existe pour un mode ou un usage) · **enrichir** (existe, champs ou critères manquants) · **corriger** (contredit un principe d'ADAPTIVE). *Validation* : NT non testé · SIM simulation · DET test déterministe (`scripts/ci/`, modèle scripté) · RÉEL campagne sur accès réel. *Risque* : risque de régression si on change le mécanisme (F faible, M modéré, É élevé).

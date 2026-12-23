@@ -2,6 +2,9 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.1
+- Textes des niveaux d'autorisation (#82) : noms affichés « Managed access », « Hybrid access allowed », « Native access allowed » pour `project`, `auto`, `full` (identifiants et valeurs enregistrées inchangés, aucune migration, comportement du moteur inchangé). Les descriptions et le consentement disent ce que fait l'architecture actuelle (clients dans l'enceinte MYRMIND, copie privée en lecture seule ou écrivable, approbations du client désactivées, pas d'accès direct au réseau externe mais canal autorisé vers le fournisseur) et signalent la limite #61 dès `auto`. Source unique : `vscode/permission-levels.json`, vérifiée par test contre `MODALITIES`. Aucun changement de schéma ni migration.
+
 ## 0.6.0
 Jalon « premières optimisations mesurables du contexte » : les trois mécanismes ADAPTIVE du contexte (`context`, `selection`, `differential`) sont implémentés, instrumentés et **désactivés par défaut** ; **aucune économie de jetons n'est démontrée** (sonde 1A négative pour l'ordre des blocs sur le chemin d'accès testé, les deux autres non évalués) et aucun n'est recommandé en mode `on` par défaut. HIVE : la vivacité est corrigée dans son périmètre expérimental (modèle de substitution), voir 0.5.6 et 0.5.7.
 - Le motif d'une suspension pour inactivité est reformulé : c'est la probabilité conditionnelle, sous le modèle de tirage, d'observer cette succession d'époques sans activation ; ce n'est ni la probabilité qu'un agent agisse ensuite ni celle de réussir. Calcul inchangé.

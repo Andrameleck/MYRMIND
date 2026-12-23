@@ -27,3 +27,15 @@
 
 ## Theraulaz, Bonabeau and Deneubourg 1998: passage check (23 December 2026)
 Attempted for the response function used in HIVE. The publisher page returned HTTP 403; the PubMed Central record (PMC1688885, Proc. R. Soc. Lond. B 265(1393):327–332, doi 10.1098/rspb.1998.0299) gives the title and the **abstract only** (the PDF was not retrievable). Read: thresholds refer to the likelihood of reacting to task-associated stimuli; performing a task lowers the corresponding threshold, not performing it raises it. **Not read: the equation of the response function, its exponent, the update coefficients.** Level stays **A**; the form `s²/(s²+θ²)` is therefore not attributed to this publication. To close the point, the PDF must be obtained by another route (browser download) and read.
+
+## Search for the origin of the response-threshold formulation (23 December 2026, second pass)
+Aim: find where the form `T(s) = sⁿ / (sⁿ + θⁿ)` and the threshold update rules were first written, **not** to confirm the attribution in the founding document. Legal public routes only.
+
+| Work | Route tried | Reached | Not reached |
+|---|---|---|---|
+| Theraulaz, Bonabeau, Deneubourg 1998, *Proc. R. Soc. B* 265:327-332, DOI 10.1098/rspb.1998.0299 | PMC landing page; PMC PDF (two URL variants); Europe PMC full-text XML | abstract and **reference list** (level A) | **full text**: the PDF routes returned a download stub, the XML service an error. Equation, exponent and update coefficients **not read** |
+| Bonabeau, Theraulaz, Deneubourg 1996, *Proc. R. Soc. B* 263:1565-1569, DOI 10.1098/rspb.1996.0229 | publisher page; Crossref; Semantic Scholar | metadata only (7 references, no abstract) | abstract and full text (publisher page refused automated access; not open access per the index) |
+| Bonabeau, Theraulaz, Deneubourg 1998, *Bull. Math. Biol.* 60:753-807, DOI 10.1006/bulm.1998.0041 | DOI redirect | nothing | the publisher required a login; **not read** |
+| Bonabeau, Dorigo, Theraulaz 1999, *Swarm Intelligence*; Robinson 1992 | not attempted in this pass | — | — |
+
+What the reference list of the 1998 paper tells (a pointer, **not a verification**): it cites the 1996 paper and the then-forthcoming *Bull. Math. Biol.* paper, Deneubourg et al. 1987 and Theraulaz et al. 1991 as earlier work. Where the formula first appears among them is **unknown**. Consequences kept in the documentation: for HIVE the origin of the *concept* of response thresholds is attributed to this literature as the founding document does; the origin of the *mathematical form* is **not established**; the form and the exponent used in MYRMIND are described as implemented (`receptivity`), with the thresholds as engineering parameters. Next legal routes: author or institutional copies, library access by the maintainer, the book chapter of 1999.

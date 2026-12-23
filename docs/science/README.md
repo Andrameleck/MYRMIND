@@ -9,7 +9,8 @@ Status: **provisional, 2026-12-23**. These files are the research base for the f
 | [bibliography-notes.md](bibliography-notes.md) | method, levels of consultation, what was and was not verified, open points |
 | [founding-documents-references.md](founding-documents-references.md) | D2b: references of the six founding PDFs, what they attribute to the literature, formalisms with page and code status |
 | [scientific-matrix.md](scientific-matrix.md) | component × mechanism × source × code correspondence × evidence level × limits |
-| [related-projects.md](related-projects.md) | first reading of related projects, without comparison |
+| [core.md](core.md), [solo.md](solo.md), [delegation.md](delegation.md), [team.md](team.md), [hive.md](hive.md), [knowledge-engine.md](knowledge-engine.md), [adaptive.md](adaptive.md), [bench.md](bench.md) | reference pages per component (problem, principles, foundations, formalisms, parameters, limits, code and tests, results, perspectives) |
+| [related-projects.md](related-projects.md) | related projects, without ranking |
 | [gaps-and-plans.md](gaps-and-plans.md) | scientific gaps, open questions, and the preparatory outlines of D3 and D4 |
 
 Offline structural check: `node --test scripts/ci/test-bibliography.mjs` (keys, required fields, identifier formats, duplicates, the citations written as an at-sign key in square brackets in these pages). It does not say that a source supports a claim.

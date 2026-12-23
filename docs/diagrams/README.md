@@ -43,7 +43,7 @@ Tool: `node scripts/docs/render-check.mjs <outDir> <chrome-headless-shell>` (loc
 | Narrow width (360 px) | the SVGs scale as a whole: the layout holds but **text becomes very small (about 6 px) and not comfortably readable**; no responsive variant exists |
 | `prefers-color-scheme` | the dark palette applies when the browser engine is told so |
 | GitHub rendering | **not verified** (no access to the rendered page); GitHub shows SVG as images and the dark palette depends on the viewer's theme: to confirm |
-| Contrast ratios | **measured deterministically** for the palette by `node scripts/docs/contrast-check.mjs` (WCAG relative luminance: text ≥ 4.5:1 on the background and on every node fill, lines and node borders ≥ 3:1, light and dark); part of `test-diagrams.mjs`. It checks colours, **not** overlaps or clipped text |
+| Contrast ratios | **measured deterministically** for the palette by `node scripts/docs/contrast-check.mjs` (WCAG relative luminance: text ≥ 4.5:1 on the background and on every node fill, lines and node borders ≥ 3:1, light and dark); part of `test-diagrams.mjs`. **Exact scope:** it checks the listed text/fill and line/background colour pairs of the style sheet, in light and dark; it does **not** guarantee that a whole figure is legible, does not detect overlaps or clipped text, does not check every colour produced by rendering, and does **not** establish conformance to any accessibility standard |
 | Colour-independent reading | dash patterns, direct labels or a legend, printed values; looked at in the renders |
 
 ## Second verification (23 December 2026): component figures

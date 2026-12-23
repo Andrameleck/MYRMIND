@@ -19,7 +19,11 @@ Claims about organisations (does delegation help? does a thresholded swarm?) nee
 
 [![Cycle: hypothesis, scenario, treatment, measure, conclusion](../diagrams/current/bench-cycle.svg)](../diagrams/current/bench-cycle.svg)
 
+*Reading the figure:* an experiment goes from a hypothesis to a scenario, a treatment run, a measure and a conclusion that may be negative; the conclusion feeds the next hypothesis. The conclusion states what was measured, not more.
+
 [![MYRMIND and BENCH: what is distributed, what is not](../diagrams/current/bench-relation.svg)](../diagrams/current/bench-relation.svg)
+
+*Reading the figure:* the product (the extension) and the experimental infrastructure (BENCH) are separate; BENCH drives the product through its command line and reads its journals; it is not distributed with the product.
 
 ## 3. Principles
 1. A **hypothesis** states what would be observed; a **scenario** and a **treatment** (organisation, model, configuration) are fixed before running; **measures** and **evaluators** are independent of the agents.

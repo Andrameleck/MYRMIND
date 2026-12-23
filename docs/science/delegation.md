@@ -16,6 +16,8 @@ Some work splits into parts that can be done independently. Doing them in parall
 
 [![DELEGATION: tasks, dependencies, mandates, consolidation](../diagrams/current/delegation-flow.svg)](../diagrams/current/delegation-flow.svg)
 
+*Reading the figure:* a task is first tested for whether delegating is worth it (the benefit rule of §3); if so it is split into sub-tasks linked by dependencies, each sub-agent receives a mandate (scope and write-set), and the results are consolidated and checked before the mission continues. Independent sub-tasks may run in parallel; dependent ones wait.
+
 ## 3. Foundations and adaptation
 | Idea | Source | Status here |
 |---|---|---|

@@ -6,13 +6,15 @@ ADAPTIVE is the set of **mechanisms meant to improve cognitive efficiency**: the
 Without measuring, one cannot know whether an organisation, a context, or a model choice is worth its cost. ADAPTIVE first has to answer: *what happened, what did it cost, and what would a mechanism have recommended*, before anything is allowed to act.
 
 ## 2. Principles
-1. **Three states per mechanism and mission** (`params.adaptive`): `off` (default; nothing journaled), `observe` (the mechanism writes a recommendation, applied by nothing and read by no decision), `on` (may apply). A mechanism not implemented **cannot** be set `on`: the mission is refused (`checkAdaptive`).
+1. **Three states per mechanism and mission** (`params.adaptive`): `off` (default; the mechanism writes no recommendation. The general instrumentation of principle 3 is independent of this state and still produces its events), `observe` (the mechanism writes a recommendation, applied by nothing and read by no decision), `on` (may apply). Do not confuse the **unimplemented ADAPTIVE mechanisms** `routing`, `estimation`, `verification` with the routing and checking that CORE already performs: the latter exist and run; only the adaptive *layer* that would recommend or change them is absent. A mechanism not implemented **cannot** be set `on`: the mission is refused (`checkAdaptive`).
 2. **Three things kept apart**: the recommendation (`recommendation.recorded`), the decision the existing mechanism really took (`efficiency.decision`), and the later outcome (`recommendation.outcome`). A gain is never stated as saved; an estimate is marked theoretical and the outcome says `unmeasured`.
-3. **Instrumentation** (journal format 2): `operation.result` for what the engine ran (a check or a deterministic activation: outcome `completed/failed/refused/unavailable/unknown`; `admissible` only for a passing, non-trivial check; origin of failure with certainty; a deterministic operation uses no tokens), and `efficiency.decision` for the decisions of routing, loop, plan, team, population and intent in one common form. For older journals, decisions are *derived* and marked so.
+3. **Instrumentation (general, independent of the mechanisms' states)** (journal format 2): `operation.result` for what the engine ran (a check or a deterministic activation: outcome `completed/failed/refused/unavailable/unknown`; `admissible` only for a passing, non-trivial check; origin of failure with certainty; a deterministic operation uses no tokens), and `efficiency.decision` for the decisions of routing, loop, plan, team, population and intent in one common form. For older journals, decisions are *derived* and marked so.
 4. **Admissible observations only** enter estimates (`counted`); everything seen stays on record with the reason for exclusion.
 5. **A recommender is read-only**: it queries a database that SQLite itself keeps `query_only` during the call.
 
 [![ADAPTIVE: instrumentation, decisions and feedback](../diagrams/current/adaptive-flow.svg)](../diagrams/current/adaptive-flow.svg)
+
+*Reading the figure:* the engine always records its decisions and the results of its operations (instrumentation). Only for a mechanism in `observe` does a recommender add a recommendation, which no decision reads; the later outcome is attached to it with its gain marked unmeasured. Nothing in the figure is applied unless a mechanism is `on`, which only the three implemented mechanisms allow.
 
 ## 3. Mechanisms: implemented or not
 | Mechanism | Purpose | Implemented | Default |
@@ -30,6 +32,7 @@ Cost-aware model choice (FrugalGPT, RouteLLM, Hybrid LLM), position effects in l
 
 ## 5. Hypotheses and limits
 - *Hypothesis*: a recommendation that was observed to be better could be turned on. *Not established.*
+- Vocabulary: *instrumentation* (events always produced), *observation* (admissible measurements), *recommendation* (`observe` only), *decision* (what the existing mechanism applied), *outcome* (result later recorded, gain `unmeasured`).
 - `observe` costs journal events; `off` and `observe` were byte-identical in decisions on 10 of 10 replays (E7).
 - Weighted tokens are an accounting unit; savings in them may not be savings in time or money (cache reads weigh 0.1).
 - The three optimisations that exist were not shown to save anything (E6: one probe, negative).

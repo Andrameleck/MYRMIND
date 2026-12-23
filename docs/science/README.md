@@ -4,9 +4,10 @@ Status: **provisional, 2026-12-23**. These files are the research base for the f
 
 | File | Role |
 |---|---|
-| [references.bib](references.bib) | BibTeX base: 46 entries, each with its consultation level and the state of its metadata check |
-| [bibliography-verification-20261223.json](bibliography-verification-20261223.json) | the raw record of the metadata check (Crossref and arXiv, 2026-12-23) |
+| [references.bib](references.bib) | BibTeX base (71 entries: a count, not a measure of scientific quality), each with its provenance, its consultation level and the state of its metadata check |
+| [bibliography-verification-20261223.json](bibliography-verification-20261223.json) | the raw record of the metadata check (Crossref and arXiv, 2026-12-23); repeat with `node scripts/docs/bibliography-verify.mjs` (online, not part of the CI) |
 | [bibliography-notes.md](bibliography-notes.md) | method, levels of consultation, what was and was not verified, open points |
+| [founding-documents-references.md](founding-documents-references.md) | D2b: references of the six founding PDFs, what they attribute to the literature, formalisms with page and code status |
 | [scientific-matrix.md](scientific-matrix.md) | component × mechanism × source × code correspondence × evidence level × limits |
 | [related-projects.md](related-projects.md) | first reading of related projects, without comparison |
 | [gaps-and-plans.md](gaps-and-plans.md) | scientific gaps, open questions, and the preparatory outlines of D3 and D4 |

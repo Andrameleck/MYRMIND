@@ -9,7 +9,7 @@
   .arrow{stroke:#1b2430;stroke-width:1.6;fill:none;marker-end:url(#a)}.darrow{stroke:#1b2430;stroke-width:1.6;fill:none;stroke-dasharray:6 4;marker-end:url(#a)}
   @media (prefers-color-scheme:dark){.bg{fill:#12171d}.t,.h{fill:#e8edf2}.s{fill:#b4bfcb}.axis{stroke:#9aa5b1}.grid{stroke:#2c3640}.ref{stroke:#7a8693}
    .l0{stroke:#7db2ee}.l1{stroke:#f0a45c}.l2{stroke:#6fcf8a}.l3{stroke:#b79bf0}.f0{fill:#7db2ee}.f1{fill:#f0a45c}.f2{fill:#6fcf8a}.f3{fill:#b79bf0}
-   .box{fill:#1f3d63;stroke:#7db2ee}.det{fill:#1d3f2a;stroke:#6fcf8a}.store{fill:#262e37;stroke:#9aa5b1}.ext{fill:#4a3115;stroke:#f0a45c}.mod{fill:#3a2a5c;stroke:#b79bf0}.bench{stroke:#9aa5b1}
+   .box{fill:#1f3d63;stroke:#7db2ee}.det{fill:#1d3f2a;stroke:#6fcf8a}.store{fill:#262e37;stroke:#9aa5b1}.ext{fill:#4a3115;stroke:#f0a45c}.mod{fill:#3a2a5c;stroke:#b79bf0}.bench{fill:#12171d;stroke:#9aa5b1}
    .arrow{stroke:#e8edf2}.darrow{stroke:#e8edf2}}
 </style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>

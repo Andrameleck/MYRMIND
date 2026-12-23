@@ -6,11 +6,12 @@ MYRMIND compares organisations of LLM agents and mechanisms for using their reso
 
 | Need | Document | Level |
 |---|---|---|
-| What MYRMIND is, how CORE and the four organisations fit together | [organisations/README.md](organisations/README.md) | educational, with the general schema |
-| HIVE: problem, principle, science, implementation, experiments | [organisations/hive.md](organisations/hive.md) | educational → scientific → technical → experimental |
-| HIVE mapped to files, functions, events and tests | [technique/hive.md](technique/hive.md) | technical |
+| What MYRMIND is, how CORE and the four organisations fit together | [science/overview.md](science/overview.md) | educational, with the general schema |
+| HIVE: problem, principle, science, implementation, experiments | [science/hive.md](science/hive.md) | educational → scientific → technical → experimental |
+| HIVE mapped to files, functions, events and tests | [technical/hive.md](technical/hive.md) | technical |
+| What was observed so far, with version, conditions and limits | [science/experiments.md](science/experiments.md) | experimental |
 | Every implemented equation, its parameters and their status | [science/parametres-et-formalismes.md](science/parametres-et-formalismes.md) | scientific (formalisms) |
-| Schemas and mathematical graphs, with their reproducible source | [schemas/](schemas/README.md) | all |
+| Schemas and mathematical graphs, with their reproducible source | [diagrams/](diagrams/README.md) | all |
 | Bibliography, verification method, consultation levels, founding documents | [science/](science/README.md) | scientific |
 | Component × mechanism × source matrix | [science/scientific-matrix.md](science/scientific-matrix.md) | scientific |
 | Related projects (first reading, no ranking) | [science/related-projects.md](science/related-projects.md) | scientific |

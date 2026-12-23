@@ -1,6 +1,6 @@
 # HIVE — technical map
 
-State of `dev` (0.6.0 code). Describes **current behaviour**; where the founding design differs, the gap is named (see the [inventory of formalisms](../science/parametres-et-formalismes.md)). The engine is not changed to match theory. Overview and rationale: [organisations/hive.md](../organisations/hive.md).
+State of `dev` (0.6.0 code). Describes **current behaviour**; where the founding design differs, the gap is named (see the [inventory of formalisms](../science/parametres-et-formalismes.md)). The engine is not changed to match theory. Overview and rationale: [science/hive.md](../science/hive.md).
 
 ## 1. Where things are
 
@@ -21,13 +21,13 @@ State of `dev` (0.6.0 code). Describes **current behaviour**; where the founding
 | Directives given to a model for a decision | `strategies/directives.mjs` · `hiveDirectives`, `vocabulary` | `test-organisation.mjs`, `test-final-check.mjs` |
 
 ## 2. One evaluation (`propose`)
-1. **Epoch** = `${finished activations}.${floor(now / 30 s)}`; the same epoch is evaluated once for the population.
+1. **Epoch identifier** = `${finished activations}.${⌊now / 30 s⌋}`: it changes when an activation finishes or a 30-second boundary is crossed (not a periodic timer). The strategy runs at every step of the runtime loop; the population is evaluated once per epoch identifier; draws are keyed by (seed, agent, epoch, class), so re-evaluating inside an epoch repeats the same draws; recorded intents and `decide` answers are kept.
 2. **Start**: no agent → one generalist `peer-1`. **Last check**: when every required criterion is met, nothing is open, and something deterministic can be run, a `final-check` task is proposed.
 3. **Population** (once per epoch): `population.evaluate` event with `target`, `above`, `below`; at most one `agent.wake` / `agent.create` or one `agent.sleep`.
 4. **Deterministic activations** for tasks the engine can check or run itself (no agent).
 5. **Help**: a producer whose work was refused (revision > 1) sends one `REQUEST` per task and revision to a peer.
 6. **Each free agent**, in an order drawn from the seed: builds its **candidates** (classes `explore`, `build`, `verify`, `help`, `wiki`), each with `signals`, `fit`, `cost`, `risk`, `novelty`; unless a held intent exists, it **chooses** (`choose`), possibly after a `decide` activation (a model ask) when the rule is not clear; the chosen action becomes an **activation** with a model chosen by the router; the files it will write are taken for the rest of the epoch.
-7. **Patience**: when work is waiting and nothing was started, the probability `q` that some agent would act is turned into a cost (see the inventory); the runtime accumulates it.
+7. **Patience**: when work is waiting and nothing was started or is in flight, the probability `q` that some agent would act is turned into a cost (see the inventory); the runtime accumulates it per epoch identifier. Ends: `SUSPENDED` (`inactivity`, `interrupted`, unknown in-flight state, step limit) or a closing through `outcome` (cause `structural`, `BUDGET_EXHAUSTED`…): see [science/hive.md §2.5](../science/hive.md).
 
 Candidate fields: `fit` = `competence(agent, model, domain)` (0.5 when no task); `cost = min(1, estimate / budget left)`; `risk = critical ? 1 − fit : 0`; `novelty = 1` if the agent never worked in the domain of the task, else 0.
 
@@ -56,4 +56,4 @@ Agent: *awake* ↔ *dormant* (`agent.sleep` only when it has no activation in fl
 Redundancy term of the utility absent; diffusion and threshold adaptation disabled; parameters uncalibrated; three competence estimators of different priors; patience assumes independence of draws; no comparative experiment. See the [inventory](../science/parametres-et-formalismes.md).
 
 ## 7. Reproducing the figures
-`node scripts/docs/schemas-hive.mjs` regenerates [docs/schemas/](../schemas/README.md) from the implemented functions.
+`node scripts/docs/diagrams-hive.mjs` regenerates [docs/diagrams/current/](../diagrams/README.md) from the implemented functions.

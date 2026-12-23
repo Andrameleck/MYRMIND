@@ -1,6 +1,6 @@
-// Generates the schemas and the mathematical graphs of docs/schemas/ (deterministic, no dependency).
+// Generates the schemas and the mathematical graphs of docs/diagrams/ (deterministic, no dependency).
 // The curves are computed from the IMPLEMENTED functions (strategies/hive/*, core/*): they are theoretical illustrations of equations, never experimental results.
-// Usage: node scripts/docs/schemas-hive.mjs [outDir]
+// Usage: node scripts/docs/diagrams-hive.mjs [outDir]
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +10,7 @@ import { evaluate, GROW_AFTER, SHRINK_AFTER } from '../../strategies/hive/homeos
 import { CATALOGUE, WEIGHTS } from '../../strategies/hive/profiles.mjs'
 import { PATIENCE } from '../../strategies/hive/index.mjs'
 
-const out = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'schemas')
+const out = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'diagrams', 'current')
 mkdirSync(out, { recursive: true })
 
 const STYLE = `<style>
@@ -22,7 +22,7 @@ const STYLE = `<style>
   .arrow{stroke:#1b2430;stroke-width:1.6;fill:none;marker-end:url(#a)}.darrow{stroke:#1b2430;stroke-width:1.6;fill:none;stroke-dasharray:6 4;marker-end:url(#a)}
   @media (prefers-color-scheme:dark){.bg{fill:#12171d}.t,.h{fill:#e8edf2}.s{fill:#b4bfcb}.axis{stroke:#9aa5b1}.grid{stroke:#2c3640}.ref{stroke:#7a8693}
    .l0{stroke:#7db2ee}.l1{stroke:#f0a45c}.l2{stroke:#6fcf8a}.l3{stroke:#b79bf0}.f0{fill:#7db2ee}.f1{fill:#f0a45c}.f2{fill:#6fcf8a}.f3{fill:#b79bf0}
-   .box{fill:#1f3d63;stroke:#7db2ee}.det{fill:#1d3f2a;stroke:#6fcf8a}.store{fill:#262e37;stroke:#9aa5b1}.ext{fill:#4a3115;stroke:#f0a45c}.mod{fill:#3a2a5c;stroke:#b79bf0}.bench{stroke:#9aa5b1}
+   .box{fill:#1f3d63;stroke:#7db2ee}.det{fill:#1d3f2a;stroke:#6fcf8a}.store{fill:#262e37;stroke:#9aa5b1}.ext{fill:#4a3115;stroke:#f0a45c}.mod{fill:#3a2a5c;stroke:#b79bf0}.bench{fill:#12171d;stroke:#9aa5b1}
    .arrow{stroke:#e8edf2}.darrow{stroke:#e8edf2}}
 </style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>`
@@ -35,7 +35,7 @@ const arrow = (d, dashed = false) => `<path class="${dashed ? 'darrow' : 'arrow'
 const write = (name, s) => writeFileSync(join(out, name), s)
 
 // ---- line chart: every series has a dash style AND a direct label, so colour is never the only code ----
-function chart({ file, title, desc, xlabel, ylabel, x: [x0, x1, xt], y: [y0, y1, yt], series, notes = [], hlines = [], w = 640, h = 400 }) {
+function chart({ file, title, desc, xlabel, ylabel, x: [x0, x1, xt], y: [y0, y1, yt], series, notes = [], hlines = [], legend = false, w = 640, h = 400 }) {
   const wrap = (t, n = 92) => { const out = []; let cur = ''; for (const wd of t.split(' ')) { if ((cur + ' ' + wd).trim().length > n) { out.push(cur); cur = wd } else cur = (cur + ' ' + wd).trim() } if (cur) out.push(cur); return out }
   const nl = notes.flatMap(n => wrap(n)); h += Math.max(0, nl.length - 1) * 14
   const L = 62, R = 24, T = 44, B = 64 + Math.max(0, nl.length - 1) * 14, pw = w - L - R, ph = h - T - B
@@ -47,6 +47,7 @@ function chart({ file, title, desc, xlabel, ylabel, x: [x0, x1, xt], y: [y0, y1,
   for (const [v, label] of hlines) b += `<path class="ref" d="M${L} ${f(Y(v))} H${w - R}"/>` + text(w - R - 4, Y(v) - 4, label, 's', 'end')
   series.forEach((s, i) => {
     b += `<path class="l${i}" d="${s.pts.map(([px, py], k) => `${k ? 'L' : 'M'}${f(X(px))} ${f(Y(py))}`).join(' ')}"/>`
+    if (legend) { const ly = Y(y0 + (y1 - y0) * 0.3) + i * 22; b += `<path class="l${i}" d="M${L + pw * 0.45} ${f(ly)} h34"/>` + text(L + pw * 0.45 + 42, ly + 4, s.name, 's', 'start'); return }
     const [lx, ly] = s.label?.at ?? s.pts.at(-1)
     b += text(Math.min(X(lx) + (s.label?.dx ?? -4), w - R - 2), Y(ly) + (s.label?.dy ?? -6), s.name, 's', s.label?.anchor ?? 'end')
   })
@@ -85,7 +86,8 @@ chart({ file: 'hive-signals-decay.svg', title: 'Evaporation of a deposited signa
 { const est = (q0, n) => (4 * q0 + 0.8 * n) / (4 + n)
   chart({ file: 'competence-estimators.svg', title: 'Smoothed estimators of competence as observations accumulate', desc: 'Three smoothed estimators with a prior weight of 4 pseudo-observations and prior means 0.5, 0.6 and 0 converge toward the observed success rate 0.8 as the number of observations grows.',
     xlabel: 'counted observations n (successes = 0.8 n, illustration)', ylabel: 'estimate', x: [0, 40, 5], y: [0, 1, 0.25], hlines: [[0.8, 'observed rate 0,8 (illustration)']],
-    series: [[0.5, 'prior mean 0,5 = Beta(2, 2)'], [0.6, 'prior mean 0,6 = Beta(2,4; 1,6)'], [0, 'prior mean 0 (undeclared domain)']].map(([q0, name], i) => ({ name, pts: range(0, 40, 80).map(n => [n, est(q0, n)]), label: { at: [[14, 8, 12][i], est(q0, [14, 8, 12][i])], dx: 8, dy: [22, -12, 22][i], anchor: 'start' } })),
+    series: [[0.5, 'prior mean 0,5 = Beta(2, 2)'], [0.6, 'prior mean 0,6 = Beta(2,4; 1,6)'], [0, 'prior mean 0 (undeclared domain)']].map(([q0, name], i) => ({ name, pts: range(0, 40, 80).map(n => [n, est(q0, n)]), label: { at: [[22, 6, 14][i], est(q0, [22, 6, 14][i])], dx: 10, dy: [30, -16, 30][i], anchor: 'start' } })),
+    legend: true,
     notes: ['Equation (4·q0 + s)/(4 + n), the implemented form (competency.mjs with the declared level as q0; agents.mjs fixes q0 = 0,5; routing.mjs q0 = resource quality or 0,5); the success rate 0.8 is chosen only to draw the curves. Not an experimental result.'], h: 420 }) }
 
 // 5. population: hysteresis computed with the implemented evaluate()
@@ -93,7 +95,7 @@ chart({ file: 'hive-signals-decay.svg', title: 'Evaporation of a deposited signa
   let awake = 1, prev = null; const aw = [], wn = []
   wanted.forEach((N, i) => { const r = evaluate(prev, N, awake); awake += r.change; prev = r; aw.push([i + 1, awake]); wn.push([i + 1, N]) })
   chart({ file: 'hive-population.svg', title: 'Population regulation: grow after 2, shrink after 3 evaluations', desc: 'Illustrative sequence of target sizes and the resulting number of awake agents, computed with the implemented hysteresis: one agent more after two consecutive evaluations above, one agent fewer after three below.',
-    xlabel: 'evaluation (one per 30-second epoch)', ylabel: 'agents', x: [0, 24, 4], y: [0, 5, 1],
+    xlabel: 'evaluation (one per epoch identifier)', ylabel: 'agents', x: [0, 24, 4], y: [0, 5, 1],
     series: [{ name: 'target N* (illustrative input)', pts: wn, label: { at: [23, 4], dx: 0, dy: -8, anchor: 'end' } }, { name: 'awake agents (computed)', pts: aw, label: { at: [4, 2], dx: 8, dy: 18, anchor: 'start' } }],
     notes: [`Implemented: evaluate() in strategies/hive/homeostasis.mjs (GROW_AFTER = ${GROW_AFTER}, SHRINK_AFTER = ${SHRINK_AFTER}); the sequence of N* is invented for the drawing.`] }) }
 
@@ -101,13 +103,13 @@ chart({ file: 'hive-signals-decay.svg', title: 'Evaporation of a deposited signa
 { const B = -Math.log(PATIENCE.risk)
   const risk = q => range(0, 60, 60).map(n => [n, Math.exp(n * Math.log(1 - q))])
   chart({ file: 'hive-patience.svg', title: 'Patience: residual risk after n epochs without any action', desc: 'Residual risk exp(minus the sum of costs) after n consecutive epochs in which nobody acted, for constant probabilities of acting q of 0.05, 0.15 and 0.30 per epoch; suspension when it falls to 1 percent.',
-    xlabel: 'consecutive epochs without action (30 s each)', ylabel: 'residual risk Π(1 − q)', x: [0, 60, 10], y: [0, 1, 0.25], hlines: [[PATIENCE.risk, 'suspension threshold 0,01']],
+    xlabel: 'consecutive silent epochs (about 30 s each when nothing is in flight)', ylabel: 'residual risk Π(1 − q)', x: [0, 60, 10], y: [0, 1, 0.25], hlines: [[PATIENCE.risk, 'suspension threshold 0,01']],
     series: [0.05, 0.15, 0.3].map((q, i) => ({ name: `q = ${q}`, pts: risk(q), label: { at: [[40, 22, 12][i], Math.pow(1 - q, [40, 22, 12][i])], dx: 8, dy: -8, anchor: 'start' } })),
     notes: [`Budget B = −ln(${PATIENCE.risk}) = ${B.toFixed(2)}. The residual risk is the probability, under the independence model, of this run of epochs without action: not a mission failure rate. Illustration with constant q.`] }) }
 
 // ---- flow diagrams ----
 // 7. HIVE stigmergic loop
-{ const w = 760, h = 470; let b = text(20, 24, 'HIVE: the stigmergic loop (no queen, no permanent orchestrator)', 'h', 'start')
+{ const w = 760, h = 480; let b = text(20, 24, 'HIVE: the stigmergic loop (no queen; a common deterministic engine)', 'h', 'start')
   b += box('store', 270, 52, 220, 56, ['shared environment', 'tasks · signals · claims · messages · files'])
   b += box('det', 20, 150, 200, 60, ['events accepted by the engine', 'task state changes'])
   b += box('det', 280, 150, 200, 60, ['deposit and evaporation', 'cap 1 · half-lives · floor'])
@@ -115,12 +117,12 @@ chart({ file: 'hive-signals-decay.svg', title: 'Evaporation of a deposited signa
   b += box('box', 540, 260, 200, 60, ['receptivity per class', 'r = s² / (s² + θ²), one draw per class'])
   b += box('box', 280, 260, 200, 60, ['utility and softmax', 'open candidates + rest'])
   b += box('mod', 20, 260, 200, 60, ['activation of the chosen action', 'a model call only if needed'])
-  b += box('det', 20, 370, 220, 60, ['engine: homeostasis', 'sizes the population, never chooses'])
-  b += box('det', 270, 370, 220, 60, ['engine: refusals and patience', 'only what two agents cannot both hold'])
+  b += box('det', 20, 370, 220, 60, ['engine: regulation', 'sizes and recruits; no agent assigns'])
+  b += box('det', 270, 370, 220, 60, ['engine: rules and conflicts', 'admissibility, holds, checks, patience'])
   b += box('ext', 520, 370, 220, 60, ['user and budget', 'objective, limits, validation'])
   b += arrow('M380 108 V150') + arrow('M220 180 H280') + arrow('M480 180 H540') + arrow('M640 210 V260') + arrow('M540 290 H480') + arrow('M280 290 H220') + arrow('M120 260 V212', true) + arrow('M120 320 V370', true)
-  b += text(130, 238, 'result → event', 's', 'start') + text(20, 452, 'Solid arrows: loop of one epoch. Dashed: effect of the action on the environment (events) and population control by the engine.', 's', 'start')
-  write('hive-loop.svg', svg(w, h, 'HIVE stigmergic loop', 'Cycle: events deposit signals in the shared environment; signals evaporate and keep a floor from the real state; each agent perceives its local signals, is receptive per class of need, chooses by utility and softmax with rest as a candidate, acts, and its result becomes a new event. The engine sizes the population and refuses only conflicting holds; there is no queen.', b)) }
+  b += text(130, 238, 'result → event', 's', 'start') + text(20, 452, 'Solid arrows: the loop, at each evaluation (the epoch changes when an activation ends or every 30 s).', 's', 'start') + text(20, 466, 'Dashed: effect of the action on the environment (events) and control by the engine.', 's', 'start')
+  write('hive-loop.svg', svg(w, h, 'HIVE stigmergic loop', 'Cycle: events deposit signals in the shared environment; signals evaporate and keep a floor from the real state; each agent perceives its local signals, is receptive per class of need, chooses by utility and softmax with rest as a candidate, acts, and its result becomes a new event. The common engine applies admissibility rules, sizes the population, recruits, runs deterministic operations, refuses conflicting holds and suspends or ends the mission; no agent assigns work to another and there is no queen.', b)) }
 
 // 8. general architecture
 { const w = 780, h = 520; let b = text(20, 24, 'General architecture of the distributed extension (BENCH is separate)', 'h', 'start')

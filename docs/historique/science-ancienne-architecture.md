@@ -1,6 +1,6 @@
 # Research basis of the retired architecture (historical)
 
-> **Historical page.** This is the "Research basis and limits" page as it stood before the architecture was replaced (its tables describe `forum/*`, a Hive with a remaining orchestrator, tiers and file observation, all retired). It is kept unchanged as a record. It does **not** describe the current architecture: for that, see [docs/science.md](../science.md) and [the HIVE documentation](../organisations/hive.md). The current page keeps the literature findings, which do not depend on the implementation.
+> **Historical page.** This is the "Research basis and limits" page as it stood before the architecture was replaced (its tables describe `forum/*`, a Hive with a remaining orchestrator, tiers and file observation, all retired). It is kept unchanged as a record. It does **not** describe the current architecture: for that, see [docs/science.md](../science.md) and [the HIVE documentation](../science/hive.md). The current page keeps the literature findings, which do not depend on the implementation.
 
 
 MYRMIND compares organisations of LLM agents. No controlled comparison of its four modes is available, and no cited study evaluated MYRMIND. The literature below motivates hypotheses; it does not establish a preferred mode. This is a focused selection, not a systematic review. See the [benchmark protocol](../benchmark.md) for experiments and [modes](modes.md) for implemented behaviour.

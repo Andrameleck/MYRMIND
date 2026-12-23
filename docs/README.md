@@ -14,7 +14,7 @@ Ce dossier est la mémoire du projet : ce qu'il est, ce qui a été décidé, ce
 
 Les documents de ce dossier qui ne sont pas encore rangés dans `connaissance/` sont listés ci-dessous par thème.
 
-**Documentation de référence (anglais, plusieurs niveaux de lecture).** [science.md](science.md) (point d'entrée scientifique), [organisations/](organisations/README.md) (MYRMIND, CORE, quatre organisations, [HIVE](organisations/hive.md)), [technique/hive.md](technique/hive.md) (cartographie technique), [schemas/](schemas/README.md) (schémas et graphiques, sources reproductibles), [science/](science/README.md) (bibliographie, formalismes et paramètres).
+**Documentation de référence (anglais, plusieurs niveaux de lecture).** [science.md](science.md) (point d'entrée scientifique), [science/overview.md](science/overview.md) (MYRMIND, CORE, quatre organisations), [science/hive.md](science/hive.md), [science/experiments.md](science/experiments.md) (résultats observés et leur portée), [technical/hive.md](technical/hive.md) (cartographie technique), [diagrams/](diagrams/README.md) (figures actuelles dans `current/`, anciennes figures historiques), [science/](science/README.md) (bibliographie, formalismes et paramètres).
 
 ## Par thème (documents encore à la racine de `docs/`)
 

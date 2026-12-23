@@ -89,6 +89,7 @@ yours ([configuration.md](docs/configuration.md#your-own-skills)).
 
 ## Known limits
 
+- **Credentials (issue #61):** with the permission levels that let Claude Code or Codex use their own tools, the separation between a client's login and the tools it launches is **not established**; what happens in a real signed-in session has not been evaluated. Keep the default level unless you need those tools. Details and precautions: [SECURITY.md](SECURITY.md).
 - No measured benefit, on quality or tokens.
 - Native clients (Codex, Claude) work in a private copy of the project; what they changed is compared with the original and only what a task may write is kept.
 - The API backend speaks four protocols (chat completions, OpenAI responses, Anthropic messages, Google generative AI); the key is read from the environment and sent in a header, never in an address.

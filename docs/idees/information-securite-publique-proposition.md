@@ -1,6 +1,6 @@
 # #61 — Information publique de sécurité : proposition, `SECURITY.md` et options pour la version distribuée
 
-Statut : **proposition documentée**, corrigée après examen. Rien n'est publié ; aucun fichier racine (`SECURITY.md`, README) n'est modifié ; **aucune action sur le Marketplace**. Sources : F0 (`securite-identifiants-61-f0.md`), F1 (`securite-identifiants-61-f1.md`), F1b (`securite-identifiants-61-f1b-resultats.md`), investigations D0 (`investigations-documentaires-d0.md`), `strategie-documentation-versionnee-et-publication.md`.
+Statut : **proposition documentée ; l'option A (information dans le dépôt) est préparée dans `SECURITY.md` et le README racine (PR en attente de validation), avec la formulation de l'état réel : le signalement privé est vérifié désactivé le 23 décembre 2026, donc non présenté comme disponible**, corrigée après examen. Rien n'est publié ; aucun fichier racine (`SECURITY.md`, README) n'est modifié ; **aucune action sur le Marketplace**. Sources : F0 (`securite-identifiants-61-f0.md`), F1 (`securite-identifiants-61-f1.md`), F1b (`securite-identifiants-61-f1b-resultats.md`), investigations D0 (`investigations-documentaires-d0.md`), `strategie-documentation-versionnee-et-publication.md`.
 
 ## 1. Ce qui peut être dit, et avec quelle force
 

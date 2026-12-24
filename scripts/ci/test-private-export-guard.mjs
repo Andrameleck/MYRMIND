@@ -1,4 +1,5 @@
-// Guard of issue #18: what is private never leaves the private folder through the mechanisms that select what may be shared.
+// Guard of issue #18: the NAMES of what is private are not selected by the two mechanisms that choose what may be shared. This is a guard on names and locations only: it does NOT show that the content
+// of an allowed file is free of secrets, that a file already tracked by Git stays out, nor anything about which credentials a tool can reach (that is another question, issue #61).
 // The mechanisms that exist today are (1) the Git rule of the project's data folder (a WHITELIST: everything is ignored except a few names), (2) the Markdown export of the knowledge
 // (writes only under knowledge/), and (3) the location of the clients' folders (outside any project). There is NO operational function that exports, shares or synchronises a whole
 // data folder: this test exercises the two selection mechanisms that exist and pins the whitelist; it does not create an export function to forbid it.

@@ -7,7 +7,7 @@ const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const { findNode, accessesOf, call, setting } = require('./engine')
-const { suspensionText, answerOf, resumable, terminalLabel } = require('./suspension')
+const { suspensionText, answerOf, resumable, terminalLabel, singleFlight } = require('./suspension')
 const { wikiexport } = { wikiexport: () => require('./wikiexport.js') }
 
 const TYPES = { INFORM: 'INFO', ASK: 'QUESTION', REQUEST: 'TASK', WARN: 'BLOCKED', PROPOSE: 'PROPOSAL', CHALLENGE: 'OBJECTION', REFUTE: 'OBJECTION', CONCLUDE: 'DECISION' }
@@ -190,7 +190,8 @@ function create(context, { engine, memory }) {
     for (const n of notes) log.appendLine(n)
   }
 
-  async function run(request) {
+  const run = singleFlight(runMission)
+  async function runMission(request) {
     if (running) throw new Error('A mission is already running.')
     if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace first: a mission writes files in your project.')
     await consent()
@@ -221,7 +222,7 @@ function create(context, { engine, memory }) {
   async function suspendedMission() {
     const conv = await ask({ op: 'conversations.get', id: selected }).catch(() => null)
     const shown = (await Promise.all((conv?.missions ?? []).map(x => ask({ op: 'show', mission: x }).catch(() => null)))).filter(Boolean)
-    return resumable(shown, { running: !!running })
+    return resumable(shown, { running: !!running || run.busy() })
   }
 
   /** The mission of the conversation on screen that waits for the approval of its plan, if any. */
@@ -259,7 +260,7 @@ function create(context, { engine, memory }) {
       // A suspended mission waits for a decision: resuming uses the same mission; leaving it changes nothing. Never while a run is in progress.
       const answer = answerOf(m.text)
       if (answer) {
-        if (running) return
+        if (running || run.busy()) return
         const target = selected && await suspendedMission()
         if (target && answer === 'resume') return run({ mission: target, conversation: selected }).catch(fail)
         if (target) return refresh()

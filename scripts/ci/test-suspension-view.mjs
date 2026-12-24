@@ -16,7 +16,7 @@ import { testClock, TEST_SLOT } from './core/clock.mjs'
 import { PATIENCE } from '../../strategies/hive/index.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
 
-const { suspensionText, answerOf, resumable, terminalLabel, RESUME, LEAVE } = createRequire(import.meta.url)('../../vscode/suspension.js')
+const { suspensionText, answerOf, resumable, terminalLabel, singleFlight, RESUME, LEAVE } = createRequire(import.meta.url)('../../vscode/suspension.js')
 const ASK = /```ask\s*\n([\s\S]*?)\n```/
 const susp = { cause: 'inactivity', epochs: 3, elapsedMs: 12000, residualRisk: 0.4, reason: 'no agent was receptive' }
 
@@ -106,4 +106,19 @@ test('real path: a pause leaves nothing the view could call a suspension (the pa
   const d = describe(dir, 'm1')
   assert.equal(d.suspended, null); assert.equal(d.status, null)
   assert.equal(resumable([d], { running: false }), null, 'the view offers nothing it can not justify')
+})
+
+test('two quick clicks start one launch only: the second is refused at once, even while the first is still preparing; the guard is released after success and after failure', async () => {
+  let starts = 0, release
+  const gate = new Promise(r => { release = r })
+  const run = singleFlight(async fail => { starts++; await gate; if (fail) throw new Error('boom') })
+  const first = run(false)
+  assert.equal(run.busy(), true)
+  await assert.rejects(run(false), /already running/)
+  await assert.rejects(run(false), /already running/)
+  release(); await first
+  assert.equal(starts, 1); assert.equal(run.busy(), false)
+  await run(false); assert.equal(starts, 2, 'a later launch is possible')
+  const failing = singleFlight(async () => { throw new Error('x') })
+  await assert.rejects(failing(), /x/); assert.equal(failing.busy(), false, 'released after a failure')
 })

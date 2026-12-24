@@ -41,4 +41,16 @@ function resumable(missions, { running }) {
 const TERMINAL = { SUCCESS: 'Completed', FAILED: 'Failed', CANCELLED: 'Cancelled' }
 const terminalLabel = status => TERMINAL[status] ?? String(status)
 
-module.exports = { suspensionText, answerOf, resumable, terminalLabel, RESUME, LEAVE }
+/** One launch at a time, decided SYNCHRONOUSLY: a second call that arrives while the first is still preparing (consent, configuration) is refused, not queued. */
+function singleFlight(fn) {
+  let busy = false
+  const wrapped = async (...args) => {
+    if (busy) throw new Error('A mission is already running.')
+    busy = true
+    try { return await fn(...args) } finally { busy = false }
+  }
+  wrapped.busy = () => busy
+  return wrapped
+}
+
+module.exports = { singleFlight, suspensionText, answerOf, resumable, terminalLabel, RESUME, LEAVE }

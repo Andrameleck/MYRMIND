@@ -32,7 +32,7 @@ code --install-extension "$VSIX" --force
 INSTALLED="$(code --list-extensions --show-versions | grep -i '^andrameleck\.curia@')"
 [[ $INSTALLED == *"@$VERSION" ]] || { echo "deliver: installed $INSTALLED, expected $VERSION" >&2; exit 1; }
 node scripts/user-data.mjs > "$TMP/after"
-CLIENT="code $(code --version | head -n1)"
+CLIENT="code $(code --version | sed -n 1p)"   # sed reads everything: `head -n1` closes the pipe early and, with pipefail, the writer's SIGPIPE could stop the script silently after the installation
 if ! diff "$TMP/before" "$TMP/after"; then
   # a finding of failure is kept: it can never make the delivery complete
   node scripts/delivery/deliver-record.mjs install "$VSIX" --installed-version "$VERSION" --client "$CLIENT" --user-data changed --run "$RUN" || echo "deliver: (the finding could not be recorded either)" >&2

@@ -49,7 +49,7 @@ case "$1" in
   --install-extension) [[ \${FAKE_FAIL:-} != install ]] || { echo "fake install failed" >&2; exit 1; }
     [[ \${FAKE_FAIL:-} != corrupt-registry-during-install ]] || echo '{"not":"a record"}' > "$MYRMIND_DELIVERIES_HOME/build-0000000000000000.json" ;;
   --list-extensions) echo "andrameleck.curia@${VERSION}" ;;
-  --version) printf '1.99.0\\nabc\\nx64\\n' ;;
+  --version) echo 1.99.0; for i in $(seq 1 20000); do echo "line $i of a long version report"; done ;;   # long on purpose: a pipe to head -n1 would be killed by SIGPIPE (pipefail) and stop the script silently
   *) echo "unexpected: $*" >&2; exit 9 ;;
 esac
 `)

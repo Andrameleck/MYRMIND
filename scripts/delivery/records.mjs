@@ -81,11 +81,11 @@ export function eventRecord({ kind, archiveSha256: a, now, details = {} }) {
   return seal({ ...details, schema: SCHEMA, kind, createdAt: now, artifact: { archiveSha256: a } })
 }
 
-/** A new file, never an existing one: a record is not rewritten. @returns {string} the path */
-export function writeRecord(dir, record) {
-  mkdirSync(dir, { recursive: true })
+/** A new file, never an existing one: a record is not rewritten. `priv`: folders created here are 0700 and the file 0600 (where the system honours it); an existing folder is never changed. @returns {string} the path */
+export function writeRecord(dir, record, { priv = false } = {}) {
+  mkdirSync(dir, priv ? { recursive: true, mode: 0o700 } : { recursive: true })
   const path = join(dir, fileNameOf(record))
-  writeFileSync(path, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' })
+  writeFileSync(path, JSON.stringify(record, null, 2) + '\n', priv ? { flag: 'wx', mode: 0o600 } : { flag: 'wx' })
   return path
 }
 

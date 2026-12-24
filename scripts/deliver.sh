@@ -20,6 +20,7 @@ node scripts/ci/test-package.mjs "$TMP/extension"
 [[ $(node -p "require('$TMP/extension/package.json').version") == "$VERSION" ]]
 [[ $(node -p "require('$TMP/extension/engine/build.json').commit") == "$(git rev-parse HEAD)" ]]
 
+RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"   # the key of this delivery run: the same key is the same install event (a retry reuses it), another run is another installation
 # Step 3: the build record goes to the LOCAL registry, outside the repository (no commit; see docs/technical/delivery-records.md). Failure stops here: nothing has been installed yet.
 node scripts/delivery/deliver-record.mjs build "$VSIX" --declared '{"typecheck":"passed","tests":"passed (full suite, run by this script)"}' || { echo "deliver: step 3 failed (build record): nothing installed" >&2; exit 1; }
 
@@ -28,8 +29,13 @@ code --install-extension "$VSIX" --force
 INSTALLED="$(code --list-extensions --show-versions | grep -i '^andrameleck\.curia@')"
 [[ $INSTALLED == *"@$VERSION" ]] || { echo "deliver: installed $INSTALLED, expected $VERSION" >&2; exit 1; }
 node scripts/user-data.mjs > "$TMP/after"
-diff "$TMP/before" "$TMP/after" || { echo "deliver: the user's data changed during the installation" >&2; exit 1; }
-# Step 7: the install event. A failure here does NOT uninstall: the delivery is reported incomplete; `deliver-record.mjs install` regularises it later without rebuilding or reinstalling.
 CLIENT="code $(code --version | head -n1)"
-node scripts/delivery/deliver-record.mjs install "$VSIX" --installed-version "$VERSION" --client "$CLIENT" --user-data unchanged || { echo "deliver: INCOMPLETE: installed and verified, but the install record was not written (step 7); the extension was not uninstalled" >&2; exit 1; }
+if ! diff "$TMP/before" "$TMP/after"; then
+  # a finding of failure is kept: it can never make the delivery complete
+  node scripts/delivery/deliver-record.mjs install "$VSIX" --installed-version "$VERSION" --client "$CLIENT" --user-data changed --run "$RUN" || echo "deliver: (the finding could not be recorded either)" >&2
+  echo "deliver: the user's data changed during the installation: delivery INCOMPLETE" >&2; exit 1
+fi
+# Step 7: the install event. A failure here does NOT uninstall: the delivery is reported incomplete; `deliver-record.mjs regularise` declares it later without rebuilding or reinstalling.
+node scripts/delivery/deliver-record.mjs install "$VSIX" --installed-version "$VERSION" --client "$CLIENT" --user-data unchanged --run "$RUN" || { echo "deliver: INCOMPLETE: installed and verified, but the install record was not written (step 7); the extension was not uninstalled" >&2; exit 1; }
+node scripts/delivery/deliver-record.mjs status "$VSIX" || { echo "deliver: INCOMPLETE: the registry does not show a complete delivery" >&2; exit 1; }
 echo "deliver: $INSTALLED from $(git rev-parse --short HEAD); $VSIX; $(wc -l < "$TMP/after") data files unchanged. Reload the VS Code window."

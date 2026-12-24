@@ -1,6 +1,6 @@
 # Intégration du registre de livraison à la procédure ordinaire
 
-Statut : **stratégie retenue par le mainteneur (écriture initiale hors dépôt) ; l'implémentation fait l'objet d'une PR distincte, soumise à validation.** Ce document décrit la procédure retenue. `scripts/deliver.sh` n'est pas modifié par la présente PR, aucun workflow de publication n'est créé ni activé. Il suppose le registre public `deliveries/` et le registre local décrits dans `docs/technical/delivery-records.md`.
+Statut : **stratégie retenue par le mainteneur (écriture initiale hors dépôt) ; implémentée par la PR « registre local de livraison » (outillage seul, sans version) : `scripts/delivery/registry.mjs`, `scripts/delivery/deliver-record.mjs`, `scripts/user-data-scope.mjs` (périmètre partagé), étapes 3 et 7 de `scripts/deliver.sh`, `scripts/ci/test-delivery-registry.mjs`, `scripts/ci/test-deliver-procedure.mjs` (procédure exécutée avec des commandes factices). Tentatives (`attempt`) distinguées de l'historique : voir la page technique.** **Aucune livraison réelle n'a encore exercé cette procédure** : elle l'a été seulement par ces tests. Aucun workflow de publication n'est créé ni activé. Il suppose le registre public `deliveries/` et le registre local décrits dans `docs/technical/delivery-records.md`.
 
 ## 1. Décision
 1. **Après une construction réussie et vérifiée** : créer l'enregistrement de construction dans le **registre local**. L'arbre Git n'est **pas** modifié. Aucun commit automatique.
@@ -42,7 +42,7 @@ Limitée à l'outillage de livraison, sans changement du contenu distribué ni d
 - **Version** : ni l'enregistrement ni la modification de `deliver.sh` ne changent le VSIX : pas de nouvelle version.
 - **Lien avec les PR** : la PR fonctionnelle ne contient pas l'enregistrement de sa propre construction ; l'enregistrement public d'une version vient **après** fusion, par une PR d'enregistrement distincte, relue.
 - **Contenu déclaré** : tests et typecheck ne sont déclarés « réussis » que si le script vient de les exécuter avec succès ; cela n'établit rien de plus qu'un statut du script.
-- **Restant** : emplacement du registre local hors Linux (voir la page technique) ; politique de rétention du registre local (aucun enregistrement n'est supprimé automatiquement).
+- **Restant** : chemins macOS et Windows non exercés par une livraison réelle ; politique de rétention du registre local (aucun enregistrement n'est supprimé automatiquement).
 
 ## 6. Ce que cela ne résout pas
 Le registre n'atteste rien cryptographiquement ; un enregistrement valide n'établit pas que l'événement a eu lieu ; la contradiction historique sur la publication de la 0.6.0 reste consignée sans attribution.

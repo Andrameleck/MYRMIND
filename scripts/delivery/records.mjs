@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { readZip } from './zip.mjs'
 
 export const SCHEMA = 'myrmind-delivery-record/1'
-export const KINDS = ['build', 'install', 'publish', 'verify']
+export const KINDS = ['build', 'attempt', 'install', 'publish', 'verify']
 export const CONTENT_ALGORITHM = 'content-v1'
 export const CONTENT_ALGORITHM_NO_BUILD = 'content-v1-without-build-json'
 export const BUILD_JSON = 'extension/engine/build.json'
@@ -72,9 +72,9 @@ export function buildRecord({ archive, file, now, declared }) {
   return seal(body)
 }
 
-/** An event after the build, linked to the artifact by the hash of its archive. @param {{kind: 'install'|'publish'|'verify', archiveSha256: string, now: string, details: any}} o */
+/** An event after the build, linked to the artifact by the hash of its archive. `attempt`: a delivery attempt BEGUN (run key, origin) before the installation: it is what lets a started-but-unfinished attempt be told from an old success. @param {{kind: 'attempt'|'install'|'publish'|'verify', archiveSha256: string, now: string, details: any}} o */
 export function eventRecord({ kind, archiveSha256: a, now, details = {} }) {
-  if (!['install', 'publish', 'verify'].includes(kind)) throw new Error(`record: not an event kind: ${kind}`)
+  if (!['attempt', 'install', 'publish', 'verify'].includes(kind)) throw new Error(`record: not an event kind: ${kind}`)
   if (!details || typeof details !== 'object' || Array.isArray(details)) throw new Error('record: details must be an object')
   for (const k of RESERVED) if (Object.hasOwn(details, k)) throw new Error(`record: details may not set the structural field ${k}`)
   // structural fields last: nothing in details can take their place
@@ -99,6 +99,7 @@ export function isRealDate(text) {
 
 const FIELDS = {
   build: ['version', 'commit', 'dirty', 'archive', 'content', 'contentWithoutBuildJson', 'buildJson', 'declared'],
+  attempt: ['run', 'origin'],
   install: ['installedVersion', 'client', 'userData', 'notes'],
   publish: ['channel', 'authorisation', 'publishedVersion', 'notes'],
   verify: ['matches', 'method', 'notes']
@@ -144,7 +145,12 @@ export function validateRecord(r) {
   } else if (r.kind === 'install') {
     need(VERSION.test(r.installedVersion ?? ''), 'installedVersion: X.Y.n')
     need(typeof r.client === 'string' && r.client.length > 0, 'client: what was installed into (name and version)')
-    need(typeof r.userData?.unchanged === 'boolean', 'userData.unchanged: a boolean, from the fingerprint before and after')
+    need(typeof r.userData?.unchanged === 'boolean' || (r.userData?.unchanged === null && r.userData?.source === 'declared'), 'userData.unchanged: a boolean, from the fingerprint before and after (null only as a declaration that the data was NOT verified)')
+    need(r.userData?.source === undefined || ['automated-fingerprint', 'declared'].includes(r.userData.source), 'userData.source: automated-fingerprint (compared by the script) or declared (stated by a person)')
+    need(r.notes === undefined || (r.notes && typeof r.notes === 'object' && !Array.isArray(r.notes)), 'notes: an object')
+  } else if (r.kind === 'attempt') {
+    need(typeof r.run === 'string' && /^[A-Za-z0-9._:-]{1,80}$/.test(r.run), 'run: the key of the delivery run (1 to 80 characters: letters, digits, . _ : -)')
+    need(['deliver.sh', 'manual'].includes(r.origin), 'origin: deliver.sh or manual')
   } else if (r.kind === 'publish') {
     need(typeof r.channel === 'string' && r.channel.length > 0, 'channel: where it was published')
     need(typeof r.authorisation === 'string' && r.authorisation.length > 0, 'authorisation: a reference to the explicit authorisation (a text: its existence is NOT checked)')

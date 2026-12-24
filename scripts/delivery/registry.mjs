@@ -67,11 +67,11 @@ export function putRecord(dir, record) {
 
 /** What the registry says about one archive, read back and validated: its build record and its install records. The state of a delivery is deduced from this, not from a separate flag. */
 export function stateOf(dir, archiveSha256) {
-  if (!existsSync(dir)) return { build: null, installs: [], problems: [] }
+  if (!existsSync(dir)) return { build: null, attempts: [], installs: [], problems: [] }
   const rows = readRecords(dir)
   const problems = validateSet(rows.map(r => r.record), rows.map(r => r.file))
   const mine = rows.map(r => r.record).filter(r => r?.artifact?.archiveSha256 === archiveSha256)
-  return { build: mine.find(r => r.kind === 'build') ?? null, installs: mine.filter(r => r.kind === 'install'), problems }
+  return { build: mine.find(r => r.kind === 'build') ?? null, attempts: mine.filter(r => r.kind === 'attempt'), installs: mine.filter(r => r.kind === 'install'), problems }
 }
 
 /** Looser than owner-only on a folder that already existed (not changed here; reported). `null` where modes mean nothing (Windows) or the folder does not exist. */
@@ -80,17 +80,35 @@ export function looseMode(dir, platform = process.platform) {
   try { const m = statSync(dir).mode & 0o777; return m & 0o077 ? m.toString(8) : null } catch { return null }
 }
 
+const RANK = { complete: 0, 'data-unverified': 1, 'data-changed': 2 }   // the worse outcome wins a tie
+/** The outcome of the install events of ONE run, from the latest (at the same second the worst): complete, data-changed or data-unverified; `evidence` tells how the data was judged. */
+function outcomeOf(installs) {
+  if (!installs.length) return null
+  const o = r => r.userData.unchanged === true ? 'complete' : r.userData.unchanged === false ? 'data-changed' : 'data-unverified'
+  const latest = installs.reduce((a, b) => b.createdAt > a.createdAt || (b.createdAt === a.createdAt && RANK[o(b)] > RANK[o(a)]) ? b : a)
+  return { state: o(latest), evidence: latest.userData.source === 'declared' ? 'declared by a person' : latest.userData.source === 'automated-fingerprint' ? 'automated fingerprint comparison' : 'recorded without a source', install: latest }
+}
+
 /**
- * The state of a delivery, deduced from the records of ONE archive, never from a separate flag. The LATEST install event decides (later `createdAt`; at the same second the worst one, so a failure is never
- * hidden): an old success never masks a later failure, and a later verified installation does supersede an earlier failed one (the failure stays in the history).
- *  - `none`: no build record.  - `build-recorded`: build recorded, no install event.  - `data-changed`: the latest install declares the data changed (a finding of failure; never "complete").
- *  - `complete`: build recorded AND the latest install declares the data unchanged AND the registry is sound.  - `incomplete`: the registry has problems (nothing can be claimed).
- * An install event is a DECLARATION by the script or the person who wrote it (`notes.origin`: `deliver.sh` or `regularisation`); the registry does not prove that the installation took place.
+ * Two things, kept apart. HISTORY: every delivery attempt of the archive with its outcome, oldest first, never rewritten. CURRENT: the latest attempt (an `attempt` record, begun by `deliver.sh` BEFORE the installation).
+ * An attempt with no install event of its run is `attempt-unfinished` (interrupted, failed before or after the installation, or its record not yet written); an older success is never a proof for a newer attempt. Install events
+ * are tied to their attempt by `notes.run`; a regularisation names the attempt it concerns with the same key. At the same second the worse of two attempts is the current one. An archive with NO attempt record (older records, or only
+ * manual regularisations) falls back to its latest install event.
+ *  - `none`, `build-recorded`, `attempt-unfinished`, `data-changed`, `data-unverified` (installation declared, the data not verified), `complete` (the current attempt's latest event says the data is unchanged), `incomplete` (registry unsound).
+ * An install event is a declaration by the script (automated fingerprint comparison) or a person; the registry does not prove that an installation took place. A version number alone never says the data is unchanged.
  */
 export function deliveryState(state) {
-  if (state.problems.length) return { state: 'incomplete', why: 'the registry is not sound' }
-  if (!state.build) return { state: 'none' }
-  if (!state.installs.length) return { state: 'build-recorded' }
-  const latest = state.installs.reduce((a, b) => b.createdAt > a.createdAt || (b.createdAt === a.createdAt && a.userData.unchanged && !b.userData.unchanged) ? b : a)
-  return latest.userData.unchanged ? { state: 'complete', install: latest } : { state: 'data-changed', install: latest }
+  if (state.problems.length) return { state: 'incomplete', why: 'the registry is not sound', history: [] }
+  if (!state.build) return { state: 'none', history: [] }
+  const installs = state.installs ?? [], attempts = state.attempts ?? []
+  const history = attempts.map(a => ({ run: a.run, at: a.createdAt, outcome: outcomeOf(installs.filter(i => i.notes?.run === a.run))?.state ?? 'attempt-unfinished' })).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.run < b.run ? -1 : 1)
+  if (!attempts.length) {
+    const o = outcomeOf(installs)
+    return o ? { state: o.state, evidence: o.evidence, install: o.install, history: [] } : { state: 'build-recorded', history: [] }
+  }
+  const BAD = { 'attempt-unfinished': 3, 'data-changed': 2, 'data-unverified': 1, complete: 0 }
+  const latestAt = history.reduce((m, h) => h.at > m ? h.at : m, '')
+  const current = history.filter(h => h.at === latestAt).reduce((a, b) => BAD[b.outcome] > BAD[a.outcome] ? b : a)
+  const o = outcomeOf(installs.filter(i => i.notes?.run === current.run))
+  return { state: current.outcome, current, ...(o ? { evidence: o.evidence, install: o.install } : {}), history }
 }

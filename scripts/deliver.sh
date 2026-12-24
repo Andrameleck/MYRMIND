@@ -24,6 +24,9 @@ RUN="$(date -u +%Y%m%dT%H%M%SZ)-$$"   # the key of this delivery run: the same k
 # Step 3: the build record goes to the LOCAL registry, outside the repository (no commit; see docs/technical/delivery-records.md). Failure stops here: nothing has been installed yet.
 node scripts/delivery/deliver-record.mjs build "$VSIX" --declared '{"typecheck":"passed","tests":"passed (full suite, run by this script)"}' || { echo "deliver: step 3 failed (build record): nothing installed" >&2; exit 1; }
 
+# Step 3b: this attempt has BEGUN. From here on, an older success is no proof for it: if the script stops before the install record, the registry shows an unfinished attempt.
+node scripts/delivery/deliver-record.mjs begin "$VSIX" --run "$RUN" || { echo "deliver: step 3b failed (attempt record): nothing installed" >&2; exit 1; }
+
 node scripts/user-data.mjs > "$TMP/before"
 code --install-extension "$VSIX" --force
 INSTALLED="$(code --list-extensions --show-versions | grep -i '^andrameleck\.curia@')"
@@ -36,6 +39,6 @@ if ! diff "$TMP/before" "$TMP/after"; then
   echo "deliver: the user's data changed during the installation: delivery INCOMPLETE" >&2; exit 1
 fi
 # Step 7: the install event. A failure here does NOT uninstall: the delivery is reported incomplete; `deliver-record.mjs regularise` declares it later without rebuilding or reinstalling.
-node scripts/delivery/deliver-record.mjs install "$VSIX" --installed-version "$VERSION" --client "$CLIENT" --user-data unchanged --run "$RUN" || { echo "deliver: INCOMPLETE: installed and verified, but the install record was not written (step 7); the extension was not uninstalled" >&2; exit 1; }
+node scripts/delivery/deliver-record.mjs install "$VSIX" --installed-version "$VERSION" --client "$CLIENT" --user-data unchanged --run "$RUN" || { echo "deliver: INCOMPLETE: installed and verified, but the install record was not written (step 7); the extension was not uninstalled; the attempt $RUN stays unfinished until \`deliver-record.mjs regularise --run $RUN ...\`" >&2; exit 1; }
 node scripts/delivery/deliver-record.mjs status "$VSIX" || { echo "deliver: INCOMPLETE: the registry does not show a complete delivery" >&2; exit 1; }
 echo "deliver: $INSTALLED from $(git rev-parse --short HEAD); $VSIX; $(wc -l < "$TMP/after") data files unchanged. Reload the VS Code window."

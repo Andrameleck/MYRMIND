@@ -7,7 +7,7 @@ import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { authorise } from './core/home.mjs'
@@ -86,4 +86,45 @@ test('the exact whitelist is pinned: changing what may be shared is a deliberate
   const dir = repo(); authorise(dir, 'project', 'share')
   const rule = readFileSync(join(dir, '.myrmind', '.gitignore'), 'utf8').split('\n').filter(l => l && !l.startsWith('#'))
   assert.deepEqual(rule, ['/*', '!/.gitignore', '!/store.json', '!/config.json', '!/knowledge/', '!/knowledge/**'])
+})
+
+// ---- What the whitelist protects, and what it does NOT (pinned, so that nobody believes otherwise) ----
+// PROTECTS: the NAMES under the data folder: whatever is not whitelisted is never staged (above).
+// DOES NOT PROTECT: the CONTENT of a whitelisted path, a file that Git already tracks, nor what a link points to as a path. A whitelist of paths does not guarantee that the allowed files hold no secret.
+test('limit 1: a private-looking file placed in a whitelisted folder IS staged (the whitelist decides by name, not by content)', () => {
+  const dir = repo(); authorise(dir, 'project', 'share'); const d = locate(dir).dir
+  mkdirSync(join(d, 'knowledge'), { recursive: true }); writeFileSync(join(d, 'knowledge', 'note.md'), `password: ${SENTINEL}\n`)
+  git(dir, 'add', '-A')
+  assert.ok(cached(dir).includes('knowledge/note.md'), 'the whitelist lets it through')
+  assert.doesNotThrow(() => git(dir, 'grep', '--cached', '-q', SENTINEL), 'and its content is staged: only the secret detector of the export (a shape-based heuristic) stands between a claim and this folder')
+})
+
+test('limit 2: a file that Git ALREADY tracks stays tracked when the rule is applied later; the exposure report says so', () => {
+  const dir = repo(); authorise(dir, 'project', 'none'); open(dir).close(); const d = locate(dir).dir
+  mkdirSync(join(d, 'backup'), { recursive: true }); writeFileSync(join(d, 'backup', 'x.txt'), SENTINEL)
+  git(dir, 'add', '-f', '.myrmind/backup/x.txt'); git(dir, 'commit', '-q', '-m', 'tracked before the rule')
+  storageAction(dir, 'git', { git: 'share' })     // the rule is now the whitelist
+  git(dir, 'add', '-A')
+  assert.ok(cached(dir).includes('backup/x.txt'), 'a .gitignore does not protect a tracked file')
+  assert.ok(gitExposure(dir).exposed.includes('backup'), 'the report names it: the person must `git rm --cached` it')
+})
+
+test('links: a link in a whitelisted folder is staged as a PATH (its target text), never as the content it points to; a link that replaces a whitelisted folder is not staged at all', () => {
+  const dir = repo(); authorise(dir, 'project', 'share'); const d = locate(dir).dir
+  mkdirSync(join(d, 'backup'), { recursive: true }); writeFileSync(join(d, 'backup', 'x.txt'), SENTINEL)
+  mkdirSync(join(d, 'knowledge'), { recursive: true }); symlinkSync(join(d, 'backup', 'x.txt'), join(d, 'knowledge', 'leak.md'))
+  symlinkSync(join(d, 'backup'), join(d, 'config.json'))   // a whitelisted NAME that is a link to a private folder
+  git(dir, 'add', '-A')
+  const staged = cached(dir)
+  assert.ok(staged.includes('knowledge/leak.md'), 'the link itself is staged (a path in a shared repository: an absolute path of the machine, a limit)')
+  assert.throws(() => git(dir, 'grep', '--cached', '-q', SENTINEL), 'the content behind the link is not staged')
+  assert.ok(!staged.some(f => f.startsWith('backup/')), 'nothing of backup/ itself')
+  assert.ok(staged.includes('config.json'), 'a link carrying a whitelisted name is staged as a link; it holds no content')
+})
+
+test('storage policy variations: in "external" mode the data is not in the project, so nothing of it can be staged whatever the Git rule is', () => {
+  const dir = repo(); authorise(dir, 'external'); const d = locate(dir).dir
+  assert.ok(!d.startsWith(dir)); mkdirSync(join(d, 'backup'), { recursive: true }); writeFileSync(join(d, 'backup', 'x.txt'), SENTINEL)
+  git(dir, 'add', '-A'); assert.equal(git(dir, 'ls-files', '--cached').split('\n').filter(Boolean).filter(f => f !== 'README').length, 0)
+  assert.deepEqual(gitExposure(dir).exposed, [])
 })

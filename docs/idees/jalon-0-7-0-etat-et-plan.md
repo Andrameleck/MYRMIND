@@ -11,7 +11,7 @@ Statut : **document de planification, aucune implémentation.** Version install�
 - Claude Code déclare 12 outils dont `Bash` ; `--tools ""` en déclare 0.
 - Codex ne déclare **aucun** outil avec son modèle par défaut (`gpt-6.2-sol`, mode `code_mode_only` du catalogue embarqué) ; avec `gpt-5.5` il en déclare 10, dont `exec_command` (paramètre `cmd` obligatoire), sur 5 répétitions. Une seule variable a changé.
 - Les processus lancés par chaque client sans demande d'outil sont consignés (référence), aucune connexion hors boucle locale.
-**Préparé, non exécuté :** la session Claude Code avec appel d'outil (fournisseur scripté, six séries : un contrôle positif et **cinq** contrôles négatifs (sans configuration du fournisseur, réponse invalide, outil non déclaré, outil déclaré mais refusé, second appel hors motif), analyse pure, plan, exécution verrouillée), testée hors ligne sur des requêtes et des traces synthétiques.
+**Exécuté (Claude Code, protocole 2.1) :** la session Claude Code avec appel d'outil (fournisseur scripté, clé factice, enceinte) : chaîne positive en succès complet (6 lancements), quatre contrôles négatifs de 5 lancements chacun en refus attendu, et le contrôle sans configuration **non évaluable** (1 lancement, arrêté par la limite de temps, abandonné pour cette campagne). Résultats, limites et ce qu'ils ne montrent pas : `securite-identifiants-61-f1b-sessions.md`. **Codex : suspendu** (incompatibilité d'enceintes imbriquées conservée comme résultat).
 
 ### Ce que le fournisseur simulé pourra établir
 Si une demande d'outil valide est reconnue, acceptée ou refusée selon l'état de restriction ; si la commande est exécutée une fois ; qui la lance (processus parent, shell), avec quels descripteurs et quel environnement (**noms** seulement) ; si le résultat revient au fournisseur et sous quelle forme ; le comportement du client face à une réponse invalide ; l'effet d'options de restriction **documentées** ; la stabilité de tout cela sur des répétitions.
@@ -20,7 +20,7 @@ Le chemin **abonnement** (OAuth, fichier d'identifiants réel, échanges d'authe
 ### Quatre choses à ne pas assimiler
 1. une session avec **clé API factice** ; 2. une session sur **abonnement** ; 3. une **exécution d'outil observée** (elle montre qu'une commande a été lancée et comment, **pas** qu'un identifiant est ou n'est pas accessible : l'observer ne démontre aucune séparation) ; 4. une **séparation effective des identifiants** ; et, au-delà, une **garantie de confinement**. Chacune demande ses propres observations ; aucune ne se déduit de la précédente.
 ### Suite du programme
-F1b (session simulée Claude Code puis, par décision distincte, Codex avec un modèle à outils classiques et son bac à sable actif) → F2, F3, F4 **préparés seulement** (non exécutés, non autorisés) ; P1a **reste bloquée**.
+F1b (session simulée Claude Code exécutée ; Codex suspendu) → F2, F3, F4 **préparés seulement** (non exécutés, non autorisés) ; P1a **reste bloquée**.
 
 ## 2. Dépendances réelles entre #61, #18 et #67
 - **#61 ↔ #18 : même famille** (persistance des secrets : identifiants du client lisibles par les outils et pouvant se retrouver dans le projet, les sauvegardes, les journaux, le dossier du client Claude conservé dans `~/.local/share/myrmind/clients/`). Les décisions de #61 (que peut-on tenir hors de portée des outils ?) conditionnent le périmètre de #18 (que persiste-t-on, où, pour combien de temps ?). Le **test de garde d'export** de #18 est indépendant de #61 et peut être fait avant.
@@ -48,7 +48,7 @@ F1b (session simulée Claude Code puis, par décision distincte, Codex avec un m
 **Livraison** : changement fonctionnel → numéro de version `0.6.x`, changelog, `scripts/deliver.sh` (à décider séparément).
 
 ## 5. Ordre proposé
-1. #18 (a) garde d'export (tests seulement) ; 2. #67 (préparée en parallèle, livraison décidée à part) ; 3. session F1b Claude Code après validation de sa préparation ; 4. décisions de politique #18 et périmètre commun #61/#18 après les résultats de F1b ; 5. F2–F4 uniquement après autorisation explicite.
+1. #18 (a) garde d'export (tests seulement) ; 2. #67 (préparée en parallèle, livraison décidée à part) ; 3. session F1b Claude Code (exécutée, voir ci-dessus) ; 4. décisions de politique #18 et périmètre commun #61/#18 après les résultats de F1b ; 5. F2–F4 uniquement après autorisation explicite.
 
 ## 5. Niveaux de test et fournisseurs simulés (note brève)
 Cinq niveaux à ne pas confondre :

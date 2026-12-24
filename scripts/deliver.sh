@@ -6,6 +6,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 [[ -z $(git status --porcelain) ]] || { echo "deliver: the tree is not clean: a package is built from a commit" >&2; exit 1; }
 ! pgrep -f 'app/cli\.mjs' >/dev/null || { echo "deliver: a MYRMIND engine is running: install after it has stopped" >&2; exit 1; }
+# One delivery at a time (two would build into the same dist/ and install over each other): a lock directory, created atomically. A lock whose process is gone is reported and taken over; a live one stops this run.
+mkdir -p "$ROOT/dist"; LOCK="$ROOT/dist/.deliver.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  OTHER="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [[ -n $OTHER ]] && kill -0 "$OTHER" 2>/dev/null; then echo "deliver: another delivery is running (pid $OTHER): nothing was done" >&2; exit 1; fi
+  echo "deliver: a lock left by a delivery that no longer runs (pid ${OTHER:-unknown}) is taken over; check its attempt with deliver-record.mjs status" >&2
+  rm -rf "$LOCK"; mkdir "$LOCK" || { echo "deliver: could not take the lock" >&2; exit 1; }
+fi
+echo $$ > "$LOCK/pid"; trap 'rm -rf "$LOCK"' EXIT
 VERSION="$(node -p 'require("./vscode/package.json").version')"
 VSIX="$ROOT/dist/curia-$VERSION.vsix"
 [[ -d tools/typecheck/node_modules/typescript ]] || npm ci --prefix tools/typecheck --no-audit --no-fund </dev/null
@@ -14,7 +23,7 @@ node --test "scripts/ci/test-*.mjs"
 [[ ! -e $VSIX ]] || mv "$VSIX" "${VSIX%.vsix}-before-$(date +%Y%m%d%H%M%S).vsix"   # never overwritten
 bash scripts/package-marketplace.sh
 
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP" "$LOCK"' EXIT
 unzip -q "$VSIX" -d "$TMP"
 node scripts/ci/test-package.mjs "$TMP/extension"
 [[ $(node -p "require('$TMP/extension/package.json').version") == "$VERSION" ]]
@@ -40,5 +49,5 @@ if ! diff "$TMP/before" "$TMP/after"; then
 fi
 # Step 7: the install event. A failure here does NOT uninstall: the delivery is reported incomplete; `deliver-record.mjs regularise` declares it later without rebuilding or reinstalling.
 node scripts/delivery/deliver-record.mjs install "$VSIX" --installed-version "$VERSION" --client "$CLIENT" --user-data unchanged --run "$RUN" || { echo "deliver: INCOMPLETE: installed and verified, but the install record was not written (step 7); the extension was not uninstalled; the attempt $RUN stays unfinished until \`deliver-record.mjs regularise --run $RUN ...\`" >&2; exit 1; }
-node scripts/delivery/deliver-record.mjs status "$VSIX" || { echo "deliver: INCOMPLETE: the registry does not show a complete delivery" >&2; exit 1; }
+node scripts/delivery/deliver-record.mjs status "$VSIX" --run "$RUN" || { echo "deliver: INCOMPLETE: the registry does not show a complete delivery" >&2; exit 1; }
 echo "deliver: $INSTALLED from $(git rev-parse --short HEAD); $VSIX; $(wc -l < "$TMP/after") data files unchanged. Reload the VS Code window."

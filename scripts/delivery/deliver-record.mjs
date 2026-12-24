@@ -6,7 +6,8 @@
 //                                                                                        step 7, called by deliver.sh: the install event of THIS delivery run (same key = same event, reused; another key = another installation)
 //   node scripts/delivery/deliver-record.mjs regularise <file.vsix> --run <key> --installed-version X.Y.n --client '<name version>' --user-data unchanged|changed|unverified --basis '<what was verified, where>'
 //                                                                                        a declaration by a person about the attempt `--run` names, based on a verification made elsewhere; marked as such; builds and installs nothing. `unverified`: the version was seen, the data was not
-//   node scripts/delivery/deliver-record.mjs status <file.vsix>                          the CURRENT attempt and the history of this archive; exit 0 only when the current attempt is complete
+//   node scripts/delivery/deliver-record.mjs status <file.vsix> [--run <key>]            the CURRENT attempt and the history of this archive; exit 0 only when the current attempt is complete.
+//                                                                                        With --run: exit 0 only when THAT attempt (its own events) is complete, whatever came before or after it (deliver.sh asks about its own key)
 // The folder: scripts/delivery/registry.mjs (override variable MYRMIND_DELIVERIES_HOME). Refused inside the repository or the user-data scope (scripts/user-data-scope.mjs, the same list as the data check).
 // Every write refuses a registry that is already unsound, before adding anything. New folders are 0700 and files 0600 (POSIX); an existing folder is never changed, only reported when looser.
 import { readFileSync } from 'node:fs'
@@ -98,6 +99,12 @@ try {
     for (const p of s.problems) say('problem', p)
     say('current attempt', d.current ? `${d.current.run} ${d.current.outcome}${d.evidence ? ` (${d.evidence})` : ''}` : 'none')
     say('delivery', `${d.state}: ${LABEL[d.state]}`)
+    const key = opt('--run')
+    if (key) {
+      const mine = d.history.find(h => h.run === key)
+      say(`attempt ${key}`, mine ? mine.outcome : 'unknown: never begun for this archive')
+      process.exit(!s.problems.length && mine?.outcome === 'complete' ? 0 : 1)
+    }
     process.exit(d.state === 'complete' ? 0 : 1)
   } else fail('commands: where, build, begin, install, regularise, status (see the head of this file)')
 } catch (e) { fail(e.message) }

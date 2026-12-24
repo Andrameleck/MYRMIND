@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { rmSync, cpSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawnSync, spawn } from 'node:child_process'
 
 const REAL = new URL('../..', import.meta.url).pathname
 const usable = process.platform !== 'win32' && spawnSync('bash', ['-c', 'command -v unzip && command -v git && command -v npm'], { encoding: 'utf8' }).status === 0
@@ -41,12 +41,12 @@ find "$T/extension" -exec touch -d '2026-01-01 00:00:00' {} +
 `)
   writeFileSync(join(root, 'scripts/user-data.mjs'), `import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 const c = '${out}/data-calls'; const n = existsSync(c) ? +readFileSync(c, 'utf8') : 0; writeFileSync(c, String(n + 1))
-console.log(process.env.FAKE_FAIL === 'data' && n >= 1 ? 'deadbeef  changed-file' : 'cafe  file')
+console.log(process.env.FAKE_FAIL === 'data' && n % 2 === 1 ? 'deadbeef  changed-file' : 'cafe  file')
 `)
   writeFileSync(join(bin, 'code'), `#!/usr/bin/env bash
 echo "code $*" >> "${out}/code-calls"
 case "$1" in
-  --install-extension) [[ \${FAKE_FAIL:-} != install ]] || { echo "fake install failed" >&2; exit 1; }
+  --install-extension) sleep \${FAKE_SLEEP:-0}; [[ \${FAKE_FAIL:-} != install ]] || { echo "fake install failed" >&2; exit 1; }
     [[ \${FAKE_FAIL:-} != corrupt-registry-during-install ]] || echo '{"not":"a record"}' > "$MYRMIND_DELIVERIES_HOME/build-0000000000000000.json" ;;
   --list-extensions) echo "andrameleck.curia@${VERSION}" ;;
   --version) echo 1.99.0; for i in $(seq 1 20000); do echo "line $i of a long version report"; done ;;   # long on purpose: a pipe to head -n1 would be killed by SIGPIPE (pipefail) and stop the script silently
@@ -62,7 +62,7 @@ esac
 }
 // NODE_TEST_CONTEXT is removed: a `node --test` started from inside a test would otherwise behave as a child of this run instead of running the fake tests
 const env0 = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; return e }
-const deliver = (r, fail = '') => spawnSync('bash', [join(r.root, 'scripts/deliver.sh')], { cwd: r.root, encoding: 'utf8', env: { ...env0(), PATH: `${r.root}/.fakebin:${process.env.PATH}`, MYRMIND_DELIVERIES_HOME: r.registry, FAKE_FAIL: fail } })
+const deliver = (r, fail = '', extra = {}) => spawnSync('bash', [join(r.root, 'scripts/deliver.sh')], { cwd: r.root, encoding: 'utf8', env: { ...env0(), PATH: `${r.root}/.fakebin:${process.env.PATH}`, MYRMIND_DELIVERIES_HOME: r.registry, FAKE_FAIL: fail, ...extra } })
 const record = (r, ...a) => spawnSync('node', ['--no-warnings', join(r.root, 'scripts/delivery/deliver-record.mjs'), ...a], { cwd: r.root, encoding: 'utf8', env: { ...process.env, MYRMIND_DELIVERIES_HOME: r.registry } })
 const vsix = r => join(r.root, 'dist', `curia-${VERSION}.vsix`)
 const kinds = r => existsSync(r.registry) ? readdirSync(r.registry).map(n => n.split('-')[0]).sort() : []
@@ -131,5 +131,38 @@ test('two deliveries of the same artifact are two attempts and two install event
   const third = deliver(r, 'install'); assert.notEqual(third.status, 0)
   assert.deepEqual(kinds(r), ['attempt', 'attempt', 'attempt', 'build', 'install', 'install'])
   const s = record(r, 'status', vsix(r)); assert.equal(s.status, 1); assert.match(s.stdout, /attempt-unfinished/, 'the older successes are no proof for the third attempt')
+  assert.ok(clean(r))
+})
+
+const runKeys = r => readdirSync(r.registry).filter(n => n.startsWith('attempt-')).map(n => JSON.parse(readFileSync(join(r.registry, n), 'utf8'))).sort((a, b) => a.createdAt < b.createdAt ? -1 : 1).map(a => a.run)
+
+test('the final success is the attempt of THIS run: status by key, two attempts of one artifact with different results', opts, () => {
+  const r = fakeRepo(); assert.equal(deliver(r).status, 0)
+  const bad = deliver(r, 'data'); assert.notEqual(bad.status, 0)                    // second attempt, same archive: the data changed
+  const [a, b] = runKeys(r); assert.ok(a && b && a !== b)
+  const st = (...x) => record(r, 'status', vsix(r), ...x)
+  assert.equal(st('--run', a).status, 0, 'A is complete, whatever came after it'); assert.match(st('--run', a).stdout, new RegExp(`attempt ${a}: complete`))
+  assert.equal(st('--run', b).status, 1); assert.match(st('--run', b).stdout, /data-changed/)
+  assert.equal(st('--run', 'never-begun').status, 1); assert.match(st('--run', 'never-begun').stdout, /never begun/)
+  const general = st(); assert.equal(general.status, 1, 'the general view is the current (latest) attempt'); assert.match(general.stdout, /history: .*complete.*data-changed|history: .*data-changed.*complete/)
+  // a third, successful attempt: its own key is complete, and the earlier failure stays in the history
+  const ok = deliver(r); assert.equal(ok.status, 0, ok.stderr); const keys = runKeys(r)
+  assert.equal(st('--run', keys[2]).status, 0); assert.equal(st('--run', b).status, 1, 'B stays what it was'); assert.equal(st().status, 0)
+  assert.match(ok.stdout, new RegExp(`attempt ${keys[2]}: complete`), 'deliver.sh reports the attempt of its own key')
+})
+
+test('two deliveries at once: the second stops at once, nothing of it is recorded; a lock left by a dead process is taken over with a warning', opts, async () => {
+  const r = fakeRepo()
+  const first = spawn('bash', [join(r.root, 'scripts/deliver.sh')], { cwd: r.root, env: { ...env0(), PATH: `${r.root}/.fakebin:${process.env.PATH}`, MYRMIND_DELIVERIES_HOME: r.registry, FAKE_FAIL: '', FAKE_SLEEP: '4' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = '', err = ''; first.stdout.on('data', d => { out += d }); first.stderr.on('data', d => { err += d })
+  const finished = new Promise(res => first.on('close', code => res(code)))
+  for (let i = 0; i < 100 && !r.calls().includes('--install-extension'); i++) await new Promise(res => setTimeout(res, 100))
+  assert.match(r.calls(), /--install-extension/, 'the first delivery is installing')
+  const second = deliver(r); assert.notEqual(second.status, 0); assert.match(second.stderr, /another delivery is running/)
+  assert.deepEqual(runKeys(r).length, 1, 'the refused run recorded nothing')
+  assert.equal(await finished, 0, err); assert.ok(!existsSync(join(r.root, 'dist/.deliver.lock')), 'the lock is released')
+  // a stale lock
+  mkdirSync(join(r.root, 'dist/.deliver.lock')); writeFileSync(join(r.root, 'dist/.deliver.lock/pid'), '999999')
+  const third = deliver(r); assert.equal(third.status, 0, third.stderr); assert.match(third.stderr, /taken over/); assert.ok(!existsSync(join(r.root, 'dist/.deliver.lock')))
   assert.ok(clean(r))
 })

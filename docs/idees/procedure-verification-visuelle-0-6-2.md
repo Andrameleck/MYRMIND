@@ -4,13 +4,18 @@ Statut : **procédure courte, non exécutée.** Elle couvre ce que les tests ne 
 
 ## Préparation (données factices, rien de l'utilisateur)
 Tout est jetable et séparé : dossier de données `MYRMIND_HOME`, dossier de configuration `MYRMIND_CONFIG_HOME`, profil et extensions de VS Code, projet. Le « modèle » est un **faux serveur local** (`scripts/visual-fixture-provider.mjs`, boucle locale seulement, aucune clé, aucun appel réel) ; la configuration jetable ne déclare que ce fournisseur (`local`, modèle `fk`).
-1. Dossiers : `V=<dossier jetable>` avec `home`, `cfg`, `proj`, `ud`, `ext` vides.
-2. Faux fournisseur, puis données : `node scripts/visual-fixture-provider.mjs 18997 &` (arrêter ensuite ce processus par son identifiant) ; `MYRMIND_HOME=$V/home MYRMIND_CONFIG_HOME=$V/cfg node scripts/visual-fixture-suspended.mjs $V/proj 18997`. Le script refuse tout dossier non vide ou sans variables explicites. Il crée :
+
+**Ne pas lancer la commande `code` depuis un terminal.** Ici VS Code est un client distant : la commande `code` est celle du serveur distant, elle **ignore** `--user-data-dir`, `--extensions-dir` et `--extensionDevelopmentPath` et ouvre une fenêtre de **votre** VS Code avec la vraie extension. Cela s'est produit une fois pendant la préparation (une fenêtre sur le projet factice, sans variable `MYRMIND_*`) : aucune donnée réelle n'a été modifiée selon les dates des fichiers, ce qui n'est pas une preuve exhaustive. Le lancement se fait uniquement par F5 (étape 3).
+
+1. **Régénérer la fixture** dans un dossier durable (hors dépôt, hors données MYRMIND ; le script refuse sinon, et refuse un dossier non vide) :
+   `node scripts/visual-fixture-prepare.mjs <dossier>` (port 18997 par défaut). Il crée `home`, `cfg`, `proj`, `ud`, `ext`, démarre le faux fournisseur (boucle locale, identifiant gardé dans `provider.pid`), construit les missions, et écrit `launch.json` et `ud/User/settings.json` (`myrmind.root` = ce dépôt). Il crée :
    - **conversation A** : `visual-1` (suspendue) suivie de `visual-2` (suspendue, la dernière) ;
    - **conversation B** : `visual-3` (suspendue, seule).
-3. Hôte de développement (VS Code connecté à cette machine : aucun second affichage n'est possible, c'est une fenêtre d'extension de **votre** VS Code) : ouvrir le dossier du dépôt de la branche, puis **Exécuter et déboguer → « MYRMIND 0.6.2 - visual check »** (F5). Le fichier `.vscode/launch.json` correspondant (non versionné) fixe `--extensionDevelopmentPath=<dépôt>/vscode`, `--user-data-dir`, `--extensions-dir`, le dossier projet jetable et les deux variables `MYRMIND_*`. Cela n'installe rien : la 0.6.1 installée et ses données ne sont pas touchées.
-4. **Avant tout clic** — contrôle d'isolation dans la fenêtre d'hôte : ouvrir MYRMIND → Settings : seul le fournisseur `local` / modèle `fk` doit exister. Si autre chose apparaît (vos fournisseurs réels), **arrêter** : les variables n'ont pas été appliquées ; ne rien cliquer.
+2. Copier `<dossier>/launch.json` vers `.vscode/launch.json` du dépôt (non versionné).
+3. **Hôte de développement** : dans **votre** fenêtre VS Code ouverte sur ce dépôt (le dossier de la branche), **Exécuter et déboguer → « MYRMIND visual check »** (F5). Cela n'installe rien : la 0.6.1 installée et ses données ne sont pas touchées. Ouvrir ensuite la vue MYRMIND dans la fenêtre d'hôte (sans lancer de mission).
+4. **Contrôle d'isolation, avant tout clic et toute mission** : `node scripts/visual-fixture-check.mjs <dossier>`. Il lit les processus moteur (`app/cli.mjs`) de l'utilisateur et affiche, pour chacun, le chemin du moteur, son dossier courant et **seulement** `MYRMIND_HOME` et `MYRMIND_CONFIG_HOME` (rien du reste de l'environnement, aucun contenu d'identifiant, aucun fichier des données réelles) ; il vérifie que le moteur de ce dépôt tourne avec les dossiers jetables et que la configuration jetable ne déclare que `local`. Un moteur d'un autre chemin (l'extension installée dans une autre fenêtre) est listé comme `other` et n'est pas l'hôte. Code de sortie 0 = « ISOLATED » pour les processus vus à cet instant ; sinon **ne rien cliquer**, arrêter et proposer une autre méthode. Cette preuve ne couvre pas ce que le reste de la machine fait des données réelles.
 5. Conversations : bouton d'historique de MYRMIND, ouvrir la conversation A ou B.
+6. **Fin** : `node scripts/visual-fixture-prepare.mjs --stop <dossier>` arrête uniquement le faux fournisseur démarré par le script (il vérifie que l'identifiant est bien celui de ce processus).
 
 ## À vérifier (cocher)
 | # | Scénario | Attendu |

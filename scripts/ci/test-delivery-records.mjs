@@ -4,11 +4,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { deflateRawSync, crc32 } from 'node:zlib'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { buildRecord, eventRecord, writeRecord, validateRecord, validateSet, verifyArtifact, isRealDate, RESERVED, contentSha256, archiveSha256, recordId, BUILD_JSON, readRecords } from '../delivery/records.mjs'
+import { buildRecord, eventRecord, writeRecord, validateRecord, validateSet, verifyArtifact, isRealDate, RESERVED, contentSha256, archiveSha256, recordId, BUILD_JSON, readRecords, fileNameOf } from '../delivery/records.mjs'
 import { readZip } from '../delivery/zip.mjs'
 
 const sha = b => createHash('sha256').update(b).digest('hex')
@@ -201,6 +201,25 @@ test('validation of a set: identifiers, file names, versions, dates, one build p
   assert.deepEqual(validateSet([b, inst], [`build-${b.id}.json`, `install-${inst.id}.json`]), [])
   assert.match(validateSet([b, ev('install', { installedVersion: '1.2.3', client: 'c', userData: { unchanged: true } }, '2026-12-01T00:00:00Z')]).join(), /before its build/)
   assert.match(validateSet([b, ev('publish', { channel: 'm', authorisation: 'x', publishedVersion: '9.9.9' })]).join(), /published version/)
+})
+
+test('two registries: a record copied between them keeps its identity; a local set validates alone, without the public one', () => {
+  const b = buildRecord({ archive: zip(files()), now: NOW })
+  const inst = eventRecord({ kind: 'install', archiveSha256: b.artifact.archiveSha256, now: '2026-12-25T00:00:00Z', details: { installedVersion: '1.2.3', client: 'code 1', userData: { unchanged: true } } })
+  const pub = mkdtempSync(join(tmpdir(), 'pub-')), loc = mkdtempSync(join(tmpdir(), 'loc-'))
+  try {
+    writeRecord(pub, b)
+    // copy the public build verbatim into the local registry (bytes of the file, not a rebuild): same id, same file name
+    copyFileSync(join(pub, fileNameOf(b)), join(loc, fileNameOf(b)))
+    writeRecord(loc, inst)
+    const rows = readRecords(loc)
+    assert.equal(rows.find(r => r.record.kind === 'build').record.id, b.id)
+    assert.deepEqual(validateSet(rows.map(r => r.record), rows.map(r => r.file)), [], 'the local registry is valid by itself (no network, no public registry needed)')
+    assert.equal(readFileSync(join(pub, fileNameOf(b)), 'utf8'), readFileSync(join(loc, fileNameOf(b)), 'utf8'))
+    // an install event alone, without its build copy, is not valid: the link is required, not assumed
+    assert.match(validateSet([inst]).join(), /no build record/)
+    // the public registry never receives the install by this validation: kinds are checked by test-deliveries.mjs
+  } finally { rmSync(pub, { recursive: true, force: true }); rmSync(loc, { recursive: true, force: true }) }
 })
 const fileNameOf0 = r => `${r.kind}-${r.id}.json`
 

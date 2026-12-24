@@ -49,3 +49,15 @@ F1b (session simulée Claude Code puis, par décision distincte, Codex avec un m
 
 ## 5. Ordre proposé
 1. #18 (a) garde d'export (tests seulement) ; 2. #67 (préparée en parallèle, livraison décidée à part) ; 3. session F1b Claude Code après validation de sa préparation ; 4. décisions de politique #18 et périmètre commun #61/#18 après les résultats de F1b ; 5. F2–F4 uniquement après autorisation explicite.
+
+## 5. Niveaux de test et fournisseurs simulés (note brève)
+Cinq niveaux à ne pas confondre :
+| Niveau | Ce qu'il établit | Exemple |
+|---|---|---|
+| Tests unitaires | une fonction ou un module, sans client ni réseau | `scripts/ci/test-*.mjs` |
+| Intégration avec **clients simulés** | le moteur face à un client factice (processus de substitution) | adaptateurs testés avec un client de substitution |
+| Intégration avec **clients réels et fournisseur simulé** | les interactions techniques d'un client réel (requêtes, outils déclarés, exécution, retour de résultat) avec une réponse déterministe, **sans jeton consommé** | F1b dans MYRMIND-BENCH |
+| Tests de sécurité | un mécanisme de confinement ou de séparation, avec des sentinelles | F0 (clients de substitution), F2–F4 (non autorisés) |
+| Expériences cognitives avec modèles réels | la qualité des décisions, des organisations, d'ADAPTIVE | bancs et expériences (accord requis pour tout appel réel) |
+
+Un fournisseur simulé permet de tester des **interactions techniques** sans consommation de jetons. Il **ne permet pas** d'évaluer la qualité cognitive des modèles, la pertinence de leurs décisions, l'efficience des organisations, la qualité réelle des stratégies ADAPTIVE ni le comportement des abonnements. Aucune infrastructure générique supplémentaire n'est développée à ce stade : on réutilise les mécanismes de BENCH et on ne dégage une abstraction commune (fournisseur scripté, analyse pure des traces, enceinte) que lorsqu'un second usage la rend nécessaire. Un éventuel banc d'intégration déterministe de MYRMIND reste une perspective, non planifiée.

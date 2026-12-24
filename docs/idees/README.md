@@ -4,3 +4,4 @@ Ce qui n'est ni une issue ni du code : pistes, hypothèses, candidates écartée
 - [#61 — Protocole de session API simulée jusqu'à un appel d'outil inoffensif (préparé, non exécuté) et perspective d'un banc d'intégration déterministe](protocole-session-simulee-appel-outil.md) — statut : protocole proposé pour validation.
 - [jalon-0-7-0-etat-et-plan.md](jalon-0-7-0-etat-et-plan.md) — état actualisé du jalon 0.7.0 (#61, #18, #67), état de F1b et plan de travail (document de planification)
 - [integration-registre-livraison-proposition.md](integration-registre-livraison-proposition.md) — proposition d'intégration du registre à la procédure de livraison (non implémentée, à valider)
+- [procedure-verification-visuelle-0-6-2.md](procedure-verification-visuelle-0-6-2.md) — procédure de vérification visuelle de la 0.6.2 (#67), non exécutée

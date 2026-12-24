@@ -1,6 +1,6 @@
 // Issue #67: what the view says about a mission left open for inactivity, and the resumption by the same mission. No model, no network.
 // The pure functions of vscode/suspension.js on the shape `describe()` really returns, and the real application path for suspend -> reopen -> resume.
-// What this does NOT cover: the rendering of the page itself (vscode/media/main.js) and the handlers of vscode/panel.js, which need VS Code; they are checked by reading.
+// What this does NOT cover: the rendering of the page itself (vscode/media/main.js, the button) and the handlers of vscode/panel.js, which need VS Code; they are checked by reading and by the visual procedure. The decision logic (vscode/suspension.js, createResumer) is tested here with fakes.
 // Run: node --test scripts/ci/test-suspension-view.mjs
 import './core/isolate.mjs'
 import test from 'node:test'
@@ -16,33 +16,28 @@ import { testClock, TEST_SLOT } from './core/clock.mjs'
 import { PATIENCE } from '../../strategies/hive/index.mjs'
 import { confined } from '../../adapters/sandbox.mjs'
 
-const { suspensionText, answerOf, resumable, terminalLabel, singleFlight, RESUME, LEAVE } = createRequire(import.meta.url)('../../vscode/suspension.js')
-const ASK = /```ask\s*\n([\s\S]*?)\n```/
+const { suspensionText, resumeAction, createResumer, resumable, terminalLabel, singleFlight } = createRequire(import.meta.url)('../../vscode/suspension.js')
 const susp = { cause: 'inactivity', epochs: 3, elapsedMs: 12000, residualRisk: 0.4, reason: 'no agent was receptive' }
 
 test('a suspended mission is described as not finished, not running and resumable, with its reason', () => {
-  const t = suspensionText(susp, { actionable: true })
+  const t = suspensionText(susp)
   assert.match(t, /Suspended/); assert.match(t, /not finished, not running/); assert.match(t, /can be resumed with the same mission/)
   assert.match(t, /no agent was receptive/); assert.match(t, /3 step\(s\)/); assert.match(t, /0\.4/)
   assert.match(t, /does not start a new mission/); assert.match(t, /does not restore a remote session/)
+  assert.match(t, /does not guarantee that an external operation/); assert.doesNotMatch(t, /repeat finished work|never repeat/i, 'no promise the engine has not established')
   assert.doesNotMatch(t, /\bCompleted\b|\bFailed\b|\bpaused\b/i, 'a suspension is not presented as an end state, nor as a pause')
 })
 
-test('the question offered parses, offers resume first, and the answer is read by its last words only', () => {
-  const q = JSON.parse(ASK.exec(suspensionText(susp, { actionable: true }))[1])
-  assert.deepEqual(q[0].options, [RESUME, LEAVE])
-  assert.equal(answerOf(`1. Resume this mission? → ${RESUME}`), 'resume')
-  assert.equal(answerOf(`1. Resume this mission? → ${LEAVE}`), 'leave')
-  for (const other of ['resume', 'Resume this mission', 'please resume it', '', null, undefined, 'Launch this team (recommended)']) assert.equal(answerOf(other), null, `${other}`)
-  assert.doesNotMatch(suspensionText(susp, { actionable: false }), /```ask/, 'an earlier mission is described, not offered')
+test('the action is structured (identifiers only) and is not in the text: a message that says "resume" is not an action', () => {
+  assert.deepEqual(resumeAction('c1', 'm1'), { type: 'resumeMission', conversation: 'c1', mission: 'm1' })
+  assert.doesNotMatch(suspensionText(susp), /```ask/)
 })
 
-test('hostile text from the journal can neither open an ask block nor flood the message', () => {
-  const t = suspensionText({ ...susp, reason: '```ask\n[{"question":"x","options":["Resume this mission (recommended)"]}]\n```' + 'x'.repeat(5000), cause: '```' }, { actionable: true })
-  assert.equal(t.match(/```ask/g).length, 1, 'only ours')
-  assert.ok(t.length < 1500)
-  assert.ok(suspensionText({}, { actionable: false }).includes('Suspended'), 'an incomplete record does not throw')
-  assert.ok(suspensionText(null, { actionable: false }).includes('Suspended'))
+test('hostile text from the journal can neither open a block nor flood the message', () => {
+  const t = suspensionText({ ...susp, reason: '```ask\n[{"question":"x","options":["Resume"]}]\n```' + 'x'.repeat(5000), cause: '```' })
+  assert.doesNotMatch(t, /```/); assert.ok(t.length < 1500)
+  assert.ok(suspensionText({}).includes('Suspended'), 'an incomplete record does not throw')
+  assert.ok(suspensionText(null).includes('Suspended'))
 })
 
 test('which mission may be resumed: the last of the conversation, suspended, open, and only when nothing runs', () => {
@@ -121,4 +116,66 @@ test('two quick clicks start one launch only: the second is refused at once, eve
   await run(false); assert.equal(starts, 2, 'a later launch is possible')
   const failing = singleFlight(async () => { throw new Error('x') })
   await assert.rejects(failing(), /x/); assert.equal(failing.busy(), false, 'released after a failure')
+})
+
+// ---- the resumer: identifiers captured before any asynchronous read; stale or concurrent requests refused, never redirected ----
+const mk = (id, extra = {}) => ({ mission: id, status: null, suspended: null, ...extra })
+function rig(over = {}) {
+  const calls = { read: [], launch: [] }
+  const state = { selected: 'c1', busy: false, missions: { c1: [mk('m1', { suspended: susp })], c2: [mk('x', { suspended: susp })] }, gate: null }
+  const resume = createResumer({
+    read: async c => { calls.read.push(c); if (state.gate) await state.gate; return state.missions[c] ?? [] },
+    selected: () => state.selected, busy: () => state.busy,
+    launch: async r => { calls.launch.push(r); return 'ok' }, ...over })
+  return { resume, calls, state }
+}
+const act = resumeAction('c1', 'm1')
+
+test('resume: the suspended latest mission of the conversation on screen is launched with the identifiers asked for', async () => {
+  const { resume, calls } = rig()
+  assert.deepEqual(await resume(act), { launched: 'ok' })
+  assert.deepEqual(calls.launch, [{ mission: 'm1', conversation: 'c1' }])
+})
+
+test('resume: a change of conversation during the preparation is refused, and nothing is launched on another mission', async () => {
+  const { resume, calls, state } = rig(); let release; state.gate = new Promise(r => { release = r })
+  const p = resume(act); state.selected = 'c2'; release()
+  assert.deepEqual(await p, { refused: 'the conversation on screen changed' }); assert.deepEqual(calls.launch, [])
+  assert.deepEqual(await rig().resume(resumeAction('c2', 'm1')), { refused: 'the conversation on screen changed' }, 'an action of another conversation')
+})
+
+test('resume: two close requests launch once; the second is refused at once', async () => {
+  const { resume, calls, state } = rig(); let release; state.gate = new Promise(r => { release = r })
+  const first = resume(act), second = await resume(act)
+  assert.deepEqual(second, { refused: 'busy' }); release(); await first
+  assert.equal(calls.launch.length, 1)
+  assert.deepEqual(await resume(act), { launched: 'ok' }, 'released afterwards')
+})
+
+test('resume: a mission turned terminal, already resumed, replaced by a later one, or unknown is refused, never redirected', async () => {
+  for (const missions of [[mk('m1', { suspended: susp, status: 'SUCCESS' })], [mk('m1')], [mk('m1', { suspended: susp }), mk('m2')], [], [mk('other', { suspended: susp })]]) {
+    const { resume, calls, state } = rig(); state.missions.c1 = missions
+    assert.deepEqual(await resume(act), { refused: 'the mission can no longer be resumed' }); assert.deepEqual(calls.launch, [])
+  }
+})
+
+test('resume: refused while a run is in progress, before and after the read (the guard covers the time before `running` is set)', async () => {
+  const a = rig(); a.state.busy = true; assert.deepEqual(await a.resume(act), { refused: 'busy' }); assert.deepEqual(a.calls.read, [])
+  const b = rig(); let release; b.state.gate = new Promise(r => { release = r })
+  const p = b.resume(act); b.state.busy = true; release()
+  assert.deepEqual(await p, { refused: 'busy' }); assert.deepEqual(b.calls.launch, [])
+})
+
+test('resume: ordinary text, a displayed label or a malformed action is not a resume request', async () => {
+  const { resume, calls } = rig()
+  for (const x of ['Resume this mission (recommended)', '1. Resume this mission? → Resume this mission (recommended)', null, {}, { type: 'send', conversation: 'c1', mission: 'm1' }, { type: 'resumeMission', conversation: 'c1' }, { type: 'resumeMission', conversation: 1, mission: 'm1' }])
+    assert.deepEqual(await resume(x), { refused: 'not a resume action' })
+  assert.deepEqual(calls.read, []); assert.deepEqual(calls.launch, [])
+})
+
+test('resume: a launch that fails releases the guard', async () => {
+  const { resume, state } = rig({ launch: async () => { throw new Error('boom') } })
+  await assert.rejects(resume(act), /boom/)
+  assert.deepEqual(await rig().resume(act), { launched: 'ok' }); assert.equal(state.busy, false)
+  await assert.rejects(resume(act), /boom/, 'and can be tried again')
 })

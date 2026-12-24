@@ -6,26 +6,16 @@ const clip = (text, n) => { const t = String(text ?? '').replace(/\s+/g, ' ').tr
 // What the engine wrote is shown as data: a fence in it can neither close nor open the ```ask block that offers the action.
 const plain = text => clip(text, 300).replace(/`/g, "'")
 
-const RESUME = 'Resume this mission (recommended)'
-const LEAVE = 'Leave it suspended'
-
-/** The words about a suspended mission. `actionable`: offer the resume question (the latest mission of the conversation, nothing running). */
-function suspensionText(s, { actionable }) {
+/** The words about a suspended mission. The action is NOT in the text: the message carries a structured action (`resumeAction`) that the page shows as a button. */
+function suspensionText(s) {
   const cause = CAUSES[s?.cause] ?? (s?.cause ? `cause: ${plain(s.cause)}` : 'the engine left it open')
   const facts = [Number.isFinite(s?.epochs) ? `${s.epochs} step(s)` : null, Number.isFinite(s?.elapsedMs) ? `${Math.round(s.elapsedMs / 1000)} s` : null].filter(Boolean)
-  const lines = [`**Suspended** — not finished, not running, and it can be resumed with the same mission.`, `Why: ${cause}${s?.reason ? ` (${plain(s.reason)})` : ''}.${facts.length ? ` Reached: ${facts.join(', ')}.` : ''}${s?.residualRisk ? ` Residual risk: ${plain(s.residualRisk)}.` : ''}`,
-    'Resuming rebuilds the local state from the journal. It does not start a new mission, repeat finished work or erase the conversation, and it does not restore a remote session that only the provider held.']
-  if (!actionable) return lines.join('\n\n')
-  return `${lines.join('\n\n')}\n\n\`\`\`ask\n${JSON.stringify([{ question: 'Resume this mission?', options: [RESUME, LEAVE] }])}\n\`\`\``
+  return [`**Suspended** — not finished, not running, and it can be resumed with the same mission.`, `Why: ${cause}${s?.reason ? ` (${plain(s.reason)})` : ''}.${facts.length ? ` Reached: ${facts.join(', ')}.` : ''}${s?.residualRisk ? ` Residual risk: ${plain(s.residualRisk)}.` : ''}`,
+    'Resuming rebuilds the local state from the journal and continues the same mission: it does not start a new mission or erase the conversation. It does not guarantee that an external operation (a command, a request already sent) is not repeated, and it does not restore a remote session that only the provider held.'].join('\n\n')
 }
 
-/** The answer of the person, read by its last words, as the page sends it ("1. question → option"). Anything else is not an answer to this question. */
-function answerOf(text) {
-  const say = String(text ?? '').split('→').pop().trim()
-  if (say === RESUME) return 'resume'
-  if (say === LEAVE) return 'leave'
-  return null
-}
+/** The structured action the page sends back: identifiers only, never the displayed (or translated) text. */
+const resumeAction = (conversation, mission) => ({ type: 'resumeMission', conversation, mission })
 
 /**
  * The mission whose resumption is offered: the LAST of the conversation, if it is suspended, not closed, and nothing is running. At most one, never while a run is in progress.
@@ -53,4 +43,26 @@ function singleFlight(fn) {
   return wrapped
 }
 
-module.exports = { singleFlight, suspensionText, answerOf, resumable, terminalLabel, RESUME, LEAVE }
+/**
+ * The resumption of a mission, decided from identifiers captured BEFORE any asynchronous read. One at a time (decided synchronously); the target is read again and must still be the mission asked for,
+ * in the conversation asked for, still on screen, suspended, open and the latest of its conversation. A stale request is refused with a reason and is never redirected to another mission.
+ * @param {{read: (conversation: string) => Promise<{mission: string, status?: string|null, suspended?: object|null}[]>, selected: () => string|null, busy: () => boolean, launch: (r: {mission: string, conversation: string}) => Promise<any>}} d
+ */
+function createResumer({ read, selected, busy, launch }) {
+  let inFlight = false
+  return async function resume(action) {
+    if (action?.type !== 'resumeMission' || typeof action.conversation !== 'string' || typeof action.mission !== 'string') return { refused: 'not a resume action' }
+    if (inFlight || busy()) return { refused: 'busy' }
+    inFlight = true
+    try {
+      const { conversation, mission } = action
+      const missions = await read(conversation)
+      if (selected() !== conversation) return { refused: 'the conversation on screen changed' }
+      if (busy()) return { refused: 'busy' }
+      if (resumable(missions, { running: false }) !== mission) return { refused: 'the mission can no longer be resumed' }
+      return { launched: await launch({ mission, conversation }) }
+    } finally { inFlight = false }
+  }
+}
+
+module.exports = { singleFlight, suspensionText, resumeAction, resumable, createResumer, terminalLabel }

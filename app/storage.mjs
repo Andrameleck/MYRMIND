@@ -13,7 +13,7 @@ export const FORMAT = 1
 export const CHOICES = ['project', 'external', 'later']
 export const GIT_POLICIES = ['private', 'share', 'none']
 // What never goes to a shared repository: the database and what holds raw journals, sessions, caches and copies.
-export const PRIVATE_PATHS = ['scratch', 'forum', 'wiki', 'current', 'core.sqlite', 'core.sqlite-wal', 'core.sqlite-shm', 'runs', 'backup', 'backups', 'sessions.json', 'tmp']
+export const PRIVATE_PATHS = ['scratch', 'forum', 'wiki', 'current', 'core.sqlite', 'core.sqlite-wal', 'core.sqlite-shm', 'runs', 'backup', 'backup-risk', 'backups', 'sessions.json', 'tmp']
 const REGISTRY = 2
 class NewerError extends Error {}
 const MARK = '# MYRMIND: managed file'

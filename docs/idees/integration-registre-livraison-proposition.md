@@ -1,6 +1,6 @@
 # Intégration du registre de livraison à la procédure ordinaire
 
-Statut : **stratégie retenue par le mainteneur (écriture initiale hors dépôt) ; l'implémentation fait l'objet d'une PR distincte, soumise à validation.** Ce document décrit la procédure retenue. `scripts/deliver.sh` n'est pas modifié par la présente PR, aucun workflow de publication n'est créé ni activé. Il suppose le registre public `deliveries/` et le registre local décrits dans `docs/technical/delivery-records.md`.
+Statut : **stratégie retenue par le mainteneur (écriture initiale hors dépôt) ; implémentée par la PR « registre local de livraison » (outillage seul, sans version) : `scripts/delivery/registry.mjs`, `scripts/delivery/deliver-record.mjs`, étapes 3 et 7 de `scripts/deliver.sh`, `scripts/ci/test-delivery-registry.mjs`.** Aucun workflow de publication n'est créé ni activé. Il suppose le registre public `deliveries/` et le registre local décrits dans `docs/technical/delivery-records.md`.
 
 ## 1. Décision
 1. **Après une construction réussie et vérifiée** : créer l'enregistrement de construction dans le **registre local**. L'arbre Git n'est **pas** modifié. Aucun commit automatique.

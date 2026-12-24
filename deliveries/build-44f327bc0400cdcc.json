@@ -1,0 +1,45 @@
+{
+  "schema": "myrmind-delivery-record/1",
+  "kind": "build",
+  "createdAt": "2026-12-24T00:01:04Z",
+  "artifact": {
+    "archiveSha256": "01bf5c35fc3be6af5709df1423ac4a1c89667cf0130bc17fb52b68056a593129"
+  },
+  "version": "0.6.0",
+  "commit": "0b6ebfbb1c8b16cae4013eb7defda63ce524722a",
+  "dirty": false,
+  "archive": {
+    "file": "curia-0.6.0.vsix",
+    "bytes": 727224,
+    "entries": 232
+  },
+  "content": {
+    "algorithm": "content-v1",
+    "sha256": "a7c2cf45306ad784147f0a85c5d59e5cdf5bdad23925e26c393af01bc1c15160",
+    "files": 232
+  },
+  "contentWithoutBuildJson": {
+    "algorithm": "content-v1-without-build-json",
+    "sha256": "046feec446dd6ec0492f12c90466d32eee715566ec78039cb3f6c90cc82efde3",
+    "files": 231,
+    "excluded": [
+      "extension/engine/build.json"
+    ]
+  },
+  "buildJson": {
+    "sha256": "d6b3cea8fa9865f22b09e8bb64b6938dac3ce768db3e4c5c26d0db9686abd50c",
+    "value": {
+      "version": "0.6.0",
+      "commit": "0b6ebfbb1c8b16cae4013eb7defda63ce524722a",
+      "dirty": false,
+      "skills": "b2fb44151ea2afdfc7a15b5928eff495285e2dc4"
+    }
+  },
+  "declared": {
+    "retrospective": true,
+    "builtAt": null,
+    "archiveFileMtimeUtc": "2026-12-22T21:42:18Z",
+    "note": "record created after the fact from the archive kept in dist/; the construction date is not established (build.json has none); the file modification time is a property of the local copy, not a build date"
+  },
+  "id": "44f327bc0400cdcc"
+}

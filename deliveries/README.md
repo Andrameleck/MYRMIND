@@ -6,7 +6,9 @@ One JSON file per **public, non-sensitive** event about a distributed artifact (
 - **Here**: builds, public publications (channel and the **public** reference of the authorisation when one exists), verifications of public artifacts.
 - **Not here** (never): local installations, checks on the user's data, anything with a personal name, a local path, an identifier, a secret or an operational detail. These go to the **local registry** (see the technical page), outside the repository.
 - Records are **never rewritten**; a correction is a new record. Files are named `<kind>-<id>.json` and the name is checked against the content.
-- A record accepted by the structural validator is **not** thereby fit to publish: a person reads it before it is committed. `test-deliveries.mjs` checks structure, naming, allowed kinds and the absence of private-looking strings; it does not replace that reading.
+- A record accepted by the structural validator is **not** thereby fit to publish: a person reads it before it is committed. `test-deliveries.mjs` checks structure, naming, allowed kinds and the absence of private-looking strings; it does not replace that reading. The scan for private-looking strings is a heuristic that complements the reading; it can miss a private value and flag a harmless one.
+- A publication record cites a reference to its authorisation. The test checks that the reference **looks like** a public GitHub URL; that does **not** show that the authorisation exists, was given by the right person or covers this artifact.
+- The registry is expected to grow: the tests require that the directory exists and holds at least one record, not a fixed number.
 - Nothing here is produced or committed automatically.
 
 ## Historical records (created after the fact)

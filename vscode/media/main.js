@@ -1048,8 +1048,9 @@ window.addEventListener('message', ({ data }) => {
   if (data.type === 'usageLog') return renderLog(data.lines)
   if (data.type === 'wikiPage') return showPage(data)
   if (data.type === 'historyView') return showHistory(data.index, data.state)
+  if (data.type === 'resumeRefused') { resuming = false; return }
   if (data.type !== 'state') return
-  resuming = false
+  if (data.busy) resuming = false   // an intermediate refresh does NOT re-enable the button: only a refusal, or a run that has started (the button is hidden while busy)
   document.body.classList.remove('needs-setup')
   $('setup').hidden = true
   if (data.problem) return renderSetup(data.problem)

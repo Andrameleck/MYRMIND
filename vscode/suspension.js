@@ -46,23 +46,27 @@ function singleFlight(fn) {
 /**
  * The resumption of a mission, decided from identifiers captured BEFORE any asynchronous read. One at a time (decided synchronously); the target is read again and must still be the mission asked for,
  * in the conversation asked for, still on screen, suspended, open and the latest of its conversation. A stale request is refused with a reason and is never redirected to another mission.
- * @param {{read: (conversation: string) => Promise<{mission: string, status?: string|null, suspended?: object|null}[]>, selected: () => string|null, busy: () => boolean, launch: (r: {mission: string, conversation: string}) => Promise<any>}} d
+ * @param {{read: (conversation: string) => Promise<null|{mission: string, status?: string|null, suspended?: object|null}[]>, selected: () => string|null, busy: () => boolean, launch: (r: {mission: string, conversation: string}) => Promise<any>}} d
  */
 function createResumer({ read, selected, busy, launch }) {
   let inFlight = false
-  return async function resume(action) {
+  const resume = async function (action) {
     if (action?.type !== 'resumeMission' || typeof action.conversation !== 'string' || typeof action.mission !== 'string') return { refused: 'not a resume action' }
     if (inFlight || busy()) return { refused: 'busy' }
     inFlight = true
     try {
       const { conversation, mission } = action
       const missions = await read(conversation)
+      if (!Array.isArray(missions)) return { refused: 'the missions could not be read completely' }   // a failed or partial read could make an older mission look like the latest: nothing is guessed
       if (selected() !== conversation) return { refused: 'the conversation on screen changed' }
       if (busy()) return { refused: 'busy' }
       if (resumable(missions, { running: false }) !== mission) return { refused: 'the mission can no longer be resumed' }
       return { launched: await launch({ mission, conversation }) }
     } finally { inFlight = false }
   }
+  /** True from the moment a request is accepted (synchronously) until it has been launched or refused: the page is told the mission is busy during the whole preparation. */
+  resume.busy = () => inFlight
+  return resume
 }
 
 module.exports = { singleFlight, suspensionText, resumeAction, resumable, createResumer, terminalLabel }

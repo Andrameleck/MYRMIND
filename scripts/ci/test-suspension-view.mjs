@@ -179,3 +179,23 @@ test('resume: a launch that fails releases the guard', async () => {
   assert.deepEqual(await rig().resume(act), { launched: 'ok' }); assert.equal(state.busy, false)
   await assert.rejects(resume(act), /boom/, 'and can be tried again')
 })
+
+test('resume: a failed or partial read of the missions refuses the request; an older mission is never taken for the latest', async () => {
+  for (const bad of [null, undefined, 'x']) {
+    const { resume, calls } = rig({ read: async () => bad })
+    assert.deepEqual(await resume(act), { refused: 'the missions could not be read completely' }); assert.deepEqual(calls.launch, [])
+  }
+  // the host's reader returns null as soon as one mission could not be read; with the latest one missing, the older suspended 'm1' would look like the latest
+  const { resume, calls } = rig({ read: async () => null })
+  assert.deepEqual(await resume(resumeAction('c1', 'm1')), { refused: 'the missions could not be read completely' }); assert.deepEqual(calls.launch, [])
+  const thrown = rig({ read: async () => { throw new Error('io') } })
+  await assert.rejects(thrown.resume(act), /io/); assert.equal(thrown.resume.busy(), false, 'the guard is released when the read throws')
+})
+
+test('resume: the preparation is reported busy from the first synchronous instant to the end, so the page can hide the action', async () => {
+  const { resume, state } = rig(); let release; state.gate = new Promise(r => { release = r })
+  assert.equal(resume.busy(), false)
+  const p = resume(act); assert.equal(resume.busy(), true, 'busy before any asynchronous step, and before any `running` exists')
+  assert.deepEqual(await resume(act), { refused: 'busy' }); assert.equal(resume.busy(), true, 'a refused second request does not release the first')
+  release(); await p; assert.equal(resume.busy(), false)
+})

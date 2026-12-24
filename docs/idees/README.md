@@ -4,3 +4,4 @@ Ce qui n'est ni une issue ni du code : pistes, hypothèses, candidates écartée
 - [#61 — Protocole de session API simulée jusqu'à un appel d'outil inoffensif (préparé, non exécuté) et perspective d'un banc d'intégration déterministe](protocole-session-simulee-appel-outil.md) — statut : protocole proposé pour validation.
 - [jalon-0-7-0-etat-et-plan.md](jalon-0-7-0-etat-et-plan.md) — état actualisé du jalon 0.7.0 (#61, #18, #67), état de F1b et plan de travail (document de planification)
 - [integration-registre-livraison-proposition.md](integration-registre-livraison-proposition.md) — proposition d'intégration du registre à la procédure de livraison (non implémentée, à valider)
+- [securite-identifiants-61-f1b-sessions.md](securite-identifiants-61-f1b-sessions.md) — #61 F1b : sessions simulées Claude Code (protocole 2.1) et suspension de Codex

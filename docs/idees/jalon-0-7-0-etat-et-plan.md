@@ -3,20 +3,22 @@
 Statut : **document de planification, aucune implémentation.** Version installée : **0.6.1**. Les études #92, #93 et #100 ne font **pas** partie du jalon. #82 reste ouverte jusqu'à la confirmation visuelle du mainteneur.
 
 ## 1. #61 — identifiants fournisseurs : état de F1b après la calibration
+**Portée de F0 (à ne pas élargir).** Les résultats F0 ont été obtenus avec des **clients de substitution**, des **identifiants sentinelles** et des environnements contrôlés ; ils décrivent des voies **observées dans ces conditions**. Ils **ne démontrent rien sur une session authentifiée réelle** et ne valident pas les clients réels. Les observations qui suivent (F1b) portent, elles, sur les clients réels mais avec un fournisseur local simulé et une clé factice : ni abonnement, ni identifiant réel.
+
 **Établi (sentinelles, 22 décembre) :** dans `native` et `hybrid`, le fichier de connexion du client est lisible par les outils du modèle, copiable dans l'espace de travail, affichable ; l'absence de réseau général supprime l'exfiltration directe mais pas la persistance indirecte (sauvegardes, journaux, sessions).
 **Établi par la calibration (23–24 décembre, API, clé factice, aucun appel d'outil)** — résultats dans MYRMIND-BENCH (`results/f1b-calibration*/20261224`) :
 - Claude Code 2.1.332 et Codex 0.172.0 acceptent la configuration documentée d'un fournisseur local, envoient leurs requêtes du chemin API, et acceptent une réponse valide en flux.
 - Claude Code déclare 12 outils dont `Bash` ; `--tools ""` en déclare 0.
 - Codex ne déclare **aucun** outil avec son modèle par défaut (`gpt-6.2-sol`, mode `code_mode_only` du catalogue embarqué) ; avec `gpt-5.5` il en déclare 10, dont `exec_command` (paramètre `cmd` obligatoire), sur 5 répétitions. Une seule variable a changé.
 - Les processus lancés par chaque client sans demande d'outil sont consignés (référence), aucune connexion hors boucle locale.
-**Préparé, non exécuté :** la session Claude Code avec appel d'outil (fournisseur scripté, six séries dont quatre contrôles négatifs, analyse pure, plan, exécution verrouillée), testée hors ligne sur des requêtes et des traces synthétiques.
+**Préparé, non exécuté :** la session Claude Code avec appel d'outil (fournisseur scripté, six séries : un contrôle positif et **cinq** contrôles négatifs (sans configuration du fournisseur, réponse invalide, outil non déclaré, outil déclaré mais refusé, second appel hors motif), analyse pure, plan, exécution verrouillée), testée hors ligne sur des requêtes et des traces synthétiques.
 
 ### Ce que le fournisseur simulé pourra établir
 Si une demande d'outil valide est reconnue, acceptée ou refusée selon l'état de restriction ; si la commande est exécutée une fois ; qui la lance (processus parent, shell), avec quels descripteurs et quel environnement (**noms** seulement) ; si le résultat revient au fournisseur et sous quelle forme ; le comportement du client face à une réponse invalide ; l'effet d'options de restriction **documentées** ; la stabilité de tout cela sur des répétitions.
 ### Ce qu'il ne pourra pas établir
 Le chemin **abonnement** (OAuth, fichier d'identifiants réel, échanges d'authentification, points d'accès du service) ; le comportement d'un vrai modèle ; l'emplacement et la lecture d'un identifiant réel ; une **séparation effective des identifiants** (une commande bénigne exécutée ne montre rien sur ce que lirait une commande hostile ; ce serait F2, non autorisée) ; une garantie générale de confinement.
 ### Quatre choses à ne pas assimiler
-1. une session avec **clé API factice** ; 2. une session sur **abonnement** ; 3. une **exécution d'outil observée** ; 4. une **séparation effective des identifiants** ; et, au-delà, une **garantie de confinement**. Chacune demande ses propres observations ; aucune ne se déduit de la précédente.
+1. une session avec **clé API factice** ; 2. une session sur **abonnement** ; 3. une **exécution d'outil observée** (elle montre qu'une commande a été lancée et comment, **pas** qu'un identifiant est ou n'est pas accessible : l'observer ne démontre aucune séparation) ; 4. une **séparation effective des identifiants** ; et, au-delà, une **garantie de confinement**. Chacune demande ses propres observations ; aucune ne se déduit de la précédente.
 ### Suite du programme
 F1b (session simulée Claude Code puis, par décision distincte, Codex avec un modèle à outils classiques et son bac à sable actif) → F2, F3, F4 **préparés seulement** (non exécutés, non autorisés) ; P1a **reste bloquée**.
 
@@ -34,8 +36,10 @@ F1b (session simulée Claude Code puis, par décision distincte, Codex avec un m
 3. **Aucune sauvegarde existante modifiée ni supprimée** ; aucune migration ; aucune donnée fabriquée.
 4. La documentation des limites (détecteur heuristique) à jour.
 **Changements envisagés (par ordre de risque croissant)** : (a) test de garde d'export et énumération des chemins (tests seulement, aucune version) ; (b) marquage dans un index des sauvegardes concernées (écriture nouvelle, additive) ; (c) politique choisie. (b) et (c) sont fonctionnels.
+**Ce qui est indépendant de #61 (décidé le 24 décembre)** : politique retenue = conservation fidèle des sauvegardes nécessaires à l'annulation, dans un espace privé, avec marquage du risque et exclusion des exports ; garde d'export (a) ; proposition de marquage (b) avant toute implémentation. Le chiffrement est une piste future, non retenue ; la suppression automatique ou la non-conservation ne sont pas retenues.
+**Ce qui exige encore une décision d'architecture de sécurité (rattachée à #61)** : l'accessibilité des identifiants de `clients/` aux **outils** exécutés par les agents ; la séparation des identifiants fournisseurs ; le confinement. L'exclusion de `clients/` des exports (a) n'y répond pas : le marquage est une information de risque, pas une mesure de confinement. Les dossiers des clients ne sont pas déplacés.
 **Tests nécessaires** : données factices uniquement ; secret sentinelle dans un fichier remplacé ; vérification du mode 0600/0700 ; export simulé ne contenant pas `backup/` ; journal, base, runs et rapport sans le secret (existant) ; idempotence et absence de modification des sauvegardes existantes.
-**Décisions du mainteneur** : politique du point 2 ; périmètre de `clients/` avec #61.
+**Décisions restantes** : forme du marquage (après proposition) ; architecture d'authentification et confinement avec #61.
 
 ## 4. #67 — visibilité de la suspension et de la reprise : plan
 **Critères d'acceptation (issue)** : une mission suspendue pour inactivité est présentée comme **non terminée, non en cours, reprenable**, avec le motif déjà sans secret ; une pause est distinguée si l'état est lisible (à vérifier : la pause n'écrit pas d'événement) ; une action de reprise (relancer `run` avec le même identifiant de mission, déjà supporté) ou, au minimum, l'indication de la manière de reprendre ; une mission reprise n'est plus affichée comme suspendue (le moteur le calcule : `suspension()` dans `app/mission.mjs`).

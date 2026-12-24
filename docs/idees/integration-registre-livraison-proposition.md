@@ -1,31 +1,48 @@
-# Intégration du registre de livraison à la procédure ordinaire — proposition
+# Intégration du registre de livraison à la procédure ordinaire
 
-Statut : **proposition, à valider. `scripts/deliver.sh` n'est pas modifié, aucun workflow de publication n'est créé ni activé.** Elle suppose le registre public `deliveries/` et le registre local décrits dans `docs/technical/delivery-records.md`.
+Statut : **stratégie retenue par le mainteneur (écriture initiale hors dépôt) ; l'implémentation fait l'objet d'une PR distincte, soumise à validation.** Ce document décrit la procédure retenue. `scripts/deliver.sh` n'est pas modifié par la présente PR, aucun workflow de publication n'est créé ni activé. Il suppose le registre public `deliveries/` et le registre local décrits dans `docs/technical/delivery-records.md`.
 
-## 1. Principe
-La livraison produit des **enregistrements**, elle n'en dépend pas pour fonctionner à l'identique : l'écriture du registre ne doit ni masquer un échec de livraison, ni transformer un échec d'écriture en échec silencieux. Aucun commit, aucun envoi, aucune publication automatiques. Les registres locaux ne vont **jamais** dans le VSIX.
+## 1. Décision
+1. **Après une construction réussie et vérifiée** : créer l'enregistrement de construction dans le **registre local**. L'arbre Git n'est **pas** modifié. Aucun commit automatique.
+2. **Après une installation effectivement vérifiée** : créer l'enregistrement d'installation dans le **registre local**, en référençant l'empreinte exacte de l'archive installée, et en distinguant les contrôles réellement effectués des informations déclaratives.
+3. **L'ajout d'un enregistrement au registre public est une opération distincte**, soumise à relecture et validation (PR dédiée, sans version). Elle n'est jamais faite par la livraison.
+4. **Une publication et une vérification d'artefact public sont deux événements différents.** Une publication constatée ne produit pas automatiquement un événement `verify`. Un événement `verify` n'est produit qu'après une **comparaison effectivement réalisée**, avec sa méthode et son résultat.
+5. Aucun commit, envoi ni publication automatiques. Les registres ne vont **jamais** dans le VSIX. Aucune dépendance obligatoire au réseau ou au registre public pour valider le registre local.
 
-## 2. Points d'insertion envisagés dans `deliver.sh`
-| Moment | Action proposée | Écriture |
+La livraison produit des enregistrements ; elle ne doit pas en dépendre pour fonctionner à l'identique, mais l'écriture ne doit jamais masquer un échec ni se transformer en échec silencieux.
+
+## 2. Étapes distinguées
+Chaque étape a son propre état dans le rapport de livraison ; aucune n'est déduite d'une autre.
+
+| # | Étape | Établie par |
 |---|---|---|
-| Après construction réussie et vérification du contenu (`test-package`, version, commit) | `record.mjs build` sur le VSIX, avec `declared` = tests et typecheck **effectivement exécutés par le script** (jamais déclarés à la main) | **fichier produit dans `deliveries/` de l'arbre de travail**, non commité ; l'arbre devient « sale », ce qu'il faut gérer (voir §4) |
-| Après installation **et** vérification de la version installée **et** des données inchangées | `record.mjs event install` | registre **local** (`~/.local/share/myrmind-deliveries/`), hors dépôt |
-| Avant toute publication (hors de `deliver.sh`) | contrôle : un enregistrement `build` sain existe pour l'archive, non `dirty`, `verify-artifact` concordant, commit accessible depuis `origin/dev`, autorisation citée par une référence publique | lecture seule |
-| Après une publication **effectivement constatée** (relecture de la source publique, par une personne) | `record.mjs event publish` puis `event verify` | `deliveries/`, commité par une personne après relecture |
+| 1 | Construction réussie | `package-marketplace.sh` terminé, VSIX présent |
+| 2 | Contenu vérifié | `test-package`, version, commit (existant) |
+| 3 | **Enregistrement de construction réussi** | fichier écrit dans le registre local, relu et validé (`check`) |
+| 4 | Installation réussie | `code --install-extension` terminé |
+| 5 | Installation vérifiée | version installée relevée |
+| 6 | Données vérifiées | empreintes avant/après identiques |
+| 7 | **Enregistrement de l'installation réussi** | idem 3 |
+| 8 | **Livraison complète** | 1 à 7 tous établis |
 
-## 3. Échec d'écriture
-- Écriture du registre **local** (installation) : l'échec est **signalé clairement** et le rapport de livraison écrit « enregistrement non fait » ; il n'annule pas une installation déjà vérifiée (on ne désinstalle pas pour un journal), mais la livraison n'est **pas déclarée terminée au sens de AGENTS.md** tant que l'événement n'est pas enregistré ou que le mainteneur ne l'a pas écarté explicitement.
-- Écriture du registre **public** (construction) : l'échec arrête avant l'installation (rien n'a été modifié chez l'utilisateur à ce stade).
-- Jamais de réécriture d'un enregistrement existant (`wx`) ; une collision d'identifiant est une anomalie qui arrête.
+Ordre d'exécution : 3 s'insère entre 2 et le relevé des données « avant » ; 7 vient après 6. Le tableau ne décrit **pas** un second point d'écriture dans `deliveries/` : toute écriture de la livraison va au registre local.
 
-## 4. Questions à trancher
-1. **Arbre propre** : `deliver.sh` exige un arbre propre *avant* la construction. Un enregistrement de construction écrit dans `deliveries/` rendrait l'arbre sale pour la livraison suivante. Options : (a) écrire d'abord hors dépôt (registre local) et ne **proposer** l'ajout au registre public qu'à la demande ; (b) créer le fichier dans `deliveries/` et le laisser en attente de commit par une personne, `deliver.sh` ignorant `deliveries/` dans son contrôle de propreté. Recommandation : **(a)**, plus sûre : le commit dans `deliveries/` reste un acte délibéré.
-2. **Version** : ajouter un enregistrement n'est pas un changement fonctionnel ; il ne justifie pas de version (AGENTS.md). Modifier `deliver.sh` est un changement d'outillage sans effet sur le VSIX : pas de version non plus.
-3. **Lien avec les PR** : la PR fonctionnelle ne contient pas l'enregistrement de sa propre construction (le commit de construction n'existe qu'avec la PR) ; l'enregistrement public d'une version vient **après** fusion, dans une PR d'enregistrement sans version.
-4. **Contenu déclaré** : tests et typecheck sont déclarés par le script, qui n'écrit « réussi » que s'il vient de réussir ; ils ne prouvent rien de plus qu'un statut du script.
+## 3. Échecs et reprise
+- **Échec de l'étape 3** (enregistrement de construction) : arrêt **avant** l'installation ; rien n'a été modifié chez l'utilisateur.
+- **Échec de l'étape 7** après installation réussie et vérifiée : **ne pas désinstaller**. Le rapport dit « livraison incomplète : enregistrement de l'installation non fait ». La livraison n'est pas déclarée terminée au sens de AGENTS.md tant que l'événement n'est pas enregistré ou écarté explicitement par le mainteneur.
+- **Régularisation** : une commande dédiée (hors construction, hors installation) enregistre l'événement d'installation d'un artefact déjà vérifié, à partir de l'archive et du relevé de la version installée. Elle ne reconstruit ni ne réinstalle. Elle ne produit pas d'événement pour une installation qu'elle n'a pas constatée.
+- **Idempotence** : écrire un enregistrement **strictement identique** (mêmes octets, donc même identifiant) à un enregistrement déjà présent n'est pas une anomalie de contenu : le résultat est « déjà présent ». Un fichier de même nom au contenu différent, ou un fichier illisible/corrompu, est une anomalie qui arrête. Jamais de réécriture d'un enregistrement existant. Un événement dont la date diffère produit un autre enregistrement (autre identifiant) : la reprise réutilise donc l'enregistrement préparé plutôt que d'en régénérer un.
+- **Reprise après interruption** : l'état se déduit du contenu du registre local (quels enregistrements existent pour cette archive) et non d'un indicateur séparé.
 
-## 5. Ce que cela ne résout pas
+## 4. Ce que l'implémentation contiendra (PR distincte)
+Limitée à l'outillage de livraison, sans changement du contenu distribué ni de la version : écriture locale, résolution de l'emplacement (voir la page technique), écriture idempotente, régularisation, rapport par étapes. Tests déterministes avec HOME et registres factices ; construction, installation et vérification simulées ; échecs de construction, d'écriture, d'installation et de vérification ; reprise après interruption ; arbre Git inchangé ; registres absents du VSIX ; aucun commit, envoi ni publication ; contenu de l'extension inchangé. Les workflows de publication ne sont pas modifiés.
+
+## 5. Questions résolues et restantes
+- **Arbre propre** : résolu par l'écriture hors dépôt (l'arbre reste propre pour la livraison suivante).
+- **Version** : ni l'enregistrement ni la modification de `deliver.sh` ne changent le VSIX : pas de nouvelle version.
+- **Lien avec les PR** : la PR fonctionnelle ne contient pas l'enregistrement de sa propre construction ; l'enregistrement public d'une version vient **après** fusion, par une PR d'enregistrement distincte, relue.
+- **Contenu déclaré** : tests et typecheck ne sont déclarés « réussis » que si le script vient de les exécuter avec succès ; cela n'établit rien de plus qu'un statut du script.
+- **Restant** : emplacement du registre local hors Linux (voir la page technique) ; politique de rétention du registre local (aucun enregistrement n'est supprimé automatiquement).
+
+## 6. Ce que cela ne résout pas
 Le registre n'atteste rien cryptographiquement ; un enregistrement valide n'établit pas que l'événement a eu lieu ; la contradiction historique sur la publication de la 0.6.0 reste consignée sans attribution.
-
-## 6. Tests prévus avant implémentation
-Simulation de `deliver.sh` avec un VSIX de test et un `HOME` factice : écriture locale réussie ; écriture refusée (dossier en lecture seule) : message et statut de livraison « non terminée » ; collision d'identifiant ; absence du registre local dans le contenu du VSIX ; aucun commit ni envoi ; arbre inchangé si l'option (a) est retenue.

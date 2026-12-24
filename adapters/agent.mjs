@@ -11,7 +11,7 @@ import { MODEL_KINDS } from '../core/state.mjs'
 import { testsArgs, run, confined } from './sandbox.mjs'
 import { describeFailure, signature, measure } from '../core/diagnosis.mjs'
 import { keepSessions, scrub } from '../core/secrets.mjs'
-import { analyse as analyseBackup, emptyIndex, add as addToIndex } from '../core/backup-risk.mjs'
+import { analyse as analyseBackup, seedIndex, add as addToIndex } from '../core/backup-risk.mjs'
 import { composition, splitPrompt } from '../core/composition.mjs'
 import { stableOrder, orderOf } from '../core/context-order.mjs'
 import { decide as selectContext, manifest, MIN_CODE_CHARS } from '../core/context-selection.mjs'
@@ -176,12 +176,15 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
     const changes = { created: /** @type {string[]} */ ([]), modified: /** @type {string[]} */ ([]), deleted: [], moved: [] }
     // The risk index of this activation (issue #18): written AFTER each faithful copy, finalised only once every copy of the activation has been treated. Its failure never touches a copy.
     const riskDir = backupRisk?.dir
-    let risk = backup && riskDir ? emptyIndex(posix.basename(riskDir), call.activation) : null
+    const riskFile = riskDir ? join(riskDir, `${call.activation}.json`) : null
+    // a replay of this activation continues the index already there (never finalised by the replay alone); one that cannot be read starts the new index as incomplete
+    let risk = backup && riskDir && riskFile ? seedIndex(existsSync(riskFile) ? (() => { try { return readFileSync(riskFile, 'utf8') } catch { return '' } })() : null, posix.basename(riskDir), call.activation) : null
+    let copied = 0
     const writeRisk = (/** @type {boolean} */ finalised) => {
-      if (!risk || (finalised && risk.files === 0)) return
+      if (!risk || (finalised && copied === 0)) return
       try {
         const dir = String(riskDir); mkdirSync(dir, { recursive: true, mode: 0o700 })
-        const file = join(dir, `${call.activation}.json`), tmp = `${file}.tmp`
+        const file = String(riskFile), tmp = `${file}.tmp`
         writeFileSync(tmp, JSON.stringify({ ...risk, finalised }, null, 1) + '\n', { mode: 0o600 }); renameSync(tmp, file)
       } catch (e) { risk = null; record(`${call.activation}-backup-risk.txt`, `the risk index could not be written (${/** @type {any} */ (e).code ?? 'error'}); the copies are intact`) }
     }
@@ -193,6 +196,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
       if (before !== null && backup) {
         const to = join(backup, call.activation, path); mkdirSync(posix.dirname(to), { recursive: true, mode: 0o700 }); writeFileSync(to, before, { mode: 0o600 })
         // analysed from the bytes already in memory, AFTER the faithful copy exists; whatever happens here, the copy stays as it is
+        copied++
         if (risk) { try { risk = addToIndex(risk, analyseBackup(before)) } catch { risk = null }; writeRisk(false) }
       }
       mkdirSync(posix.dirname(at), { recursive: true })

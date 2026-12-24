@@ -6,11 +6,13 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { analyse, add, emptyIndex, riskState, MAX_BYTES, CATEGORY_NAMES, DETECTOR } from '../../core/backup-risk.mjs'
+import { execFileSync } from 'node:child_process'
+import { analyse, add, emptyIndex, riskState, riskStateOfText, validIndex, seedIndex, MAX_BYTES, MAX_LINE, CATEGORY_NAMES, DETECTOR } from '../../core/backup-risk.mjs'
 import { authorise } from './core/home.mjs'
 import { runMission } from './core/mission.mjs'
 import { stateDir } from '../../app/mission.mjs'
-import { PRIVATE_PATHS } from '../../app/storage.mjs'
+import { PRIVATE_PATHS, gitExposure } from '../../app/storage.mjs'
+import { storageAction } from '../../app/service.mjs'
 
 // assembled from parts: the source file itself holds no credential-shaped string
 const KEY = ['-----BEGIN ', 'RSA PRIVATE KEY-----\nMIIFAKESYNTHETICxxxxxxxx\n-----END ', 'RSA PRIVATE KEY-----\n'].join('')
@@ -33,7 +35,7 @@ test('detector: binary, too large, invalid text and non-buffers are not analysab
 
 test('the state shown: no index is not-analysed; an indicator is never hidden by an incomplete analysis nor the reverse; nothing means safe', () => {
   const fin = (o = {}) => ({ ...emptyIndex('m', 'a'), finalised: true, ...o })
-  assert.deepEqual(riskState(null), { state: 'not-analysed', alsoIncomplete: false }); assert.equal(riskState({ format: 99 }).state, 'not-analysed')
+  assert.deepEqual(riskState(null), { state: 'not-analysed', alsoIncomplete: false }); assert.deepEqual(riskState({ format: 99 }), { state: 'incomplete-or-failed', alsoIncomplete: true }, 'an index that is not sound is never a complete analysis')
   assert.deepEqual(riskState(fin({ files: 2 })), { state: 'no-indicator', alsoIncomplete: false })
   assert.deepEqual(riskState(fin({ files: 2, incomplete: 1 })), { state: 'incomplete-or-failed', alsoIncomplete: true })
   assert.deepEqual(riskState(fin({ files: 2, indicators: { 'api-key-shape': 1 } })), { state: 'potential-secret-indicator', alsoIncomplete: false })
@@ -117,4 +119,103 @@ test('real path: backups made before are neither modified, moved nor marked afte
   const before = [readFileSync(f), statSync(f).mtimeMs]
   await edit(dir, { 'a.txt': 'y\n' })
   assert.deepEqual([readFileSync(f), statSync(f).mtimeMs], before); assert.deepEqual(indexOf(dir, 'old-mission'), [], 'no retroactive analysis')
+})
+
+// ---- cost of the detector on hostile input (measured, bounded) ----
+test('detector: hostile synthetic files are analysed in bounded time (no pathological expression), whatever their shape', () => {
+  const MiB = n => n * 1024 * 1024 - 8
+  const cases = {
+    'one 1 MiB line of a word': 'token'.repeat(Math.floor(MiB(1) / 5)),
+    'one 1 MiB alnum string': 'a'.repeat(MiB(1)),
+    'one 1 MiB string after a credential-like name': 'api_key=' + 'a'.repeat(MiB(1) - 8),
+    'very long variable name': 'password'.repeat(Math.floor(MiB(1) / 8)) + '=value12345\n',
+    'repeated eyJ prefixes': 'eyJ'.repeat(Math.floor(MiB(1) / 3)),
+    'repeated sk- prefixes': 'sk-'.repeat(Math.floor(MiB(1) / 3)),
+    'repeated PRIVATE KEY header starts': '-----BEGIN '.repeat(Math.floor(MiB(1) / 11)),
+    'many potential matches': ('sk-' + 'x'.repeat(20) + '\nDB_TOKEN=abcdefgh1234\n').repeat(Math.floor(MiB(1) / 45)),
+    'many short lines': 'a=b\n'.repeat(Math.floor(MiB(1) / 4)),
+    'many tabs and spaces': ' \t'.repeat(Math.floor(MiB(1) / 2)) + 'x',
+    'binary': Buffer.alloc(MiB(1), 0),
+    'invalid UTF-8': Buffer.alloc(MiB(1), 0xff),
+  }
+  for (const [name, c] of Object.entries(cases)) {
+    const t = performance.now(); const r = analyse(Buffer.isBuffer(c) ? c : Buffer.from(c)); const ms = performance.now() - t
+    assert.ok(ms < 5000, `${name}: ${Math.round(ms)} ms`)
+    assert.equal(typeof r.analysed, 'boolean', name)
+  }
+})
+
+test('detector: a line longer than the limit is not examined by the name category and the file counts as incomplete; the shapes still see it', () => {
+  const long = 'x'.repeat(MAX_LINE + 1)
+  const r = analyse(Buffer.from(`${long} ${SK}\n`))
+  assert.deepEqual(r, { analysed: true, indicators: { 'api-key-shape': 1 }, partial: true })
+  assert.equal(add(emptyIndex('m', 'a'), r).incomplete, 1, 'counted incomplete')
+  assert.equal(analyse(Buffer.from(`${'x'.repeat(MAX_LINE)}\n`)).partial, undefined, 'a line at the limit is examined')
+})
+
+// ---- the index as stored: a broken one is never read as a complete analysis ----
+test('index: every structural break is incomplete-or-failed, never no-indicator; truncations too', () => {
+  const sound = { ...emptyIndex('m', 'a'), finalised: true, files: 2 }
+  assert.equal(validIndex(sound), true); assert.equal(riskStateOfText(JSON.stringify(sound)).state, 'no-indicator')
+  const breaks = [
+    [], 'text', 42, true, {}, { ...sound, format: 2 }, { ...sound, format: '1' }, { ...sound, detector: { name: 'other', version: 1 } }, { ...sound, detector: { name: DETECTOR.name, version: 2 } }, { ...sound, detector: null },
+    { ...sound, finalised: 'true' }, { ...sound, finalised: 1 }, { ...sound, files: -1 }, { ...sound, files: 1.5 }, { ...sound, files: '2' }, { ...sound, files: Infinity }, { ...sound, incomplete: 3 }, { ...sound, incomplete: -1 },
+    { ...sound, indicators: [] }, { ...sound, indicators: null }, { ...sound, indicators: { unknown: 1 } }, { ...sound, indicators: { 'api-key-shape': 0 } }, { ...sound, indicators: { 'api-key-shape': -1 } }, { ...sound, indicators: { 'api-key-shape': 1.5 } },
+    { ...sound, extra: 1 }, { ...sound, mission: 3 }, { ...sound, activation: null }, (({ files, ...o }) => o)(sound),
+  ]
+  for (const b of breaks) { assert.equal(validIndex(b), false, JSON.stringify(b)); const s = riskState(b); assert.deepEqual(s, { state: 'incomplete-or-failed', alsoIncomplete: true }, JSON.stringify(b)) }
+  const text = JSON.stringify(sound, null, 1)
+  for (let n = 0; n < text.length; n += 7) { const s = riskStateOfText(text.slice(0, n)); assert.notEqual(s.state, 'no-indicator', `truncated at ${n}`); assert.equal(s.alsoIncomplete, true) }
+  assert.deepEqual(riskStateOfText(''), { state: 'incomplete-or-failed', alsoIncomplete: true }); assert.deepEqual(riskStateOfText(null), { state: 'not-analysed', alsoIncomplete: false })
+})
+
+test('index: a replay of an activation continues the earlier index, never finalises it alone, and never turns an unreadable one into a complete analysis', () => {
+  const earlier = { ...emptyIndex('m', 'a'), files: 1, indicators: { 'jwt-shape': 1 }, finalised: true }
+  assert.deepEqual(seedIndex(JSON.stringify(earlier), 'm', 'a'), { ...earlier, finalised: false }, 'the old indicator is kept, the replay starts unfinalised')
+  assert.deepEqual(seedIndex(null, 'm', 'a'), emptyIndex('m', 'a'))
+  for (const t of ['', '{"format":1', 'null', '[]', JSON.stringify({ ...earlier, files: -1 }), JSON.stringify({ ...earlier, activation: 'other' })]) {
+    const i = seedIndex(t, 'm', 'a'); assert.equal(i.finalised, false); assert.ok(i.incomplete >= 1, t); assert.equal(riskState(i).alsoIncomplete, true)
+  }
+})
+
+test('real path: a replayed activation keeps the old indicator, and a damaged index on disk is read as incomplete, not as an analysis', async () => {
+  const dir = project({ 'a.txt': `${SK}\n`, 'b.txt': 'b\n' })
+  await edit(dir, { 'a.txt': 'x\n', 'b.txt': 'y\n' })
+  const d = join(stateDir(dir), 'backup-risk', 'm1'), f = join(d, readdirSync(d)[0]), whole = readFileSync(f, 'utf8')
+  assert.equal(riskState(JSON.parse(whole)).state, 'potential-secret-indicator')
+  writeFileSync(f, whole.slice(0, Math.floor(whole.length / 2)))                    // a truncated index left on disk
+  assert.equal(riskStateOfText(readFileSync(f, 'utf8')).state, 'incomplete-or-failed')
+  writeFileSync(f, ''); assert.equal(riskStateOfText(readFileSync(f, 'utf8')).alsoIncomplete, true)
+})
+
+// ---- storage protection: the marking folder never reaches Git, including in a project configured before this change ----
+const git = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+const repo = (files) => { const dir = project(files); git(dir, 'init', '-q'); git(dir, 'add', '.'); git(dir, 'commit', '-q', '-m', 'first'); return dir }
+const staged = dir => git(dir, 'ls-files', '--cached', '--', '.myrmind').split('\n').filter(Boolean)
+// the rule file exactly as it was written before this change (commit 683c36a, whitelist): it does not mention backup-risk
+const LEGACY_SHARE = '# MYRMIND: managed file: knowledge and project configuration are shared, everything else stays private\n/*\n!/.gitignore\n!/store.json\n!/config.json\n!/knowledge/\n!/knowledge/**\n'
+
+test('storage: in a project configured BEFORE this change (legacy share rule, no mention of backup-risk) the marking folder and the copies are not stageable, and nothing already tracked is touched', async () => {
+  const dir = repo({ 'a.txt': `${SK}\n` })
+  authorise(dir, 'project', 'share')
+  const rules = join(dir, '.myrmind', '.gitignore'); writeFileSync(rules, LEGACY_SHARE)   // as an older version left it
+  writeFileSync(join(dir, 'tracked.txt'), 't\n'); git(dir, 'add', 'tracked.txt'); git(dir, 'commit', '-q', '-m', 'tracked')
+  const tracked = git(dir, 'ls-files').split('\n').filter(Boolean).sort()
+  await edit(dir, { 'a.txt': 'y\n' })
+  assert.ok(existsSync(join(stateDir(dir), 'backup-risk')) && existsSync(join(stateDir(dir), 'backup')), 'both were created')
+  assert.equal(readFileSync(rules, 'utf8'), LEGACY_SHARE, 'the existing rule file was not rewritten')
+  git(dir, 'add', '-A')
+  assert.ok(!staged(dir).some(f => f.startsWith('backup-risk') || f.startsWith('backup/')), `staged: ${staged(dir).join(', ')}`)
+  assert.deepEqual(git(dir, 'ls-files').split('\n').filter(Boolean).filter(f => !f.startsWith('.myrmind/')).sort(), tracked, 'files tracked before are untouched')
+  assert.deepEqual(gitExposure(dir).exposed, [])
+})
+
+test('storage: policy "private" ignores everything; policy "none" has no rule of ours, so the report lists the marking folder as exposed; a rule written by someone else is left as it is', async () => {
+  const dirP = repo({ 'a.txt': `${SK}\n` }); authorise(dirP, 'project', 'private'); await edit(dirP, { 'a.txt': 'y\n' })
+  git(dirP, 'add', '-A'); assert.deepEqual(staged(dirP), [])
+  const dirN = repo({ 'a.txt': `${SK}\n` }); authorise(dirN, 'project', 'private'); storageAction(dirN, 'git', { git: 'none' }); await edit(dirN, { 'a.txt': 'y\n' })
+  assert.ok(gitExposure(dirN).exposed.includes('backup-risk'), 'reported: without a rule of ours nothing keeps it out')
+  const dirF = repo({ 'a.txt': `${SK}\n` }); mkdirSync(join(dirF, '.myrmind'), { recursive: true }); writeFileSync(join(dirF, '.myrmind', '.gitignore'), '# written by hand\n')
+  await edit(dirF, { 'a.txt': 'y\n' })
+  assert.equal(readFileSync(join(dirF, '.myrmind', '.gitignore'), 'utf8'), '# written by hand\n', 'left as it is'); assert.ok(gitExposure(dirF).exposed.includes('backup-risk'), 'and the exposure is reported, not hidden')
 })

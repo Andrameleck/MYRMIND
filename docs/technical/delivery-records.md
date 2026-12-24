@@ -51,7 +51,12 @@ node scripts/delivery/record.mjs event install --archive <sha256> --details '{"i
 node scripts/delivery/record.mjs check <dir> --git origin/dev
 node scripts/delivery/record.mjs verify-artifact <dir>/build-<id>.json dist/curia-X.Y.n.vsix
 ```
-Where records are stored (for instance a `deliveries/` directory of the repository, or outside it) is a decision left open; nothing here creates or commits such a directory.
+Where records are stored: see *Two registries* below.
+
+## Two registries
+- **Public registry: `deliveries/` at the root of the repository.** Public, non-sensitive events only: `build`, `publish`, `verify` of public artifacts. Files are committed by a person after reading them (the structural validator accepting a record does not make it fit to publish), checked by `scripts/ci/test-deliveries.mjs` (structure, naming, allowed kinds, no private-looking string, a publication cites a public authorisation reference). See [deliveries/README.md](../../deliveries/README.md).
+- **Local registry (proposal, nothing created): `~/.local/share/myrmind-deliveries/`.** For `install` events and the checks on the user's data, which never go into the repository. It is **deliberately outside `~/.local/share/myrmind/`**: that folder is inside the scope fingerprinted by `scripts/user-data.mjs`, so writing there during a delivery would register as a change of the user's data. A dedicated, stable folder is easy to back up and to keep out of any VSIX. It references the **same archive hashes** as the public registry (`artifact.archiveSha256`), so an installation is linked to a public build without being copied into it. Format: the same records, the same validator (`check <dir>`). No existing data is moved.
+- Historical records (the three 0.6.x archives) are in the public registry, marked `retrospective`, without construction date (none is established) and without any publication event.
 
 ## Verified on existing artifacts (23 December 2026, records kept outside the repository)
 | File | Version | Commit | Archive SHA-256 | `content-v1-without-build-json` |

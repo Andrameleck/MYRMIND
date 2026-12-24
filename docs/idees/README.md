@@ -2,5 +2,6 @@
 
 Ce qui n'est ni une issue ni du code : pistes, hypothèses, candidates écartées et la raison de l'écart. Un fichier par idée ou par famille d'idées, avec un statut en tête : **ouverte**, **retenue** (renvoie vers l'issue), **écartée** (avec le pourquoi, pour ne pas la reproposer sans élément nouveau).
 - [#61 — Protocole de session API simulée jusqu'à un appel d'outil inoffensif (préparé, non exécuté) et perspective d'un banc d'intégration déterministe](protocole-session-simulee-appel-outil.md) — statut : protocole proposé pour validation.
+- [#18 — Marquage du risque des sauvegardes internes : proposition additive](marquage-sauvegardes-proposition.md) — statut : proposition, à valider (aucune implémentation).
 - [jalon-0-7-0-etat-et-plan.md](jalon-0-7-0-etat-et-plan.md) — état actualisé du jalon 0.7.0 (#61, #18, #67), état de F1b et plan de travail (document de planification)
 - [integration-registre-livraison-proposition.md](integration-registre-livraison-proposition.md) — procédure d'intégration du registre local à la livraison (outillage implémenté, voir la PR #108 ; aucune livraison réelle ne l'a encore exercée)

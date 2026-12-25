@@ -12,7 +12,7 @@ const reply = prompt => {
   if (p.verdict) return { read: [], verdict: 'pass', reasons: 'ok' }
   if (p.text) return { read: [], text: 'ok' }
   if (!p.files) return { read: [], tasks: [{ task: 'fix', title: `fix ${file}`, writeSet: [file], deps: [] }] }
-  return { read: [], files: [{ path: file, content: RIGHT[file] ?? RIGHT['sum.sh'] }], summary: 'done', lesson: '', blocked: '', tasks: [] }
+  return { read: [], files: [{ path: file, content: RIGHT[file] ?? RIGHT['sum.sh'] }], summary: file === 'sum.sh' ? 'documented `sum.sh` with `$(( $1 + $2 ))`\n```\nunclosed fence and a ``` inside' : 'done', lesson: '', blocked: '', tasks: [] }
 }
 const server = createServer((req, res) => {
   let body = ''

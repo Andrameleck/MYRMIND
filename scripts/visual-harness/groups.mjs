@@ -80,6 +80,7 @@ export const groups = {
       await h2.click('#perm'); const menu = await h2.text('#permMenu')
       for (const l of src.levels) { ok(menu.includes(l.name), `level not shown: ${l.name}`); ok(menu.includes(l.description.slice(0, 40)), `description not shown: ${l.id}`) }
       ok(/Managed access\s+✓/.test(menu), 'the current level is not marked')
+      console.log(`NOTE permission menu: the known-limit text appears ${menu.split(src.limit.slice(0, 30)).length - 1} time(s), the menu is ${await h2.ev("document.getElementById('permMenu').scrollHeight")} px high in a 900 px viewport, ${menu.length} characters`)
       h2.setAnswer(undefined); const n = h2.notes.length; await menuButton(h2, 'Hybrid')
       await h2.waitFor(() => h2.notes.length > n, 'the consent dialog')
       const [kind, said] = h2.notes.at(-1); ok(kind === 'warning' && said.includes(src.limit.slice(0, 40)) && said.includes(src.platform.slice(0, 30)), 'the consent text lacks the platform requirement or the limit')

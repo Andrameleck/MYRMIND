@@ -1,5 +1,5 @@
-// Functional validation harness for the MYRMIND webview, run locally (not in CI): real page, real panel code, real engine, fake provider, headless Firefox, throwaway data. See docs/idees/automatisation-verification-visuelle.md.
-//   node scripts/visual-harness/run.mjs [--out <dir>] [--only <group,...>] [--serial] [--repo <path>] [--controls]
+// Functional validation harness for the MYRMIND webview, run locally (not in CI): real page, real panel code, real engine, fake provider, headless Firefox, throwaway data. See docs/idees/harnais-validation-fonctionnelle.md.
+//   node scripts/visual-harness/run.mjs [--out <dir>] [--only <group,...>] [--serial] [--repo <path>] [--controls [--control <part of a name>]]
 // Exit code 0 = every scenario passed (and, with --controls, every injected regression was detected).
 import { spawn, execFileSync } from 'node:child_process'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -53,16 +53,18 @@ const controls = [
   { name: 'every suspended mission offers the action', file: 'vscode/panel.js', from: "resumable(missions, { running: false }) === m.mission", to: "true", group: 'read', expect: /^7:/ },
   { name: 'the suspension is described as paused', file: 'vscode/suspension.js', from: /Suspended/g, to: 'Paused', group: 'read', expect: /^1-3:/ },
   { name: 'a wider permission level without consent', file: 'vscode/panel.js', from: "if (await sure(`${what} You can lower this level at any time.`, 'Allow') !== 'Allow')", to: "if (false)", group: 'read', expect: /^#82:/ },
-  { name: 'the action stays offered while the mission works', file: 'vscode/media/main.js', from: "m.action?.type === 'resumeMission' && !state.busy", to: "m.action?.type === 'resumeMission'", group: 'resume', expect: /^5:/ },
+  // two layers keep the action away during a run (the host does not offer it, the page hides it): removing ONE is equivalent, so the control removes both
+  { name: 'the action is offered while the mission works (host and page guards removed)', edits: [{ file: 'vscode/media/main.js', from: "m.action?.type === 'resumeMission' && !state.busy", to: "m.action?.type === 'resumeMission'" }, { file: 'vscode/panel.js', from: "complete && !running && !resumer.busy() && resumable(", to: "complete && resumable(" }], group: 'resume', expect: /^5:/ },
   { name: 'a typed sentence is taken for a resume request', file: 'vscode/media/main.js', from: "vscode.postMessage({ type: state.busy ? 'steer' : 'send', text, files })", to: "vscode.postMessage(/^Resume this mission/.test(text) ? { type: 'resumeMission', conversation: state.session.id, mission: 'visual-3' } : { type: state.busy ? 'steer' : 'send', text, files })", group: 'typed', expect: /^8:/ },
 ]
-let missed = 0
-for (const c of controls) {
+let missed = 0; const only = opt('control')
+for (const c of controls.filter(c => !only || c.name.includes(only))) {
   const copy = mkdtempSync(join(tmpdir(), 'myrmind-control-'))
   try {
-    execFileSync('sh', ['-c', `git -C '${repo}' archive HEAD | tar -x -C '${copy}'`]); const f = join(copy, c.file), src = readFileSync(f, 'utf8')
-    const next = typeof c.from === 'string' ? src.replace(c.from, () => c.to) : src.replace(c.from, c.to); if (next === src) { console.log(`CONTROL ${c.name}: the injection did not apply (the source changed?)`); missed++; continue }
-    writeFileSync(f, next); const r = await runGroups(copy, [c.group]); const g = r.done[0]
+    execFileSync('sh', ['-c', `git -C '${repo}' archive HEAD | tar -x -C '${copy}'`]); let applied = true
+    for (const e of c.edits ?? [c]) { const f = join(copy, e.file), src = readFileSync(f, 'utf8'); const next = typeof e.from === 'string' ? src.replace(e.from, () => e.to) : src.replace(e.from, e.to); if (next === src) applied = false; writeFileSync(f, next) }
+    if (!applied) { console.log(`CONTROL ${c.name}: the injection did not apply (the source changed?)`); missed++; continue }
+    const r = await runGroups(copy, [c.group]); const g = r.done[0]
     const caught = g.results.filter(x => !x.pass && c.expect.test(x.title)).length > 0
     console.log(`CONTROL ${caught ? 'DETECTED' : 'MISSED  '} ${c.name} → ${g.results.filter(x => !x.pass).map(x => x.title.slice(0, 40)).join(' | ') || 'no failure'}`); if (!caught) missed++
   } finally { rmSync(copy, { recursive: true, force: true }) }

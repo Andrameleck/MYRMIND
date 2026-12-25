@@ -1,0 +1,19 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "MYRMIND visual check",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=/mnt/DATAPOCALYPSE/git/wt-107/vscode",
+        "/mnt/DATAPOCALYPSE/git/myrmind-visual-067-b/proj"
+      ],
+      "env": {
+        "MYRMIND_HOME": "/mnt/DATAPOCALYPSE/git/myrmind-visual-067-b/home",
+        "MYRMIND_CONFIG_HOME": "/mnt/DATAPOCALYPSE/git/myrmind-visual-067-b/cfg",
+        "PATH": "/mnt/DATAPOCALYPSE/git/myrmind-visual-067-b/bin:/home/fricquier/.claude/rm-guard/9654f54a1f624135983fee6bd405cc0c:/home/fricquier/.local/bin:/home/fricquier/.local/bin:/home/fricquier/.vscode-server/cli/servers/Stable-5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/server/bin/remote-cli:/home/fricquier/.local/bin:/home/fricquier/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/home/fricquier/.local/bin:/home/fricquier/.local/bin:/home/fricquier/.local/bin:/home/fricquier/.local/bin"
+      }
+    }
+  ]
+}

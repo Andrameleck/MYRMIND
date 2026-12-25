@@ -8,5 +8,7 @@ Ce qui n'est ni une issue ni du code : pistes, hypothèses, candidates écartée
 - [integration-registre-livraison-proposition.md](integration-registre-livraison-proposition.md) — procédure d'intégration du registre local à la livraison (outillage implémenté, voir la PR #108 ; aucune livraison réelle ne l'a encore exercée)
 - [integration-registre-livraison-proposition.md](integration-registre-livraison-proposition.md) — proposition d'intégration du registre à la procédure de livraison (non implémentée, à valider)
 - [procedure-verification-visuelle-0-6-2.md](procedure-verification-visuelle-0-6-2.md) — procédure de vérification visuelle de la 0.6.2 (#67), non exécutée
-- [automatisation-verification-visuelle.md](automatisation-verification-visuelle.md) — étude de faisabilité et essai minimal de vérification automatique de l'interface
+- [harnais-validation-fonctionnelle.md](harnais-validation-fonctionnelle.md) — harnais local de validation fonctionnelle de l’interface (Firefox headless, données factices) : prérequis, isolation, scénarios, limites
+- [anomalies-observees-harnais-0-6-2.md](anomalies-observees-harnais-0-6-2.md) — trois anomalies observées par le harnais (historique, menu des permissions, bouton de reprise), non corrigées
+- [recette-residuelle-vscode-0-6-2.md](recette-residuelle-vscode-0-6-2.md) — recette minimale dans le vrai VS Code, limitée à ce que le harnais ne vérifie pas
 - [securite-identifiants-61-f1b-sessions.md](securite-identifiants-61-f1b-sessions.md) — #61 F1b : sessions simulées Claude Code (protocole 2.1) et suspension de Codex

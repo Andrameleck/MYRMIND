@@ -19,7 +19,7 @@ const themeJs = name => `(() => { const root = document.documentElement; const v
 
 /** @param {{repo: string, workspace: string, root: string, theme?: string}} o */
 export async function startHost({ repo, workspace, root, theme = 'dark' }) {
-  const notes = [], logs = [], seenByHost = [], posted = []
+  const notes = [], logs = [], seenByHost = [], posted = [], fromPage = []
   const U = p => ({ fsPath: p, path: p, scheme: 'file', toString: () => `file://${p}` })
   const Uri = { file: U, parse: s => U(decodeURIComponent(new URL(s).pathname)), joinPath: (b, ...a) => U(join(b.fsPath, ...a)) }
   let answer; const note = kind => async (text, ...rest) => { notes.push([kind, String(text)]); return kind === 'warning' ? answer : undefined }   // `answer`: what a person would click in a modal (set by setAnswer)
@@ -29,6 +29,7 @@ export async function startHost({ repo, workspace, root, theme = 'dark' }) {
     env: { openExternal: async () => true, clipboard: { writeText: async () => {} } }, commands: { executeCommand: async () => {} } }
   const load = Module._load; Module._load = function (request, ...rest) { return request === 'vscode' ? vscodeStub : load.call(this, request, ...rest) }
   const require = createRequire(join(repo, 'vscode', 'panel.js'))
+  for (const k of Object.keys(require.cache)) if (k.startsWith(join(repo, 'vscode') + '/')) delete require.cache[k]   // a reopened host gets its own stand-in module and its own state
   // record what the panel asks of the engine (no secret in a run request: it names an access, a mode, a mission)
   const runRequests = []; const cp = require('child_process'); const spawnOrig = cp.spawn
   cp.spawn = (...a) => { const c = spawnOrig(...a); if (c.stdin) { const w = c.stdin.write.bind(c.stdin); c.stdin.write = (d, ...r) => { try { const j = JSON.parse(String(d)); if (j.op === 'run') runRequests.push(j) } catch {} return w(d, ...r) } } return c }
@@ -61,7 +62,7 @@ export async function startHost({ repo, workspace, root, theme = 'dark' }) {
   const listeners = []; let ready = false; const queue = []
   const evalIn = expression => bidi.send('script.evaluate', { expression, target: { context: ctx }, awaitPromise: true, resultOwnership: 'none' })
   const deliver = m => evalIn(`window.dispatchEvent(new MessageEvent('message', { data: ${JSON.stringify(m)} }))`)
-  bidi.on('script.message', p => { if (p.channel !== 'toHost') return; const m = JSON.parse(p.data.value); seenByHost.push(m.type); if (m.type === 'ready') { ready = true; queue.splice(0).forEach(deliver) } listeners.forEach(l => l(m)) })
+  bidi.on('script.message', p => { if (p.channel !== 'toHost') return; const m = JSON.parse(p.data.value); seenByHost.push(m.type); fromPage.push(m); if (m.type === 'ready') { ready = true; queue.splice(0).forEach(deliver) } listeners.forEach(l => l(m)) })
   const webview = { options: {}, cspSource: origin, asWebviewUri: u => ({ toString: () => `${origin}/media/${basename(u.fsPath)}` }), set html(v) { html = v }, get html() { return html },
     postMessage: async m => { posted.push(m.type === 'state' ? `state(busy=${m.busy})` : m.type); ready ? await deliver(m) : queue.push(m); return true }, onDidReceiveMessage: l => { listeners.push(l); return { dispose() {} } } }
   const detach = panel.attach(webview)
@@ -69,16 +70,20 @@ export async function startHost({ repo, workspace, root, theme = 'dark' }) {
 
   const ev = async expression => { const r = await evalIn(`(async () => JSON.stringify(await (${expression})))()`); if (r.type === 'exception') throw new Error(r.exceptionDetails?.text ?? 'page error'); return r.result.type === 'string' ? JSON.parse(r.result.value) : undefined }
   const api = {
-    notes, logs, seenByHost, posted, runRequests, panel, ev, setAnswer: a => { answer = a },
+    notes, logs, seenByHost, posted, fromPage, runRequests, panel, ev, setAnswer: a => { answer = a },
     text: sel => ev(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? null`),
     count: sel => ev(`document.querySelectorAll(${JSON.stringify(sel)}).length`),
     click: sel => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) throw new Error('no element: ${sel.replace(/'/g, '')}'); e.click(); return true })()`),
     clickText: (sel, text, nth = 0) => ev(`(() => { const l = [...document.querySelectorAll(${JSON.stringify(sel)})].filter(e => e.innerText.includes(${JSON.stringify(text)})); const e = l[${nth}]; if (!e) throw new Error('no ' + ${JSON.stringify(sel)} + ' with ' + ${JSON.stringify(text)}); e.click(); return true })()`),
     waitFor: async (fn, what, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last } catch (e) { last = e.message } await new Promise(r => setTimeout(r, 100)) } throw new Error(`timeout waiting for ${what} (last: ${String(last).slice(0, 200)})`) },
     setTheme: name => ev(`(${themeJs(name)}, true)`),
+    // real keystrokes (BiDi input), not an assignment to the field: the page sees what it sees when a person types
+    typeText: async (sel, str) => { await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) throw new Error('no field'); e.focus(); return document.activeElement === e })()`).then(ok => { if (!ok) throw new Error('the field did not take the focus') })
+      await bidi.send('input.performActions', { context: ctx, actions: [{ type: 'key', id: 'k', actions: [...str].flatMap(c => [{ type: 'keyDown', value: c }, { type: 'keyUp', value: c }]) }] }) },
+    pressEnter: () => bidi.send('input.performActions', { context: ctx, actions: [{ type: 'key', id: 'k', actions: [{ type: 'keyDown', value: '\uE007' }, { type: 'keyUp', value: '\uE007' }] }] }),
     reload: async () => { ready = false; await bidi.send('browsingContext.navigate', { context: ctx, url: `${origin}/`, wait: 'complete' }) },
     screenshot: async file => { const { data } = await bidi.send('browsingContext.captureScreenshot', { context: ctx, origin: 'viewport' }); mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, Buffer.from(data, 'base64')) },
-    close: async () => { detach(); panel.stop?.(); bidi.close(); ff.kill('SIGTERM'); await new Promise(r => setTimeout(r, 1500)); rmSync(profile, { recursive: true, force: true }); server.close(); Module._load = load },
+    close: async () => { cp.spawn = spawnOrig; detach(); panel.stop?.(); bidi.close(); ff.kill('SIGTERM'); await new Promise(r => setTimeout(r, 1500)); rmSync(profile, { recursive: true, force: true }); server.close(); Module._load = load },
   }
   return api
 }

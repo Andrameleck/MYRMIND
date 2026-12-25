@@ -1,6 +1,7 @@
 // One isolated "world" for a group of scenarios: a fresh temporary root, HOME / MYRMIND_HOME / MYRMIND_CONFIG_HOME of THIS process (and of every engine it starts) pointing into it, the fake loopback provider,
 // the suspended fixture of #67, and the host (host.mjs). Nothing real is read. Run in a child process of run.mjs: the environment is process-wide.
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +18,8 @@ export async function startWorld({ repo, out }) {
   const provider = spawn(process.execPath, [join(repo, 'scripts', 'visual-fixture-provider.mjs'), '0'], { stdio: ['ignore', 'pipe', 'inherit'] })
   const providerLog = []
   const port = await new Promise((res, rej) => { provider.on('exit', () => rej(new Error('the fake provider stopped'))); provider.stdout.on('data', d => { providerLog.push(...String(d).split('\n').filter(Boolean)); const m = /127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) res(Number(m[1])) }) })
-  const fixture = execFileSync(process.execPath, [join(repo, 'scripts', 'visual-fixture-suspended.mjs'), dirs.proj, String(port)], { encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'ignore'] })
+  // the fixture is built asynchronously: an interruption is handled while it is built
+  let fixture; try { fixture = (await promisify(execFile)(process.execPath, [join(repo, 'scripts', 'visual-fixture-suspended.mjs'), dirs.proj, String(port)], { encoding: 'utf8', env: process.env })).stdout } catch (e) { provider.kill('SIGTERM'); rmSync(root, { recursive: true, force: true }); throw e }
   const id = l => new RegExp(`conversation ${l} \\((\\w+)\\)`).exec(fixture)?.[1]
   const { describe } = await import(join(repo, 'app', 'mission.mjs'))
   const { startHost } = await import('./host.mjs')

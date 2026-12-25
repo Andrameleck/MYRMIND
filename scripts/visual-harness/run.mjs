@@ -15,19 +15,25 @@ if (args[0] === '--child') {      // one group, in its own process: the environm
   const name = args[1], { groups } = await import('./groups.mjs'), { startWorld } = await import('./world.mjs')
   const emit = (kind, v) => console.log(`@@${kind} ${JSON.stringify(v)}`)
   let w; let failed = 0
+  const stop = async () => { try { await w?.close() } catch {} try { (await import('./host.mjs')).cleanupAll() } catch {}; process.exit(130) }
+  process.on('SIGTERM', stop); process.on('SIGINT', stop)
   const t = async (title, fn) => { const t0 = Date.now(); try { await fn(); emit('result', { title, pass: true, ms: Date.now() - t0 }) } catch (e) { failed++; let page = ''; try { page = (await w.host.ev('document.body.innerText')).replace(/\s+/g, ' ').slice(0, 600); await w.host.screenshot(join(out, `failure-${name}-${failed}.png`)) } catch {} emit('result', { title, pass: false, ms: Date.now() - t0, error: e.message, page }) } }
   try {
     w = await startWorld({ repo, out }); const log = console.log; console.log = (...a) => { const l = a.join(' '); if (l.startsWith('NOTE ')) emit('note', l.slice(5)); else log(...a) }
     await groups[name](w, t)
   } catch (e) { emit('result', { title: `group ${name}`, pass: false, error: `setup or group aborted: ${e.message}` }) }
-  finally { try { emit('world', { realDataUntouched: (await w?.close(), w?.realDataUntouched) }) } catch (e) { emit('world', { error: e.message }) } }
+  finally { try { emit('world', { realDataUntouched: (await w?.close(), w?.realDataUntouched) }) } catch (e) { emit('world', { error: e.message }) }
+    try { (await import('./host.mjs')).cleanupAll() } catch {} }
   process.exit(0)
 }
 
 const names = (opt('only') ?? 'read,resume,race,typed').split(',')
+// an interrupted run stops its groups, which release their browser, folders and fake provider
+const children = new Set(); for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { for (const c of children) c.kill('SIGTERM'); setTimeout(() => process.exit(130), 5000).unref() })
 async function runGroups(repoPath, groupNames, { quiet = false } = {}) {
   const one = name => new Promise(res => {
     const t0 = Date.now(), c = spawn(process.execPath, [join(here, 'run.mjs'), '--child', name, '--repo', repoPath, '--out', out], { stdio: ['ignore', 'pipe', 'inherit'] })
+    children.add(c); c.on('exit', () => children.delete(c))
     const r = { name, results: [], notes: [], world: null }; let buf = ''
     c.stdout.on('data', d => { buf += d; const lines = buf.split('\n'); buf = lines.pop(); for (const l of lines) { const m = /^@@(\w+) (.*)$/.exec(l); if (!m) continue; const v = JSON.parse(m[2]); (m[1] === 'result' ? r.results.push(v) : m[1] === 'note' ? r.notes.push(v) : (r.world = v)) } })
     c.on('exit', () => { r.ms = Date.now() - t0; res(r) })

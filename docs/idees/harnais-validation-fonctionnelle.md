@@ -75,8 +75,13 @@ Résultat de la passe de référence : **6 régressions injectées, 6 détectée
 ## Mesures
 Trois exécutions indépendantes de la suite complète (13 scénarios), après la dernière modification du harnais : **52, 53 et 52 s, 13 scénarios, 0 échec** (trois exécutions précédentes, avant les derniers ajustements : 54, 62 et 60 s, 0 échec ; la durée de la reprise a varié de 9 à 126 s selon les passes, la plus longue ayant porté une passe à 145 s). Le temps est dominé par la **reprise** réelle d'une mission par le moteur, qui attend des cycles : de 9 s à 126 s selon les passes (plafond 300 s). Instabilité rencontrée puis corrigée : une première version du scénario 5 jugeait l'état de la page à **un instant** et échouait de façon intermittente (la page devient occupée avant que le bouton ne disparaisse) ; elle est jugée sur des échantillons.
 
+## Limites des observations temporelles
+- Les échantillons pris toutes les 20 ms (scénario 5) montrent ce que la page affichait **à ces instants** ; ils **ne démontrent pas** l'absence d'un état transitoire incorrect entre deux observations. Ils établissent seulement qu'aucun état incorrect n'a été vu, et que l'action n'a jamais été vue à la fois visible et activée.
+- La durée d'une reprise n'est pas bornée par le harnais : le moteur attend des cycles (de 9 à 126 s observées, parfois davantage) ; le plafond (300 s) fait échouer le scénario, il n'est pas une garantie de performance.
+- Une réussite dans le harnais est une **validation automatisée** ; ce n'est pas une validation dans le vrai VS Code (voir la recette résiduelle).
+
 ## Nettoyage
-Une exécution normale ne laisse rien : dossier temporaire, profil Firefox, faux fournisseur et navigateur sont arrêtés et supprimés par le processus qui les a lancés. Après une interruption brutale :
+Une exécution normale ne laisse rien, y compris après un échec de scénario ou d'installation du monde, et après une interruption (Ctrl-C, SIGTERM : le pilote arrête ses groupes, qui libèrent navigateur, profil, serveur local, faux fournisseur et dossier temporaire) : dossier temporaire, profil Firefox, faux fournisseur et navigateur sont arrêtés et supprimés par le processus qui les a lancés. Après une interruption brutale (SIGKILL, coupure) :
 - `ls -d "${TMPDIR:-/tmp}"/myrmind-harness-* "${TMPDIR:-/tmp}"/myrmind-control-* ~/snap/firefox/common/myrmind-harness-*` ; ne supprimer que ces dossiers ;
 - processus : `pgrep -af 'visual-fixture-provider.mjs 0'` et `pgrep -af 'myrmind-harness-'` (Firefox du harnais) ; n'arrêter que ceux que l'exécution interrompue avait lancés, par leur identifiant ;
 - les captures du dossier `myrmind-harness-out/` sont jetables.

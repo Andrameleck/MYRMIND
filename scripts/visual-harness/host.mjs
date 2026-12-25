@@ -9,6 +9,9 @@ import { basename, join } from 'node:path'
 import Module from 'node:module'
 import { connect } from './bidi.mjs'
 const REAL_HOME = process.env.REAL_HOME ?? process.env.HOME
+// what a host started and has not yet released (browser, profile, server): released by close(), or by cleanupAll() when a host failed half-way or the run is interrupted
+const live = new Set()
+export const cleanupAll = () => { for (const f of [...live]) { try { f() } catch {} live.delete(f) } }
 
 export const THEMES = {
   dark: { 'editor-background': '#1f1f1f', foreground: '#cccccc', 'sideBar-background': '#181818', 'button-background': '#0078d4', 'button-foreground': '#ffffff', 'button-secondaryBackground': '#313131', 'button-secondaryForeground': '#ffffff', 'input-background': '#313131', 'input-border': '#3c3c3c', 'input-foreground': '#cccccc', 'panel-border': '#2b2b2b', 'widget-border': '#313131', descriptionForeground: '#9d9d9d', 'textLink-foreground': '#4daafc', focusBorder: '#0078d4', 'badge-background': '#616161', 'badge-foreground': '#ffffff', 'dropdown-background': '#313131', 'editorWidget-background': '#202020', 'list-hoverBackground': '#2a2d2e', 'toolbar-hoverBackground': '#5a5d5e50', 'textCodeBlock-background': '#2b2b2b', 'editorWarning-foreground': '#cca700', errorForeground: '#f85149' },
@@ -44,11 +47,13 @@ export async function startHost({ repo, workspace, root, theme = 'dark' }) {
     if (req.url === '/') { res.setHeader('content-type', 'text/html'); return res.end(html) }
     try { const f = join(media, decodeURIComponent(req.url.replace(/^\/media\//, '')).replace(/\.\.+/g, '')); res.setHeader('content-type', f.endsWith('.css') ? 'text/css' : f.endsWith('.js') ? 'text/javascript' : f.endsWith('.svg') ? 'image/svg+xml' : f.endsWith('.png') ? 'image/png' : 'application/octet-stream'); res.end(readFileSync(f)) } catch { res.statusCode = 404; res.end() }
   })
-  await new Promise(r => server.listen(0, '127.0.0.1', r)); const origin = `http://127.0.0.1:${server.address().port}`
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); const origin = `http://127.0.0.1:${server.address().port}`; live.add(() => server.close())
   // Firefox (a snap, with its own confinement) in headless mode, with a THROWAWAY profile that does not phone home; it is given the real HOME only because the snap needs it to find its own folders
   const profile = mkdtempSync(join(REAL_HOME, 'snap', 'firefox', 'common', 'myrmind-harness-'))
+  live.add(() => rmSync(profile, { recursive: true, force: true }))
   writeFileSync(join(profile, 'user.js'), ['app.normandy.enabled', 'datareporting.healthreport.uploadEnabled', 'toolkit.telemetry.enabled', 'browser.newtabpage.enabled', 'extensions.update.enabled', 'app.update.enabled', 'messaging-system.rsexperimentloader.enabled'].map(k => `user_pref("${k}", false);`).join('\n') + '\nuser_pref("browser.shell.checkDefaultBrowser", false);\n')
   const ff = spawn('firefox', ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', '0', 'about:blank'], { env: { ...process.env, HOME: REAL_HOME }, stdio: ['ignore', 'pipe', 'pipe'] })
+  live.add(() => ff.kill('SIGKILL'))
   const wsUrl = await new Promise((res, rej) => { let b = ''; const on = d => { b += d; const m = /WebDriver BiDi listening on (ws:\/\/\S+)/.exec(b); if (m) res(m[1]) }; ff.stdout.on('data', on); ff.stderr.on('data', on); ff.on('exit', c => rej(new Error(`browser exited (${c}): ${b.slice(-300)}`))); setTimeout(() => rej(new Error('the browser did not report its endpoint')), 30000) })
   const bidi = await connect(`${wsUrl}/session`)
   await bidi.send('session.new', { capabilities: {} }); await bidi.send('session.subscribe', { events: ['script.message'] })

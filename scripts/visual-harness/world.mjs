@@ -6,9 +6,15 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+// what a world has started and not yet released (fake provider, temporary folder): released by close(), or by releaseAll() when the world was never completed (interruption or failure while it was being built)
+const held = new Set()
+// last started, first released: the processes are stopped before their folder is removed
+export const releaseAll = () => { for (const f of [...held].reverse()) { try { f() } catch {} held.delete(f) } }
+
 export async function startWorld({ repo, out }) {
   const realHome = process.env.HOME; process.env.REAL_HOME = realHome
   const root = mkdtempSync(join(tmpdir(), 'myrmind-harness-'))
+  held.add(() => rmSync(root, { recursive: true, force: true }))
   const dirs = { home: join(root, 'fakehome'), data: join(root, 'data'), cfg: join(root, 'cfg'), proj: join(root, 'proj') }
   for (const d of [dirs.home, dirs.data, dirs.cfg]) mkdirSync(d, { recursive: true })
   // newest modification time under the real data folders (stat only, nothing is read)
@@ -16,10 +22,11 @@ export async function startWorld({ repo, out }) {
   const before = newest()
   Object.assign(process.env, { HOME: dirs.home, MYRMIND_HOME: dirs.data, MYRMIND_CONFIG_HOME: dirs.cfg })
   const provider = spawn(process.execPath, [join(repo, 'scripts', 'visual-fixture-provider.mjs'), '0'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  held.add(() => provider.kill('SIGKILL'))
   const providerLog = []
   const port = await new Promise((res, rej) => { provider.on('exit', () => rej(new Error('the fake provider stopped'))); provider.stdout.on('data', d => { providerLog.push(...String(d).split('\n').filter(Boolean)); const m = /127\.0\.0\.1:(\d+)/.exec(String(d)); if (m) res(Number(m[1])) }) })
   // the fixture is built asynchronously: an interruption is handled while it is built
-  let fixture; try { fixture = (await promisify(execFile)(process.execPath, [join(repo, 'scripts', 'visual-fixture-suspended.mjs'), dirs.proj, String(port)], { encoding: 'utf8', env: process.env })).stdout } catch (e) { provider.kill('SIGTERM'); rmSync(root, { recursive: true, force: true }); throw e }
+  let fixture; try { fixture = await new Promise((res, rej) => { const p = execFile(process.execPath, [join(repo, 'scripts', 'visual-fixture-suspended.mjs'), dirs.proj, String(port)], { encoding: 'utf8', env: process.env }, (e, out) => { held.delete(kill); e ? rej(e) : res(out) }); const kill = () => p.kill('SIGKILL'); held.add(kill) }) } catch (e) { provider.kill('SIGTERM'); rmSync(root, { recursive: true, force: true }); throw e }
   const id = l => new RegExp(`conversation ${l} \\((\\w+)\\)`).exec(fixture)?.[1]
   const { describe } = await import(join(repo, 'app', 'mission.mjs'))
   const { startHost } = await import('./host.mjs')

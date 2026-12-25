@@ -11,7 +11,8 @@ import { connect } from './bidi.mjs'
 const REAL_HOME = process.env.REAL_HOME ?? process.env.HOME
 // what a host started and has not yet released (browser, profile, server): released by close(), or by cleanupAll() when a host failed half-way or the run is interrupted
 const live = new Set()
-export const cleanupAll = () => { for (const f of [...live]) { try { f() } catch {} live.delete(f) } }
+// the browser is stopped before its profile is removed
+export const cleanupAll = () => { for (const f of [...live].reverse()) { try { f() } catch {} live.delete(f) } }
 
 export const THEMES = {
   dark: { 'editor-background': '#1f1f1f', foreground: '#cccccc', 'sideBar-background': '#181818', 'button-background': '#0078d4', 'button-foreground': '#ffffff', 'button-secondaryBackground': '#313131', 'button-secondaryForeground': '#ffffff', 'input-background': '#313131', 'input-border': '#3c3c3c', 'input-foreground': '#cccccc', 'panel-border': '#2b2b2b', 'widget-border': '#313131', descriptionForeground: '#9d9d9d', 'textLink-foreground': '#4daafc', focusBorder: '#0078d4', 'badge-background': '#616161', 'badge-foreground': '#ffffff', 'dropdown-background': '#313131', 'editorWidget-background': '#202020', 'list-hoverBackground': '#2a2d2e', 'toolbar-hoverBackground': '#5a5d5e50', 'textCodeBlock-background': '#2b2b2b', 'editorWarning-foreground': '#cca700', errorForeground: '#f85149' },

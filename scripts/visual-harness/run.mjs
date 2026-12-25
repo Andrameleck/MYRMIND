@@ -15,7 +15,7 @@ if (args[0] === '--child') {      // one group, in its own process: the environm
   const name = args[1], { groups: g0, diagnostic } = await import('./groups.mjs'), groups = { ...g0, ...diagnostic }, { startWorld } = await import('./world.mjs')
   const emit = (kind, v) => console.log(`@@${kind} ${JSON.stringify(v)}`)
   let w; let failed = 0
-  const stop = async () => { try { await w?.close() } catch {} try { (await import('./host.mjs')).cleanupAll() } catch {}; process.exit(130) }
+  const stop = async () => { try { await w?.close() } catch {} try { (await import('./host.mjs')).cleanupAll() } catch {} try { (await import('./world.mjs')).releaseAll() } catch {}; process.exit(130) }
   process.on('SIGTERM', stop); process.on('SIGINT', stop)
   const t = async (title, fn) => { const t0 = Date.now(); try { await fn(); emit('result', { title, pass: true, ms: Date.now() - t0 }) } catch (e) { failed++; let page = ''; try { page = (await w.host.ev('document.body.innerText')).replace(/\s+/g, ' ').slice(0, 600); await w.host.screenshot(join(out, `failure-${name}-${failed}.png`)) } catch {} emit('result', { title, pass: false, ms: Date.now() - t0, error: e.message, page }) } }
   try {
@@ -23,7 +23,7 @@ if (args[0] === '--child') {      // one group, in its own process: the environm
     await groups[name](w, t)
   } catch (e) { emit('result', { title: `group ${name}`, pass: false, error: `setup or group aborted: ${e.message}` }) }
   finally { try { emit('world', { realDataUntouched: (await w?.close(), w?.realDataUntouched) }) } catch (e) { emit('world', { error: e.message }) }
-    try { (await import('./host.mjs')).cleanupAll() } catch {} }
+    try { (await import('./host.mjs')).cleanupAll() } catch {}; try { (await import('./world.mjs')).releaseAll() } catch {} }
   process.exit(0)
 }
 

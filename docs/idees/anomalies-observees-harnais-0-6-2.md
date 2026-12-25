@@ -22,5 +22,12 @@ Statut : **constats, non corrigés dans cette phase.** Aucun ne viole un critèr
 - **Impact** : cosmétique ; pas de risque fonctionnel observé.
 - **À confirmer** dans VS Code. Si l'effet est gênant, retirer le bouton dès que l'état occupé arrive plutôt qu'à la mise à jour de session.
 
+## 4. Le risque résiduel est affiché avec une précision excessive
+- **Constat** (recette dans le vrai VS Code) : le message de suspension affiche « Residual risk: 0.2309415984877603 » alors que la probabilité correspondante est déjà donnée en pourcentage (« 23.09 % ») dans le motif.
+- **Piste, hors périmètre, non engagée** : afficher en pourcentage avec deux décimales (« 23.09 % »). Le texte est produit par `vscode/suspension.js`.
+
+## Incident de recette (à qualifier)
+Pendant R1, la mission `visual-3` a été **reprise et terminée** (3 requêtes locales, dates du 17:29:45 au 17:30:00) alors que la personne dit n'avoir pas cliqué sur « Resume this mission » ; elle a vu le bouton grisé et « The orchestrator is thinking » pendant que la reprise s'exécutait, après une latence à l'ouverture de la conversation. Le code ne lance une reprise que sur le message `resumeMission` que le bouton envoie. Hypothèse à vérifier : un second clic sur la carte d'historique (latence perceptible) tombant sur le bouton de la conversation une fois la page redessinée. Non établi ; les journaux de l'extension n'enregistrent pas les reprises.
+
 ## Durée de la reprise (information)
 Reprendre `visual-3` avec le faux fournisseur prend de 9 à 126 s selon les passes, pas « quelques secondes » : le moteur attend des cycles entre les étapes. À savoir pour la recette manuelle (ne pas conclure à un échec avant 3 minutes).

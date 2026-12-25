@@ -32,7 +32,7 @@ const names = (opt('only') ?? 'read,resume,race,typed').split(',')
 // An interruption starts nothing new (no further group, no further control), ends the groups running, removes the copies of the repository still on disk, and ends with 130, never with a verdict.
 const children = new Set(), copies = new Set(); let interrupted = false
 const removeCopies = () => { for (const d of copies) { try { rmSync(d, { recursive: true, force: true }) } catch {} copies.delete(d) } }
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { interrupted = true; for (const c of children) c.kill('SIGTERM'); setTimeout(() => { for (const c of children) { try { process.kill(-c.pid, 'SIGKILL') } catch {} } removeCopies(); process.exit(130) }, 5000).unref() })
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { interrupted = true; for (const c of children) c.kill('SIGTERM'); setTimeout(() => { for (const c of children) { try { process.kill(-c.pid, 'SIGKILL') } catch {} } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); removeCopies(); process.exit(130) }, 5000).unref() })
 async function runGroups(repoPath, groupNames, { quiet = false } = {}) {
   const one = name => new Promise(res => {
     if (interrupted) { console.error(`aborted: group ${name} not started`); return res({ name, results: [], notes: [], world: null, code: null, signal: 'not started' }) }
@@ -40,8 +40,10 @@ async function runGroups(repoPath, groupNames, { quiet = false } = {}) {
     children.add(c); c.on('exit', () => children.delete(c))
     const r = { name, results: [], notes: [], world: null, temps: [] }; let buf = ''
     c.stdout.on('data', d => { buf += d; const lines = buf.split('\n'); buf = lines.pop(); for (const l of lines) { const m = /^@@(\w+) (.*)$/.exec(l); if (!m) continue; const v = JSON.parse(m[2]); (m[1] === 'result' ? r.results.push(v) : m[1] === 'note' ? r.notes.push(v) : m[1] === 'temp' ? (r.temps.push(v), copies.add(v)) : (r.world = v)) } })
-    c.on('exit', (code, signal) => { if (code !== 0) { try { process.kill(-c.pid, 'SIGKILL') } catch {} setTimeout(() => { for (const d of r.temps) { try { rmSync(d, { recursive: true, force: true }) } catch {} copies.delete(d) } }, 500) }    // abnormal end: nothing it left behind survives it
-      r.ms = Date.now() - t0; r.code = code; r.signal = signal; res(r) })
+    c.on('exit', async (code, signal) => {
+      r.ms = Date.now() - t0; r.code = code; r.signal = signal
+      if (code !== 0) { try { process.kill(-c.pid, 'SIGKILL') } catch {}; await new Promise(r => setTimeout(r, 500)); for (const d of r.temps) { try { rmSync(d, { recursive: true, force: true }) } catch {} copies.delete(d) } }    // abnormal end: nothing it left behind survives it, and the group is reported ended only once that is done (the driver cannot exit before)
+      res(r) })
   })
   const t0 = Date.now()
   const done = opt('serial') !== undefined || args.includes('--serial') ? await (async () => { const o = []; for (const n of groupNames) { if (interrupted) break; o.push(await one(n)) } return o })() : await Promise.all(groupNames.map(one))

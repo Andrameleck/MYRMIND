@@ -1,4 +1,4 @@
-// The real extension code (vscode/panel.js, vscode/memory.js, the page vscode/media/*, the real engine) behind a STAND-IN for the `vscode` module, shown in a headless Chromium. Experimental harness.
+// The real extension code (vscode/panel.js, vscode/memory.js, the page vscode/media/*, the real engine) behind a STAND-IN for the `vscode` module, shown in a headless Firefox. Experimental harness.
 // What is real: panel.js and its handlers, the page (HTML, CSS, JS, its content security policy), the engine process (app/cli.mjs) with the fake provider. What is NOT VS Code: the host window, the webview iframe,
 // the notifications, the theme (variables below are an APPROXIMATION of Dark Modern / Light Modern), the keyboard. A pass here says nothing about those.
 import { spawn } from 'node:child_process'

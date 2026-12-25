@@ -62,7 +62,14 @@ esac
 }
 // NODE_TEST_CONTEXT is removed: a `node --test` started from inside a test would otherwise behave as a child of this run instead of running the fake tests
 const env0 = () => { const e = { ...process.env }; delete e.NODE_TEST_CONTEXT; return e }
-const deliver = (r, fail = '', extra = {}) => spawnSync('bash', [join(r.root, 'scripts/deliver.sh')], { cwd: r.root, encoding: 'utf8', env: { ...env0(), PATH: `${r.root}/.fakebin:${process.env.PATH}`, MYRMIND_DELIVERIES_HOME: r.registry, FAKE_FAIL: fail, ...extra } })
+// The registry dates its records to the second, and a real delivery takes far longer than that. The fake ones are fast, so two attempts could begin in the same second and tie, and "the latest attempt"
+// would be a coin toss (a CI run failed on it). A call therefore starts in a later second than the end of the previous one: the order of the attempts is the order of the calls.
+let lastEnd = 0
+const deliver = (r, fail = '', extra = {}) => {
+  if (Math.floor(Date.now() / 1000) <= lastEnd) spawnSync('sleep', ['1'])
+  const res = spawnSync('bash', [join(r.root, 'scripts/deliver.sh')], { cwd: r.root, encoding: 'utf8', env: { ...env0(), PATH: `${r.root}/.fakebin:${process.env.PATH}`, MYRMIND_DELIVERIES_HOME: r.registry, FAKE_FAIL: fail, ...extra } })
+  lastEnd = Math.floor(Date.now() / 1000); return res
+}
 const record = (r, ...a) => spawnSync('node', ['--no-warnings', join(r.root, 'scripts/delivery/deliver-record.mjs'), ...a], { cwd: r.root, encoding: 'utf8', env: { ...process.env, MYRMIND_DELIVERIES_HOME: r.registry } })
 const vsix = r => join(r.root, 'dist', `curia-${VERSION}.vsix`)
 const kinds = r => existsSync(r.registry) ? readdirSync(r.registry).map(n => n.split('-')[0]).sort() : []

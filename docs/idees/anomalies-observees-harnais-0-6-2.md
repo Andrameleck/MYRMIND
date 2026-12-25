@@ -10,7 +10,7 @@ Statut : **constats, non corrigés dans cette phase.** Aucun ne viole un critèr
 - **Piste, hors périmètre** : fermer le panneau à l'ouverture ; renommer le bouton de la carte (« Open »).
 
 ## 2. La répétition des avertissements allonge le menu des permissions
-- **Constat** : sous chaque niveau élargi, le texte « Platform … Known limit … » est répété ; MESURE_MENU.
+- **Constat** : sous chacun des deux niveaux élargis, le texte « Platform … Known limit … » est répété ; le menu entier fait 2 827 caractères et 892 px de haut dans une fenêtre de 900 px (il dépasse donc ou touche le bas de la vue ; défilement à vérifier), et le texte de la limite connue y figure **deux fois** (une fois par niveau élargi).
 - **Code concerné** : `vscode/permission-levels.json` (source unique) rendu par `vscode/media/main.js`.
 - **Impact** : lisibilité de #82 ; l'information reste exacte et complète, les textes viennent de la source unique.
 - **À confirmer** dans VS Code : hauteur réelle du menu dans la barre latérale, défilement, lisibilité en thèmes clair et sombre.

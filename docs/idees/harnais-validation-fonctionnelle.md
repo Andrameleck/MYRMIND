@@ -70,10 +70,10 @@ node scripts/visual-harness/run.mjs [--only read,resume,race,typed] [--serial] [
 | l'action reste proposée pendant l'exécution | 5 |
 | une phrase tapée est prise pour une demande de reprise | 8 |
 
-Résultat de la passe de référence : RESULTAT_CONTROLES.
+Résultat de la passe de référence : **6 régressions injectées, 6 détectées** (la première version du contrôle sur l'action pendant l'exécution n'a **rien détecté** : l'action est écartée par trois garde-fous indépendants — l'hôte ne la propose pas, la page la masque, la mission n'est plus suspendue — donc en retirer un est équivalente ; le contrôle porte maintenant sur le champ d'envoi, et la note est conservée dans le code).
 
 ## Mesures
-Trois exécutions indépendantes de la suite complète (13 scénarios), après la dernière modification du harnais : RESULTAT_MESURES. Le temps est dominé par la **reprise** réelle d'une mission par le moteur, qui attend des cycles : de 9 s à 126 s selon les passes (plafond 300 s). Instabilité rencontrée puis corrigée : une première version du scénario 5 jugeait l'état de la page à **un instant** et échouait de façon intermittente (la page devient occupée avant que le bouton ne disparaisse) ; elle est jugée sur des échantillons.
+Trois exécutions indépendantes de la suite complète (13 scénarios), après la dernière modification du harnais : **52, 53 et 52 s, 13 scénarios, 0 échec** (trois exécutions précédentes, avant les derniers ajustements : 54, 62 et 60 s, 0 échec ; la durée de la reprise a varié de 9 à 126 s selon les passes, la plus longue ayant porté une passe à 145 s). Le temps est dominé par la **reprise** réelle d'une mission par le moteur, qui attend des cycles : de 9 s à 126 s selon les passes (plafond 300 s). Instabilité rencontrée puis corrigée : une première version du scénario 5 jugeait l'état de la page à **un instant** et échouait de façon intermittente (la page devient occupée avant que le bouton ne disparaisse) ; elle est jugée sur des échantillons.
 
 ## Nettoyage
 Une exécution normale ne laisse rien : dossier temporaire, profil Firefox, faux fournisseur et navigateur sont arrêtés et supprimés par le processus qui les a lancés. Après une interruption brutale :

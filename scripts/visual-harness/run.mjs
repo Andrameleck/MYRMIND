@@ -29,29 +29,35 @@ if (args[0] === '--child') {      // one group, in its own process: the environm
 
 const names = (opt('only') ?? 'read,resume,race,typed').split(',')
 // an interrupted run stops its groups, which release their browser, folders and fake provider
-const children = new Set(); for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { for (const c of children) c.kill('SIGTERM'); setTimeout(() => process.exit(130), 5000).unref() })
+// An interruption starts nothing new (no further group, no further control), ends the groups running, removes the copies of the repository still on disk, and ends with 130, never with a verdict.
+const children = new Set(), copies = new Set(); let interrupted = false
+const removeCopies = () => { for (const d of copies) { try { rmSync(d, { recursive: true, force: true }) } catch {} copies.delete(d) } }
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { interrupted = true; for (const c of children) c.kill('SIGTERM'); setTimeout(() => { for (const c of children) { try { process.kill(-c.pid, 'SIGKILL') } catch {} } removeCopies(); process.exit(130) }, 5000).unref() })
 async function runGroups(repoPath, groupNames, { quiet = false } = {}) {
   const one = name => new Promise(res => {
-    const t0 = Date.now(), c = spawn(process.execPath, [join(here, 'run.mjs'), '--child', name, '--repo', repoPath, '--out', out], { stdio: ['ignore', 'pipe', 'inherit'] })
+    if (interrupted) { console.error(`aborted: group ${name} not started`); return res({ name, results: [], notes: [], world: null, code: null, signal: 'not started' }) }
+    const t0 = Date.now(), c = spawn(process.execPath, [join(here, 'run.mjs'), '--child', name, '--repo', repoPath, '--out', out], { stdio: ['ignore', 'pipe', 'inherit'], detached: true })    // its own process group: whatever it started (browser, fake provider, fixture) can be ended with it
     children.add(c); c.on('exit', () => children.delete(c))
-    const r = { name, results: [], notes: [], world: null }; let buf = ''
-    c.stdout.on('data', d => { buf += d; const lines = buf.split('\n'); buf = lines.pop(); for (const l of lines) { const m = /^@@(\w+) (.*)$/.exec(l); if (!m) continue; const v = JSON.parse(m[2]); (m[1] === 'result' ? r.results.push(v) : m[1] === 'note' ? r.notes.push(v) : (r.world = v)) } })
-    c.on('exit', () => { r.ms = Date.now() - t0; res(r) })
+    const r = { name, results: [], notes: [], world: null, temps: [] }; let buf = ''
+    c.stdout.on('data', d => { buf += d; const lines = buf.split('\n'); buf = lines.pop(); for (const l of lines) { const m = /^@@(\w+) (.*)$/.exec(l); if (!m) continue; const v = JSON.parse(m[2]); (m[1] === 'result' ? r.results.push(v) : m[1] === 'note' ? r.notes.push(v) : m[1] === 'temp' ? (r.temps.push(v), copies.add(v)) : (r.world = v)) } })
+    c.on('exit', (code, signal) => { if (code !== 0) { try { process.kill(-c.pid, 'SIGKILL') } catch {} setTimeout(() => { for (const d of r.temps) { try { rmSync(d, { recursive: true, force: true }) } catch {} copies.delete(d) } }, 500) }    // abnormal end: nothing it left behind survives it
+      r.ms = Date.now() - t0; r.code = code; r.signal = signal; res(r) })
   })
   const t0 = Date.now()
-  const done = opt('serial') !== undefined || args.includes('--serial') ? await (async () => { const o = []; for (const n of groupNames) o.push(await one(n)); return o })() : await Promise.all(groupNames.map(one))
+  const done = opt('serial') !== undefined || args.includes('--serial') ? await (async () => { const o = []; for (const n of groupNames) { if (interrupted) break; o.push(await one(n)) } return o })() : await Promise.all(groupNames.map(one))
   return { done, ms: Date.now() - t0 }
 }
 const show = ({ done, ms }) => {
   let bad = 0
   for (const g of done) { for (const r of g.results) { if (!r.pass) bad++; console.log(`${r.pass ? 'PASS' : 'FAIL'}  [${g.name}] ${r.title}${r.pass ? '' : `\n        ${r.error}${r.page ? `\n        page: ${r.page}` : ''}`}`) }
     for (const n of g.notes) console.log(`      note [${g.name}]: ${n}`); if (!g.results.length) { bad++; console.log(`FAIL  [${g.name}] no result (the group did not start)`) }
+    if (g.code !== 0) { bad++; console.log(`FAIL  [${g.name}] the group did not end normally (exit ${g.code}${g.signal ? `, ${g.signal}` : ''}): its partial results do not count`) }
     if (!g.world?.realDataUntouched) { bad++; console.log(`FAIL  [${g.name}] real data check: ${JSON.stringify(g.world)}`) } }
   console.log(`${done.reduce((n, g) => n + g.results.length, 0)} scenarios, ${bad} failure(s), ${Math.round(ms / 1000)} s; real data modification times unchanged in every group: ${done.every(g => g.world?.realDataUntouched)}`)
   return bad
 }
 
-if (!args.includes('--controls')) { process.exit(show(await runGroups(repo, names)) === 0 ? 0 : 1) }
+if (!args.includes('--controls')) { const r = await runGroups(repo, names); if (interrupted) process.exit(130); process.exit(show(r) === 0 ? 0 : 1) }
 
 // Negative controls: each injects ONE regression into a throwaway copy of the committed sources and expects the named scenario to fail.
 const controls = [
@@ -65,14 +71,16 @@ const controls = [
 ]
 let missed = 0; const only = opt('control')
 for (const c of controls.filter(c => !only || c.name.includes(only))) {
-  const copy = mkdtempSync(join(tmpdir(), 'myrmind-control-'))
+  if (interrupted) break
+  const copy = mkdtempSync(join(tmpdir(), 'myrmind-control-')); copies.add(copy)
   try {
     execFileSync('sh', ['-c', `git -C '${repo}' archive HEAD | tar -x -C '${copy}'`]); let applied = true
     for (const e of c.edits ?? [c]) { const f = join(copy, e.file), src = readFileSync(f, 'utf8'); const next = typeof e.from === 'string' ? src.replace(e.from, () => e.to) : src.replace(e.from, e.to); if (next === src) applied = false; writeFileSync(f, next) }
     if (!applied) { console.log(`CONTROL ${c.name}: the injection did not apply (the source changed?)`); missed++; continue }
     const r = await runGroups(copy, [c.group]); const g = r.done[0]
-    const caught = g.results.filter(x => !x.pass && c.expect.test(x.title)).length > 0
+    if (interrupted) break
+    const caught = g.code === 0 && g.results.filter(x => !x.pass && c.expect.test(x.title)).length > 0
     console.log(`CONTROL ${caught ? 'DETECTED' : 'MISSED  '} ${c.name} → ${g.results.filter(x => !x.pass).map(x => x.title.slice(0, 40)).join(' | ') || 'no failure'}`); if (!caught) missed++
-  } finally { rmSync(copy, { recursive: true, force: true }) }
+  } finally { rmSync(copy, { recursive: true, force: true }); copies.delete(copy) }
 }
-process.exit(missed ? 1 : 0)
+process.exit(interrupted ? 130 : missed ? 1 : 0)

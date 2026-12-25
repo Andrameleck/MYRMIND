@@ -50,7 +50,7 @@ export async function startHost({ repo, workspace, root, theme = 'dark', latency
   })
   await new Promise(r => server.listen(0, '127.0.0.1', r)); const origin = `http://127.0.0.1:${server.address().port}`; live.add(() => server.close())
   // Firefox (a snap, with its own confinement) in headless mode, with a THROWAWAY profile that does not phone home; it is given the real HOME only because the snap needs it to find its own folders
-  const profile = mkdtempSync(join(REAL_HOME, 'snap', 'firefox', 'common', 'myrmind-harness-'))
+  const profile = mkdtempSync(join(REAL_HOME, 'snap', 'firefox', 'common', 'myrmind-harness-')); console.log(`@@temp ${JSON.stringify(profile)}`)    // announced to run.mjs, which removes it if this process is killed from outside
   live.add(() => rmSync(profile, { recursive: true, force: true }))
   writeFileSync(join(profile, 'user.js'), ['app.normandy.enabled', 'datareporting.healthreport.uploadEnabled', 'toolkit.telemetry.enabled', 'browser.newtabpage.enabled', 'extensions.update.enabled', 'app.update.enabled', 'messaging-system.rsexperimentloader.enabled'].map(k => `user_pref("${k}", false);`).join('\n') + '\nuser_pref("browser.shell.checkDefaultBrowser", false);\n')
   const ff = spawn('firefox', ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', '0', 'about:blank'], { env: { ...process.env, HOME: REAL_HOME }, stdio: ['ignore', 'pipe', 'pipe'] })

@@ -13,7 +13,7 @@ export const releaseAll = () => { for (const f of [...held].reverse()) { try { f
 
 export async function startWorld({ repo, out }) {
   const realHome = process.env.HOME; process.env.REAL_HOME = realHome
-  const root = mkdtempSync(join(tmpdir(), 'myrmind-harness-'))
+  const root = mkdtempSync(join(tmpdir(), 'myrmind-harness-')); console.log(`@@temp ${JSON.stringify(root)}`)    // announced to run.mjs, which removes it if this process is killed from outside
   held.add(() => rmSync(root, { recursive: true, force: true }))
   const dirs = { home: join(root, 'fakehome'), data: join(root, 'data'), cfg: join(root, 'cfg'), proj: join(root, 'proj') }
   for (const d of [dirs.home, dirs.data, dirs.cfg]) mkdirSync(d, { recursive: true })

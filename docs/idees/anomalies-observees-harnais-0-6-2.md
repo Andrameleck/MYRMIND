@@ -26,22 +26,20 @@ Statut : **constats, non corrigés dans cette phase.** Aucun ne viole un critèr
 - **Constat** (recette dans le vrai VS Code) : le message de suspension affiche « Residual risk: 0.2309415984877603 » alors que la probabilité correspondante est déjà donnée en pourcentage (« 23.09 % ») dans le motif.
 - **Piste, hors périmètre, non engagée** : afficher en pourcentage avec deux décimales (« 23.09 % »). Le texte est produit par `vscode/suspension.js`.
 
-## Incident de recette : reprise non demandée de `visual-3` — cause **indéterminée**
-**Constat** (recette dans le vrai VS Code, fixture `…-067-b`) : pendant R1, `visual-3` a été reprise et terminée (événements du moteur à 16:29:45 UTC, 3 requêtes locales, `sum.sh` réécrit) ; la personne dit n'avoir pas cliqué sur « Resume this mission » et a vu le bouton grisé et « The orchestrator is thinking » (état d'une reprise en cours), après une latence à l'ouverture de la conversation depuis l'historique.
+## Reprises observées pendant la recette dans le vrai VS Code
+Trois reprises de mission ont eu lieu pendant la recette (fixtures `-b`, `-c`, `-d`), alors que la procédure demandait de ne pas cliquer sur « Resume this mission ». Les traces temporaires (clic ou touche : position, horodatage, `isTrusted`, `detail`, bouton visé ; messages `resumeMission` avec identifiants ; aucun contenu de conversation) établissent pour les deux dernières, et pour la première par les événements du moteur, que :
+- chaque reprise est précédée d'un **clic de souris réel** (`trusted: true`, `detail: 1`) sur le bouton « Resume this mission », puis d'un `resumeMission` reçu par l'hôte moins d'une seconde plus tard ;
+- aucune reprise n'a eu lieu sans clic enregistré, ni après un redémarrage de l'hôte (`0 resumeMission` après la relance qui a servi à R4).
+Ces traces établissent des clics, **pas leur intention** : elles ne prouvent ni un déclenchement automatique, ni une erreur de la personne. La cause du premier incident (fixture `-b`, avant l'instrumentation) reste **indéterminée**.
 
-**Ce que le code permet** : une exécution avec `mission: 'visual-3'` ne part que par `resumeMission` (bouton de la conversation), `decide` (tâche à approuver : aucune pour `visual-3`), `resume` (aucun émetteur dans la page) ou `send` (texte tapé, sans identifiant de mission). La carte d'historique « Resume » n'envoie que `historyResume` (sélection de la conversation, aucune exécution). Le moteur n'enregistre pas l'origine d'une reprise ; les journaux de l'extension non plus.
+**Essais de reproduction** (harnais, groupes de diagnostic `ghostFast`, `ghostSlow`, `ghostClose`, `ghostSlow3`, `geometry` ; clics de pointeur réels à coordonnées fixes, latence artificielle des réponses de l'hôte) : 0 `resumeMission` sur tous les essais ; les deux boutons ne se recouvrent dans aucune des 6 tailles de fenêtre essayées ; le panneau d'historique, opaque, empêche un clic d'atteindre le bouton de la conversation tant qu'il est ouvert.
 
-**Essais de reproduction** (harnais, groupes de diagnostic `ghostFast`, `ghostSlow`, `ghostClose`, `ghostSlow3`, `geometry` ; clics de pointeur réels à des coordonnées fixes, latence artificielle des réponses de l'hôte, la mission n'étant reprise que si un message `resumeMission` quitte la page) :
-| Essai | Interaction | Résultat |
-|---|---|---|
-| G1 | sans latence, 3 clics à 80 ms sur « Resume » de la carte de B | 3 `historyResume`, **0** `resumeMission` ; B reste suspendue |
-| G2 | latence 1,5 s, un clic toutes les 400 ms pendant ≈ 20 s (14 clics) | 0 `resumeMission` ; la conversation affichée bascule entre A et B, car la carte à ce point change quand la liste est redessinée ; B reste suspendue |
-| G3 | latence 1,5 s, clic, fermeture de l'historique, clics au même point | 0 `resumeMission` (le point tombe sur la zone vide du message d'accueil tant que la conversation n'est pas affichée) |
-| G4 | latence 3 s, 5 clics espacés de 1 à 1,5 s | 0 `resumeMission` |
-| G5 | géométrie, 6 tailles de fenêtre (de 350×560 à 900×700) | le bouton de la conversation (y de 217 à 566) ne recouvre aucun bouton de l'historique |
-Le panneau d'historique est opaque et superposé à la conversation tant qu'il est ouvert : un clic dessus ne peut pas atteindre le bouton de la conversation. Frappes clavier non essayées (aucun élément ne prend le focus à l'ouverture d'une conversation).
-
-**Conclusion** : **non reproduit ; cause indéterminée.** L'hypothèse du double clic n'est pas établie. Ce n'est donc pas, à ce stade, un défaut établi de #107. Conséquence pratique : pour la suite de la recette, une instrumentation **temporaire**, jamais versionnée (clic ou touche : position, horodatage, nature de l'événement, bouton visé ; messages `resumeMission` avec identifiants ; aucun contenu de conversation) écrit `trace.log` dans le dossier de la fixture ; si l'incident se reproduit, elle montrera s'il s'agit d'un clic de souris, d'une touche ou d'un événement sans geste.
+**Constats ergonomiques tirés des traces** (réels, non corrigés) :
+5. **Latence d'ouverture d'une conversation** : de la carte d'historique à l'affichage du titre, 6,7 s à 7,2 s sur quatre ouvertures.
+6. **Pas de retour visuel immédiat à la reprise** : entre le clic sur « Resume this mission » et la première requête du moteur il s'est écoulé 25,4 s (B, fixture `-c`) ; pendant ce temps la page garde le message « Suspended », le bouton grisé et « The orchestrator is thinking », sans signe distinct de progression. La suspension, la préparation de la reprise et l'exécution se distinguent mal.
+7. **Glissement de mise en page sous le pointeur** : après le premier clic sur « Resume » de la carte, la carte de la conversation devient la conversation courante et son premier bouton « Resume » est remplacé par « Open » ; un second clic au même endroit (4 fois sur 4 dans la recette) ferme l'historique. Même mécanisme à l'origine d'un clic à côté de l'intention.
+8. **Risque ergonomique de déclenchement involontaire** : la reprise est lancée par un seul clic, sans autre signe, sur un bouton situé près du bas de la vue, là où l'on clique naturellement pour donner le focus ; combiné à 5 à 7, le coût d'un clic non voulu est une mission relancée.
+Ne pas ajouter systématiquement une boîte de confirmation : privilégier la gestion des transitions (retour visuel immédiat, stabilité de la mise en page).
 
 ## Durée de la reprise (information)
 Reprendre `visual-3` avec le faux fournisseur prend de 9 à 126 s selon les passes, pas « quelques secondes » : le moteur attend des cycles entre les étapes. À savoir pour la recette manuelle (ne pas conclure à un échec avant 3 minutes).

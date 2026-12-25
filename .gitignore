@@ -39,3 +39,6 @@ unit-converter/
 docs/ref/
 config/tiers.json
 .myrmind/
+
+# local, per machine: the launch configuration of the visual check (absolute paths)
+/.vscode/launch.json

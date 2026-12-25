@@ -1,34 +1,49 @@
-// The isolation check of the visual fixture (scripts/visual-fixture-check.mjs): it must say ISOLATED only when an engine process of this repository runs with the throwaway folders, and say so with stand-in processes
-// (no real engine, no real data). It reads /proc: Linux only. Fake folders only.
+// The isolation check of the visual fixture (scripts/visual-fixture-check.mjs) and the `node` shim written by scripts/visual-fixture-prepare.mjs: the check says ISOLATED only from a record of an engine start with this
+// repository's engine and the throwaway folders, and fails on no record, a wrong folder, an unset variable, another engine or another provider. The shim is run for real with a stand-in engine path. Fake folders only.
 import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { shimText } from '../visual-fixture-shim.mjs'
 const real = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-// The script is run from a COPY inside a throwaway "repository": the engine path it looks for is then the copy's, so the real engines other tests start in parallel can never be taken for the stand-ins.
-const repo = mkdtempSync(join(tmpdir(), 'myrmind-vfc-repo-')); mkdirSync(join(repo, 'scripts')); copyFileSync(join(real, 'scripts', 'visual-fixture-check.mjs'), join(repo, 'scripts', 'visual-fixture-check.mjs'))
+// run from a COPY inside a throwaway "repository", so that vscode/root.txt and the engine path are the copy's
+const repo = mkdtempSync(join(tmpdir(), 'myrmind-vfc-repo-')); mkdirSync(join(repo, 'scripts')); mkdirSync(join(repo, 'vscode')); copyFileSync(join(real, 'scripts', 'visual-fixture-check.mjs'), join(repo, 'scripts', 'visual-fixture-check.mjs'))
+writeFileSync(join(repo, 'vscode', 'root.txt'), repo + '\n')
 const check = root => spawnSync(process.execPath, [join(repo, 'scripts', 'visual-fixture-check.mjs'), root], { encoding: 'utf8', env: { PATH: process.env.PATH } })
-const fixture = (providers = [{ id: 'local', baseURL: 'http://127.0.0.1:18997/v1' }]) => { const root = mkdtempSync(join(tmpdir(), 'myrmind-vfc-')); mkdirSync(join(root, 'cfg')); mkdirSync(join(root, 'home')); writeFileSync(join(root, 'cfg', 'config.json'), JSON.stringify({ providers })); return root }
-// a stand-in "engine": a node process whose arguments hold the engine path, with the variables given; it does nothing
-const standIn = (env, cli = join(repo, 'app', 'cli.mjs')) => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)', cli], { env: { PATH: process.env.PATH, ...env }, stdio: 'ignore' })
-const settle = () => new Promise(r => setTimeout(r, 400))
+const fixture = (records, providers = [{ id: 'local', baseURL: 'http://127.0.0.1:18997/v1' }]) => {
+  const root = mkdtempSync(join(tmpdir(), 'myrmind-vfc-')); mkdirSync(join(root, 'cfg')); mkdirSync(join(root, 'home')); writeFileSync(join(root, 'cfg', 'config.json'), JSON.stringify({ providers }))
+  if (records) writeFileSync(join(root, 'engine-calls.log'), records(root).join('\n') + '\n'); return root
+}
+const rec = (root, o = {}) => { const e = { engine: join(repo, 'app', 'cli.mjs'), cwd: repo, home: join(root, 'home'), cfg: join(root, 'cfg'), ...o }; return `engine=${e.engine} cwd=${e.cwd} home=${e.home} cfg=${e.cfg}` }
 
-test('isolation check: no engine process of this repository is NOT established', { skip: process.platform !== 'linux' }, () => {
-  const r = check(fixture()); assert.equal(r.status, 1); assert.match(r.stdout, /NOT ESTABLISHED/)
+test('isolation check: no record of an engine start is a failure, never a pass', () => {
+  for (const root of [fixture(null), fixture(() => [])]) { const r = check(root); assert.equal(r.status, 1); assert.match(r.stdout, /no engine start recorded/); assert.match(r.stdout, /NOT ESTABLISHED/) }
 })
-test('isolation check: an engine of this repository with the throwaway folders is ISOLATED; with another data folder, or an unset one, it is not', { skip: process.platform !== 'linux' }, async () => {
-  const root = fixture(); const good = { MYRMIND_HOME: join(root, 'home'), MYRMIND_CONFIG_HOME: join(root, 'cfg') }
-  for (const [env, expected] of [[good, 0], [{ ...good, MYRMIND_HOME: join(tmpdir(), 'elsewhere') }, 1], [{ MYRMIND_CONFIG_HOME: good.MYRMIND_CONFIG_HOME }, 1], [{}, 1]]) {
-    const p = standIn(env); await settle()
-    try { const r = check(root); assert.equal(r.status, expected, r.stdout); if (expected === 0) assert.match(r.stdout, /ISOLATED/); else assert.match(r.stdout, /NOT ESTABLISHED/) } finally { p.kill() }
+test('isolation check: this repository\'s engine with the throwaway folders is ISOLATED; any other record fails', () => {
+  const ok = check(fixture(root => [rec(root)])); assert.equal(ok.status, 0, ok.stdout); assert.match(ok.stdout, /ISOLATED/)
+  for (const o of [r => ({ home: '/elsewhere/home' }), r => ({ cfg: '(unset)' }), r => ({ home: '(unset)' }), r => ({ engine: '/other/app/cli.mjs' })]) {
+    const r = check(fixture(root => [rec(root), rec(root, o(root))])); assert.equal(r.status, 1, JSON.stringify(o())); assert.match(r.stdout, /NOT ESTABLISHED/)
   }
+  assert.equal(check(fixture(() => ['garbage'])).status, 1)
 })
-test('isolation check: a provider list with anything but the fake local one is not isolated; an engine of another path is only listed', { skip: process.platform !== 'linux' }, async () => {
-  const root = fixture([{ id: 'local', baseURL: 'http://127.0.0.1:18997/v1' }, { id: 'real', baseURL: 'https://example.invalid/v1' }]); const env = { MYRMIND_HOME: join(root, 'home'), MYRMIND_CONFIG_HOME: join(root, 'cfg') }
-  const p = standIn(env), other = standIn({}, '/somewhere/else/app/cli.mjs'); await settle()
-  try { const r = check(root); assert.equal(r.status, 1); assert.match(r.stdout, /other pid \d+/); assert.match(r.stdout, /FAIL providers/) } finally { p.kill(); other.kill() }
+test('isolation check: a provider list with anything but the fake local one, or a root.txt naming another folder, is not isolated', () => {
+  assert.equal(check(fixture(root => [rec(root)], [{ id: 'local', baseURL: 'http://127.0.0.1:18997/v1' }, { id: 'real', baseURL: 'https://example.invalid/v1' }])).status, 1)
+  assert.equal(check(fixture(root => [rec(root)], [{ id: 'real', baseURL: 'https://example.invalid/v1' }])).status, 1)
+  writeFileSync(join(repo, 'vscode', 'root.txt'), '/another/folder\n')
+  try { assert.equal(check(fixture(root => [rec(root)])).status, 1) } finally { writeFileSync(join(repo, 'vscode', 'root.txt'), repo + '\n') }
+})
+test('the node shim records ONLY engine, folder and the two variables when an engine is started, passes everything through, and records nothing for other calls', { skip: process.platform === 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'myrmind-shim-')); const calls = join(root, 'engine-calls.log')
+  const shim = join(root, 'node'); const body = shimText(process.execPath, calls)
+  writeFileSync(shim, body, { mode: 0o755 })
+  const engine = join(root, 'app', 'cli.mjs'); mkdirSync(dirname(engine), { recursive: true }); writeFileSync(engine, 'console.log("stand-in engine")\n')
+  const env = { PATH: process.env.PATH, MYRMIND_HOME: '/h', MYRMIND_CONFIG_HOME: '/c', SECRET_TOKEN: 'must-not-appear', OTHER: 'nor-this' }
+  assert.equal(spawnSync(shim, ['-p', '1+1'], { encoding: 'utf8', env }).stdout.trim(), '2'); assert.equal(spawnSync('sh', ['-c', `test -e '${calls}'`]).status, 1, 'a version probe records nothing')
+  const r = spawnSync(shim, [engine], { encoding: 'utf8', env, cwd: root }); assert.equal(r.stdout.trim(), 'stand-in engine')
+  const text = readFileSync(calls, 'utf8'); assert.equal(text, `engine=${engine} cwd=${root} home=/h cfg=/c\n`)
+  assert.ok(!text.includes('must-not-appear') && !text.includes('nor-this'), 'no other variable is recorded')
 })

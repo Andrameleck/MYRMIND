@@ -16,7 +16,7 @@
 
 **Where is my data?** In the memory of the project (in the project or outside it, your choice), plus `~/.config/myrmind` and `~/.local/share/myrmind`. Nothing is created in a project before you answer the consent question. An update replaces the software, not your data ([architecture](../architecture.md)).
 
-**A mission stopped. Is it lost?** A mission can end with a status or be left open (suspended) and resumed. Resuming rebuilds the local state from the journal; a remote session is continued only where the access allows it, and what only the provider held may be lost (see [limits](limits.md)).
+**A mission stopped. Is it lost?** A mission can end with a status (shown as Completed, Failed or Cancelled) or be left open (suspended) and resumed. A suspended mission is shown in the conversation as not finished and not running, with its reason, and you can resume it with the same mission (0.6.2). A pause is not recorded by the engine, so it is not shown as a state of its own. Resuming rebuilds the local state from the journal; a remote session is continued only where the access allows it, and what only the provider held may be lost (see [limits](limits.md)).
 
 **Can I trust a "validated" claim?** It means a review by a qualified method (a test run by the engine, you, an independent review) exists. It does not mean the claim is true. See [knowledge-engine](../science/knowledge-engine.md).
 

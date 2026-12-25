@@ -369,7 +369,12 @@ function consoleOf({ node, steps }) {
   node.append(box)
 }
 
+let resuming = false // set at the click, before the host answers: a second click does nothing
 function chatMessage(m) {
+  if (m.who === 'orchestrator' && m.action?.type === 'resumeMission' && !state.busy) {
+    const button = el('button', { textContent: 'Resume this mission', disabled: resuming, onclick: () => { if (resuming) return; resuming = true; button.disabled = true; vscode.postMessage({ type: 'resumeMission', conversation: m.action.conversation, mission: m.action.mission }) } })
+    return el('div', { className: 'msg orchestrator' }, ...markdown(readable(m.text)), el('div', { className: 'row' }, button))
+  }
   if (m.who !== 'agent') return el('div', { className: `msg ${m.who}` }, ...(m.who === 'orchestrator' ? markdown(readable(m.text)) : [m.text, ...(m.files ?? []).map(name => el('span', { className: 'file', textContent: `📎 ${name}` }))]))
   // A reaction looks like any message. It gets an emoji when the agent put none.
   if (m.type === 'REACTION' && !/^\p{Extended_Pictographic}/u.test(m.text)) m = { ...m, text: `💬 ${m.text}` }
@@ -1043,7 +1048,9 @@ window.addEventListener('message', ({ data }) => {
   if (data.type === 'usageLog') return renderLog(data.lines)
   if (data.type === 'wikiPage') return showPage(data)
   if (data.type === 'historyView') return showHistory(data.index, data.state)
+  if (data.type === 'resumeRefused') { resuming = false; return }
   if (data.type !== 'state') return
+  if (data.busy) resuming = false   // an intermediate refresh does NOT re-enable the button: only a refusal, or a run that has started (the button is hidden while busy)
   document.body.classList.remove('needs-setup')
   $('setup').hidden = true
   if (data.problem) return renderSetup(data.problem)

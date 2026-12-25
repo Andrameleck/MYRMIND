@@ -29,6 +29,7 @@ const resumeMessages = w => w.host.fromPage.filter(m => m.type === 'resumeMissio
 const contrast = (h, sel) => h.ev(`(() => { const parse = c => c.match(/[\\d.]+/g).map(Number); const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; const L = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
   const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const fg = parse(getComputedStyle(e).color); let n = e, bg = null; while (n && !bg) { const c = parse(getComputedStyle(n).backgroundColor); if ((c[3] ?? 1) > 0.5) bg = c; n = n.parentElement }
   bg ??= parse(getComputedStyle(document.documentElement).backgroundColor); const a = L(fg) + 0.05, b = L(bg) + 0.05; return Math.round((Math.max(a, b) / Math.min(a, b)) * 100) / 100 })()`)
+const TRACE = `(() => { window.__trace = []; const q = s => document.querySelector(s); setInterval(() => { const b = [...document.querySelectorAll(${JSON.stringify(RESUME)})]; window.__trace.push({ busy: state.busy === true, buttons: b.length, enabled: b.filter(x => !x.disabled).length, working: !q('#working').hidden, title: q('#send').title, stop: !q('#stop').hidden, reset: q('#reset').disabled, done: /Completed/.test(q('#chat').innerText) }) }, 20); return true })()`
 const menuButton = (h, text) => h.ev(`[...document.querySelectorAll('#permMenu button')].find(b => b.innerText.includes(${JSON.stringify(text)})).click()`)
 
 export const groups = {
@@ -97,14 +98,21 @@ export const groups = {
     let t0
     await t('4: a double click sends ONE resume request, for the conversation and mission shown (B, visual-3); the button is disabled at once', async () => {
       eq(w.state('visual-3'), 'suspended', 'engine state before')
-      await h.ev(`(() => { const b = document.querySelector(${JSON.stringify(RESUME)}); b.click(); const first = b.disabled; b.click(); return first })()`).then(first => ok(first, 'the button was not disabled by the first click'))
+      await h.ev(TRACE)   // samples the page every 20 ms from now on, so scenario 5 judges what was SEEN during the run, not one instant
+      await h.ev(`(() => { const b = document.querySelector(${JSON.stringify(RESUME)}); window.__clickAt = window.__trace.length; b.click(); const first = b.disabled; b.click(); return first })()`).then(first => ok(first, 'the button was not disabled by the first click'))
       await h.waitFor(() => resumeMessages(w).length >= 1, 'the resume message reaching the host'); await sleep(500)
       eq(resumeMessages(w).map(m => [m.conversation, m.mission]), [[w.convB, 'visual-3']], 'resume messages (conversation, mission)'); t0 = Date.now()
     })
-    await t('5: while it works the button is gone and the page says the mission works (working line, "Comment while it works", stop shown, new-conversation disabled)', async () => {
-      await h.waitFor(() => h.ev('state.busy === true'), 'the page to be busy'); await h.waitFor(async () => await h.count(RESUME) === 0, 'the Resume button to go while busy')
-      ok(await h.ev('state.busy') === true, 'the mission ended before the check: not representative')
-      ok(/Comment while it works/.test(await h.ev("document.getElementById('send').title")), 'send title does not announce the mission works'); ok(!await h.ev("document.getElementById('stop').hidden"), 'stop hidden'); ok(await h.ev("document.getElementById('reset').disabled"), 'reset enabled while busy')
+    await t('5: while it works (page busy) the button is gone and the page says the mission works; the action is never visible AND enabled between the click and the end (judged on samples taken every 20 ms)', async () => {
+      await h.waitFor(() => h.ev('window.__trace.some(s => s.busy)'), 'the page to be busy')
+      await h.waitFor(() => h.ev('window.__trace.slice(window.__clickAt).some(s => s.busy && s.working && !s.buttons)'), 'the page to be busy with the working line shown and the button removed')
+      const trace = await h.ev('window.__trace.slice(window.__clickAt)'), busy = trace.filter(s => s.busy)
+      ok(busy.length > 0, 'the page was never busy')
+      const gone = busy.findIndex(s => !s.buttons); ok(gone >= 0, 'the Resume button never went while busy'); eq(busy.slice(gone).filter(s => s.buttons).length, 0, 'samples where the button came back while busy')
+      if (gone > 0) console.log(`NOTE the page was busy for ~${gone * 20} ms before the (already disabled) button was removed`)
+      ok(busy.slice(gone).every(s => s.working), 'the working line was hidden while busy'); ok(busy.slice(gone).every(s => /Comment while it works/.test(s.title)), 'the send field does not announce that the mission works'); ok(busy.slice(gone).every(s => s.stop && s.reset), 'stop hidden or reset enabled while busy')
+      eq(trace.filter(s => s.enabled).length, 0, 'samples where the action was visible AND enabled after the click')
+      const gap = trace.filter(s => !s.busy && s.buttons).length; if (gap) console.log(`NOTE the action stayed visible, but disabled, in ${gap} sample(s) before the page became busy`)
       await h.screenshot(join(w.out, 'working-dark.png'))
     })
     await t('6: after the resume the suspension message is gone, Completed is shown, the engine agrees (visual-3 finished, A untouched), 3 provider requests, no duplicate conversation', async () => {

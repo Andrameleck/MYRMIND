@@ -162,3 +162,55 @@ export const groups = {
     })
   },
 }
+
+// ---- diagnostic groups (not in the default run): can a slow navigation or repeated clicks start a resume nobody asked for? (incident of the recipe in the real VS Code)
+// The clicks are REAL pointer clicks at fixed screen points: they land on whatever element is there when they arrive (the history overlay, a card, the chat button). The host answers are delayed by `latencyMs`.
+const under = (h, x, y) => h.ev(`(() => { const e = document.elementFromPoint(${x}, ${y}); return e ? (e.tagName + ':' + (e.innerText ?? '').trim().slice(0, 24)) : null })()`)
+const centre = (h, sel, nth) => h.ev(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})][${nth}]; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+async function ghost(w, t, title, { latencyMs, plan }) {
+  const h = await w.open('dark', { latencyMs }); const t0 = Date.now(), line = []
+  await t(title, async () => {
+    await h.waitFor(() => h.ev("document.querySelectorAll('header.brand').length"), 'page'); await h.waitFor(() => h.ev("(state.history ?? []).length >= 2"), 'history data', 30000)
+    await h.click('#histBtn'); await h.waitFor(() => h.count('article.hist'), 'history rows')
+    const idx = await h.ev(`[...document.querySelectorAll('article.hist')].findIndex(a => ${B_SEL})`); ok(idx >= 0, 'card of B not found')
+    const sel = `article.hist:nth-of-type(${idx + 1}) button`
+    const P = await h.ev(`(() => { const e = [...document.querySelectorAll('article.hist')][${idx}].querySelectorAll('button')[1]; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    for (const step of plan) {
+      if (step.wait) { await sleep(step.wait); continue }
+      if (step.closeHistory) { if (!await h.ev("document.getElementById('historyPanel').hidden")) await h.click('#histBtn'); line.push(`+${Date.now() - t0} ms history closed by the toggle`); continue }
+      const el = await under(h, P[0], P[1]); line.push(`+${Date.now() - t0} ms click at the card's Resume point; under the pointer: ${el}; page shows: ${(await h.text('#chatTitle'))?.trim()}`)
+      await h.pointClick(P[0], P[1])
+    }
+    await sleep(latencyMs * 3 + 1500)
+    const resumes = h.fromPage.filter(m => m.type === 'resumeMission').map(m => ({ at: m.at - t0, conversation: m.conversation, mission: m.mission }))
+    const chatBtn = await h.ev(`(() => { const b = document.querySelector(${JSON.stringify(RESUME)}); if (!b) return null; const r = b.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] })()`)
+    console.log(`NOTE ${title.slice(0, 40)}: card Resume point ${P.map(Math.round)}; chat Resume rect ${JSON.stringify(chatBtn)}; ${line.join(' | ')}; host messages: ${h.fromPage.map(m => `${m.type}@${m.at - t0}`).join(',')}; resume messages: ${JSON.stringify(resumes)}; engine visual-3: ${w.state('visual-3')}`)
+    eq(resumes, [], 'a resume request left the page although "Resume this mission" was never clicked')
+  })
+}
+export const diagnostic = {
+  ghostFast: (w, t) => ghost(w, t, 'G1 no latency: double click then triple click on the card Resume (80 ms apart)', { latencyMs: 0, plan: [{}, { wait: 80 }, {}, { wait: 80 }, {}] }),
+  ghostSlow: (w, t) => ghost(w, t, 'G2 1.5 s latency: an impatient person clicks the card Resume every 400 ms for 6 s', { latencyMs: 1500, plan: Array.from({ length: 15 }, (_, i) => i ? [{ wait: 400 }, {}] : [{}]).flat() }),
+  ghostClose: (w, t) => ghost(w, t, 'G3 1.5 s latency: click, close the history, click again at the same point 2 s later', { latencyMs: 1500, plan: [{}, { wait: 2200 }, { closeHistory: true }, { wait: 300 }, {}, { wait: 600 }, {}] }),
+  ghostSlow3: (w, t) => ghost(w, t, 'G4 3 s latency: click, then again at 1 s, 2 s, 3.5 s, 5 s', { latencyMs: 3000, plan: [{}, { wait: 1000 }, {}, { wait: 1000 }, {}, { wait: 1500 }, {}, { wait: 1500 }, {}] }),
+}
+
+// Geometry of the two buttons: could the card's Resume (history overlay) and the chat's "Resume this mission" occupy the same screen point, in the window sizes a person may have?
+diagnostic.geometry = async (w, t) => {
+  const h = await w.open()
+  await t('G5 geometry: does the point of the history card Resume of B fall on the chat Resume button once the history is closed? (several window sizes)', async () => {
+    const rows = []
+    for (const [vw, vh] of [[672, 636], [480, 900], [400, 700], [900, 700], [350, 560], [672, 400]]) {
+      await h.setViewport(vw, vh); await sleep(300)
+      if (await h.ev("document.getElementById('historyPanel').hidden")) await h.click('#histBtn'); await h.waitFor(() => h.count('article.hist'), 'history rows'); await sleep(200)
+      const cards = await h.ev("[...document.querySelectorAll('article.hist')].map(a => ({ t: a.querySelector('b').innerText, b: [...a.querySelectorAll('button')].map(x => { const r = x.getBoundingClientRect(); return [x.innerText, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] }) }))")
+      await h.ev(`(() => { const a = [...document.querySelectorAll('article.hist')].find(a => ${B_SEL} && a.querySelectorAll('button').length >= 3); if (a) a.querySelectorAll('button')[1].click() })()`)
+      await h.waitFor(async () => await h.ev('state.session?.id') === w.convB, 'B on screen'); if (!await h.ev("document.getElementById('historyPanel').hidden")) await h.click('#histBtn'); await sleep(300)
+      const btn = await h.ev(`(() => { const b = document.querySelector(${JSON.stringify(RESUME)}); if (!b) return null; b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] })()`)
+      const hit = (box, x, y, wd, ht) => !!box && box[0] < x + wd && x < box[0] + box[2] && box[1] < y + ht && y < box[1] + box[3]
+      const over = cards.flatMap(c => c.b.filter(b => hit(btn, b[1], b[2], b[3], b[4])).map(b => `${c.t.slice(0, 18)}:${b[0]}`))
+      rows.push(`${vw}x${vh}: chat button ${JSON.stringify(btn)}; history buttons that overlap its area: ${over.length ? over.join(', ') : 'none'}`)
+    }
+    console.log('NOTE ' + rows.join(' || '))
+  })
+}

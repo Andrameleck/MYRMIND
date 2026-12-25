@@ -21,7 +21,7 @@ export const THEMES = {
 const themeJs = name => `(() => { const root = document.documentElement; const vars = ${JSON.stringify({ ...Object.fromEntries(Object.entries(THEMES[name]).map(([k, v]) => [`--vscode-${k}`, v])), '--vscode-font-family': 'system-ui, sans-serif', '--vscode-font-size': '13px', '--vscode-editor-font-family': 'monospace' })}; for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v); root.style.setProperty('background', ${JSON.stringify(THEMES[name]['sideBar-background'])}); const body = document.body; if (body) { body.classList.remove('vscode-dark', 'vscode-light'); body.classList.add('vscode-${name}'); body.style.setProperty('color', ${JSON.stringify(THEMES[name].foreground)}); body.style.setProperty('background-color', 'transparent') } })()`
 
 /** @param {{repo: string, workspace: string, root: string, theme?: string}} o */
-export async function startHost({ repo, workspace, root, theme = 'dark' }) {
+export async function startHost({ repo, workspace, root, theme = 'dark', latencyMs = 0 }) {
   const notes = [], logs = [], seenByHost = [], posted = [], fromPage = []
   const U = p => ({ fsPath: p, path: p, scheme: 'file', toString: () => `file://${p}` })
   const Uri = { file: U, parse: s => U(decodeURIComponent(new URL(s).pathname)), joinPath: (b, ...a) => U(join(b.fsPath, ...a)) }
@@ -66,10 +66,13 @@ export async function startHost({ repo, workspace, root, theme = 'dark' }) {
     document.addEventListener('readystatechange', apply); document.addEventListener('DOMContentLoaded', apply); apply() }` })
   const listeners = []; let ready = false; const queue = []
   const evalIn = expression => bidi.send('script.evaluate', { expression, target: { context: ctx }, awaitPromise: true, resultOwnership: 'none' })
+  // optional artificial latency of the host's answers (a slow engine or a slow remote): each message is delivered `latencyMs` after it was posted, order kept (not queued one after the other)
+  let lastDue = 0
+  const delayed = m => { const due = Math.max(Date.now() + latencyMs, lastDue + 1); lastDue = due; return new Promise(r => setTimeout(r, Math.max(0, due - Date.now()))).then(() => deliver(m)) }
   const deliver = m => evalIn(`window.dispatchEvent(new MessageEvent('message', { data: ${JSON.stringify(m)} }))`)
-  bidi.on('script.message', p => { if (p.channel !== 'toHost') return; const m = JSON.parse(p.data.value); seenByHost.push(m.type); fromPage.push(m); if (m.type === 'ready') { ready = true; queue.splice(0).forEach(deliver) } listeners.forEach(l => l(m)) })
+  bidi.on('script.message', p => { if (p.channel !== 'toHost') return; const m = JSON.parse(p.data.value); seenByHost.push(m.type); fromPage.push({ ...m, at: Date.now() }); if (m.type === 'ready') { ready = true; queue.splice(0).forEach(deliver) } listeners.forEach(l => l(m)) })
   const webview = { options: {}, cspSource: origin, asWebviewUri: u => ({ toString: () => `${origin}/media/${basename(u.fsPath)}` }), set html(v) { html = v }, get html() { return html },
-    postMessage: async m => { posted.push(m.type === 'state' ? `state(busy=${m.busy})` : m.type); ready ? await deliver(m) : queue.push(m); return true }, onDidReceiveMessage: l => { listeners.push(l); return { dispose() {} } } }
+    postMessage: async m => { posted.push(m.type === 'state' ? `state(busy=${m.busy})` : m.type); ready ? await delayed(m) : queue.push(m); return true }, onDidReceiveMessage: l => { listeners.push(l); return { dispose() {} } } }
   const detach = panel.attach(webview)
   await bidi.send('browsingContext.navigate', { context: ctx, url: `${origin}/`, wait: 'complete' })
 
@@ -83,6 +86,9 @@ export async function startHost({ repo, workspace, root, theme = 'dark' }) {
     waitFor: async (fn, what, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last } catch (e) { last = e.message } await new Promise(r => setTimeout(r, 100)) } throw new Error(`timeout waiting for ${what} (last: ${String(last).slice(0, 200)})`) },
     setTheme: name => ev(`(${themeJs(name)}, true)`),
     // real keystrokes (BiDi input), not an assignment to the field: the page sees what it sees when a person types
+    // a real pointer click at viewport coordinates: it lands on whatever is THERE at that moment (overlay, button, nothing)
+    setViewport: (width, height) => bidi.send('browsingContext.setViewport', { context: ctx, viewport: { width, height } }),
+    pointClick: (x, y) => bidi.send('input.performActions', { context: ctx, actions: [{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] }),
     typeText: async (sel, str) => { await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) throw new Error('no field'); e.focus(); return document.activeElement === e })()`).then(ok => { if (!ok) throw new Error('the field did not take the focus') })
       await bidi.send('input.performActions', { context: ctx, actions: [{ type: 'key', id: 'k', actions: [...str].flatMap(c => [{ type: 'keyDown', value: c }, { type: 'keyUp', value: c }]) }] }) },
     pressEnter: () => bidi.send('input.performActions', { context: ctx, actions: [{ type: 'key', id: 'k', actions: [{ type: 'keyDown', value: '\uE007' }, { type: 'keyUp', value: '\uE007' }] }] }),

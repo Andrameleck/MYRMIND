@@ -12,7 +12,7 @@ const repo = resolve(opt('repo') ?? join(here, '..', '..'))
 const out = resolve(opt('out') ?? join(repo, '..', 'myrmind-harness-out'))
 
 if (args[0] === '--child') {      // one group, in its own process: the environment (HOME, data, configuration) is process-wide
-  const name = args[1], { groups } = await import('./groups.mjs'), { startWorld } = await import('./world.mjs')
+  const name = args[1], { groups: g0, diagnostic } = await import('./groups.mjs'), groups = { ...g0, ...diagnostic }, { startWorld } = await import('./world.mjs')
   const emit = (kind, v) => console.log(`@@${kind} ${JSON.stringify(v)}`)
   let w; let failed = 0
   const stop = async () => { try { await w?.close() } catch {} try { (await import('./host.mjs')).cleanupAll() } catch {}; process.exit(130) }

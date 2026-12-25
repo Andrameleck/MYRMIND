@@ -26,7 +26,7 @@ export async function startWorld({ repo, out }) {
   const w = { dirs, out, repo, fixture, convA: id('A'), convB: id('B'), requests: () => providerLog.filter(l => /request #/.test(l)).length,
     // the engine's own view of a mission: 'suspended' | its terminal status | 'open'
     state: mission => { const d = describe(dirs.proj, mission); return d.status ?? (d.suspended ? 'suspended' : 'open') },
-    async open(theme = 'dark') { w.host = await startHost({ repo, workspace: dirs.proj, root, theme }); await w.host.waitFor(() => w.host.count('header.brand'), 'the page to load'); return w.host },
+    async open(theme = 'dark', o = {}) { w.host = await startHost({ repo, workspace: dirs.proj, root, theme, ...o }); await w.host.waitFor(() => w.host.count('header.brand'), 'the page to load'); return w.host },
     async reopen(theme = 'dark') { await w.host.close(); return w.open(theme) },
     async close() { try { await w.host?.close() } catch {} provider.kill('SIGTERM'); const after = newest(); w.realDataUntouched = JSON.stringify(before) === JSON.stringify(after); rmSync(root, { recursive: true, force: true }) } }
   if (!w.convA || !w.convB) throw new Error(`fixture output not understood: ${fixture.slice(0, 200)}`)

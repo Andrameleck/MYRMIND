@@ -156,19 +156,19 @@ function monitor(engine, view, events) {
       .map(m => ({ id: m.id, thread: m.thread, from: m.sender, to: m.recipient, intent: m.intent, content: m.content, task: m.task, expired: !!m.expired })),
     // What each agent used, by resource, over the whole mission (the table below shows only the last calls).
     usage: (() => {
-      /** @type {Record<string, Record<string, {in: number, cached: number, out: number, calls: number, started: number | null, ended: number | null}>>} */
+      /** @type {Record<string, Record<string, {in: number, cached: number, written: number, out: number, calls: number, started: number | null, ended: number | null}>>} */
       const by = {}
       for (const a of view.activations) {
         if (a.kind === 'deterministic') continue
-        const row = ((by[a.agent] ??= {})[a.model] ??= { in: 0, cached: 0, out: 0, calls: 0, started: null, ended: null })
-        row.in += Number(a.usage?.input ?? 0); row.cached += Number(a.usage?.cacheRead ?? 0); row.out += Number(a.usage?.output ?? 0); row.calls++
+        const row = ((by[a.agent] ??= {})[a.model] ??= { in: 0, cached: 0, written: 0, out: 0, calls: 0, started: null, ended: null })
+        row.in += Number(a.usage?.input ?? 0); row.cached += Number(a.usage?.cacheRead ?? 0); row.written += Number(a.usage?.cacheWrite ?? 0); row.out += Number(a.usage?.output ?? 0); row.calls++
         if (Number.isFinite(a.started)) row.started = Math.min(row.started ?? a.started, a.started)
         if (a.ended) row.ended = Math.max(row.ended ?? 0, Number(a.ended))
       }
       return by
     })(),
     activations: view.activations.slice(-60).map(a => ({ id: a.id, agent: a.agent, task: a.task, action: a.action, resource: a.model, state: a.state, charged: a.charged, measured: !!a.measured,
-      at: Number.isFinite(a.started) ? new Date(a.started).toISOString() : null, input: a.usage?.input ?? null, cached: a.usage?.cacheRead ?? null, output: a.usage?.output ?? null,
+      at: Number.isFinite(a.started) ? new Date(a.started).toISOString() : null, input: a.usage?.input ?? null, cached: a.usage?.cacheRead ?? null, written: a.usage?.cacheWrite ?? null, output: a.usage?.output ?? null,
       ms: a.ended ? Number(a.ended) - Number(a.started) : null, routed: routed.get(a.id) ? { policy: routed.get(a.id).policy, reason: String(routed.get(a.id).reason ?? '').slice(0, 160) } : null })),
     budget: { limit, spent, reserved, calls: view.activations.filter(a => a.kind !== 'deterministic').length, maxModelCalls: view.budget.maxModelCalls ?? null, maxConcurrent: view.budget.maxConcurrent, running: now.length },
     organisation: view.mode === 'squad' ? { kind: 'team', decisions, notes, members: view.agents.filter(a => a.role === 'member').length }

@@ -114,18 +114,39 @@ function create(context, { engine, memory }) {
 
   const efforts = agents => Object.fromEntries(agents.map(a => [a.id, { levels: a.type === 'openai' ? (a.reasoning === 'yes' ? ['low', 'medium', 'high'] : []) : ['low', 'medium', 'high'] }]))
 
-  async function snapshot() {
+  // What changes rarely is not asked of the engine again for every action (each ask is a process of its own): the presets never change in a session; the skills and the storage state only by an action of the person, which clears them (and after `ttl` for what changes from outside).
+  const kept = new Map()
+  const keep = (key, ttl, fetch) => {
+    const hit = kept.get(key)
+    if (hit && Date.now() - hit.at < ttl) return hit.value
+    const value = fetch().then(v => { if (v === undefined) kept.delete(key); return v }, e => { kept.delete(key); throw e })
+    kept.set(key, { at: Date.now(), value })
+    return value
+  }
+  const forget = (...keys) => { for (const k of keys.length ? keys : [...kept.keys()]) kept.delete(k) }
+  /** The page state with only what the configuration decides rebuilt from `cfg` (the engine's answer to config.get, or that answer with a configuration about to be saved); the rest is the last state. */
+  function lightFrom(cfg) {
+    const c = cfg.config
+    const agents = (c.models ?? []).map(m => { const p = (c.providers ?? []).find(x => x.id === m.provider) ?? {}; return { id: m.id, model: m.model, provider: m.provider, type: p.type, cost: m.cost, api: p.api, reasoning: p.reasoning, disabled: m.disabled === true || m.worker === false } })
+    lastStatus = { ...lastStatus, version: context.extension.packageJSON.version, busy: !!running || resumer.busy(), wiki, quotas, loadingQuotas, permissions: c.permissions ?? 'project', clients: cfg.clients, savedKeys: cfg.keys ?? [], skillCount: cfg.skills ?? null, skipped: cfg.skipped ?? [], policy: c.orchestrator?.policy ?? '',
+      config: { ...c, agents, orchestrator: { agent: '', effort: 'low', mode: 'agent', ...c.orchestrator } }, efforts: efforts(agents) }
+    return lastStatus
+  }
+  /** `light`: only the configuration changed (an option): the rest of the page state, already known, is kept and only what the configuration decides is rebuilt. */
+  async function snapshot({ light = false } = {}) {
     const dir = folder()
     const version = context.extension.packageJSON.version
     // Node.js is the user's: it is looked for, never installed. Without it the engine can not start.
     try { node() } catch (e) { return { type: 'state', version, folder: dir ?? null, busy: false, session: null, history: [], config: null, problem: `${e.message} Install it from https://nodejs.org, then reopen this view.` } }
+    const lighter = light && !running && lastStatus?.config && dir === lastStatus.folder
     let known = null
-    try { known = dir ? await memory.where(dir) : null } catch (e) { log.appendLine(String(e.message ?? e)) }
+    if (!lighter) try { known = dir ? await keep(`where:${dir}`, 60000, () => memory.where(dir)) : null } catch (e) { log.appendLine(String(e.message ?? e)) }
     // the engine calls that do not depend on one another are started together (each one is a process of its own)
     const cfgP = ask({ op: 'config.get' }).catch(e => { log.appendLine(String(e.message ?? e)); return null })
-    const storageP = dir ? storage('status').catch(() => null) : Promise.resolve(null)
-    const listP = dir && known ? ask({ op: 'conversations.list', summary: true }).catch(() => []) : null
+    const storageP = dir && !lighter ? keep(`storage:${dir}`, 60000, () => storage('status')).catch(() => null) : Promise.resolve(null)
+    const listP = dir && known && !lighter ? ask({ op: 'conversations.list', summary: true }).catch(() => []) : null
     const cfg = await cfgP
+    if (lighter && cfg) return lightFrom(cfg)
     const out = { type: 'state', version, folder: dir ?? null, folders: roots(), busy: !!running || resumer.busy(), config: null, session: null, history: [], wiki, quotas, loadingQuotas, threads: [], hives: {}, pending: [],
       permissions: cfg?.config?.permissions ?? 'project', levels: LEVEL_TEXTS, clients: cfg?.clients, savedKeys: cfg?.keys ?? [], skillCount: cfg?.skills ?? null, skipped: cfg?.skipped ?? [], policy: cfg?.config?.orchestrator?.policy ?? '' }
     if (cfg) {
@@ -133,7 +154,7 @@ function create(context, { engine, memory }) {
       const agents = (c.models ?? []).map(m => { const p = (c.providers ?? []).find(x => x.id === m.provider) ?? {}; return { id: m.id, model: m.model, provider: m.provider, type: p.type, cost: m.cost, api: p.api, reasoning: p.reasoning, disabled: m.disabled === true || m.worker === false } })
       out.config = { ...c, agents, orchestrator: { agent: '', effort: 'low', mode: 'agent', ...c.orchestrator } }
       out.efforts = efforts(agents)
-      const [presets, mine] = await Promise.all([ask({ op: 'presets' }).catch(() => []), ask({ op: 'skills.list' }).catch(() => null)])
+      const [presets, mine] = await Promise.all([keep('presets', Infinity, () => ask({ op: 'presets' })).catch(() => []), keep('skills', 30000, () => ask({ op: 'skills.list' })).catch(() => null)])
       out.presets = presets
       out.skills = mine?.mine ?? []
     }
@@ -151,8 +172,8 @@ function create(context, { engine, memory }) {
         squads: (c.modes ?? []).map(m => ({ agent: 'Solo', subagents: 'Delegation', squad: 'Team', hive: 'Hive' })[m]).filter(Boolean) }))
       out.missionIds = missions.map(m => m.mission)
       out.log = missions.flatMap(m => m.activations.map(a => ({ at: a.at, agent: a.agent, action: `${a.action}${a.task ? ` ${a.task}` : ''}`, cost: a.charged ?? 0, in: a.input ?? 0, cached: a.cached ?? 0, written: a.written ?? 0, out: a.output ?? 0, result: 0 })))
-      lastStatus = out
     }
+    lastStatus = out      // also without a project: what the configuration decides is then still known to the light refresh
     return out
   }
   const refresh = async () => { try { post(await snapshot()) } catch (e) { fail(e) } }
@@ -243,7 +264,8 @@ function create(context, { engine, memory }) {
 
   /** The configuration with one part changed; a wider level of permission is never taken silently. */
   async function changeConfig(change) {
-    const cfg = (await ask({ op: 'config.get' })).config
+    const got = await ask({ op: 'config.get' })
+    const cfg = got.config
     const next = change(structuredClone(cfg))
     const before = cfg.permissions ?? 'project'
     const after = next.permissions ?? before
@@ -252,15 +274,18 @@ function create(context, { engine, memory }) {
       const what = `${level.consent} ${LEVEL_TEXTS.platform} ${LEVEL_TEXTS.limit}`
       if (await sure(`${what} You can lower this level at any time.`, 'Allow') !== 'Allow') { await refresh(); return false }
     }
-    await ask({ op: 'config.save', config: next })
-    post({ type: 'saved' })
-    await refresh()
+    // The page shows the new option at once (what is about to be saved); the engine's own answer replaces it, or a failure puts the real state back.
+    // Never for the permission level: a level shown is a level in force, so it is shown once it is saved.
+    if (after === before && !running && lastStatus?.config) post(lightFrom({ ...got, config: next }))
+    try { await ask({ op: 'config.save', config: next }) } catch (e) { fail(e); await refresh(); return false }
+    post({ type: 'saved', light: true })   // an option, not the providers form: the page keeps its model catalogues
+    try { post(running ? await snapshot() : await snapshot({ light: true })) } catch (e) { fail(e) }
     return true
   }
 
   const handlers = {
-    ready: async () => { await refresh(); await migrate(); await refresh() },
-    selectFolder: m => { if (roots().includes(m.folder)) { picked = m.folder; selected = null } return refresh() },
+    ready: async () => { forget(); await refresh(); await migrate(); forget(); await refresh() },
+    selectFolder: m => { if (roots().includes(m.folder)) { picked = m.folder; selected = null } forget(); return refresh() },
     reset: () => { selected = null; return refresh() },
     // A suspended mission: the page sends identifiers (conversation, mission), never text. A stale or concurrent request is refused, not redirected.
     resumeMission: async m => {
@@ -325,8 +350,9 @@ function create(context, { engine, memory }) {
     // the list the person is looking at is the last one sent: no second full snapshot just to find the card
     historyResume: async m => { const c = (lastStatus?.history ?? (await snapshot()).history)[m.index]; if (c) { selected = c.id; await refresh() } },
     historyDelete: async m => {
-      const c = (await snapshot()).history[m.index]
+      const c = (lastStatus?.history ?? (await snapshot()).history)[m.index]
       if (!c || await sure('Remove this conversation from the history? Its missions and what they taught the project stay.', 'Remove') !== 'Remove') return
+      post({ type: 'historyRemoved', id: c.id })     // the card leaves the page now; the state that follows is the proof
       await ask({ op: 'conversations.forget', id: c.id }); await refresh()
     },
     attach: async () => {
@@ -339,7 +365,7 @@ function create(context, { engine, memory }) {
       const dir = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Add this skill (a folder with SKILL.md)' })
       if (dir?.[0]) { await ask({ op: 'skills.add', folder: dir[0].fsPath }); await refresh() }
     },
-    removeSkill: async m => { await ask({ op: 'skills.remove', name: m.name }); await refresh() },
+    removeSkill: async m => { await ask({ op: 'skills.remove', name: m.name }); forget('skills'); await refresh() },
     profiles: async () => post({ type: 'profiles', ...(await ask({ op: 'profiles.list' })) }),
     saveProfile: async m => post({ type: 'profiles', ...(await ask({ op: 'profiles.save', role: m.role })) }),
     removeProfile: async m => post({ type: 'profiles', ...(await ask({ op: 'profiles.remove', id: m.id })) }),
@@ -407,6 +433,7 @@ function create(context, { engine, memory }) {
     },
     // The memory of the project: where it is, who may see it, copies, and the knowledge as Markdown.
     storage: async m => {
+      forget(`storage:${folder()}`, `where:${folder()}`)
       if (m.action === 'forget' && await sure('Ask again where to keep the data of this project? Nothing is deleted.', 'Ask again') !== 'Ask again') return
       if (m.action === 'restore' && await sure(`Restore ${m.args.name}? The current database is kept as a backup first.`, 'Restore') !== 'Restore') return
       if (m.action === 'move' && await sure(`Copy the data ${m.args.to === 'project' ? 'into the project (.myrmind/)' : 'outside the project'}? The original stays until you remove it.`, 'Copy') !== 'Copy') return

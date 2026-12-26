@@ -2,6 +2,9 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.8
+- Mesures (#16) : `observed()` donne aussi le taux de succès des observations **admissibles** (`admissibleVerdicts`, `admissibleSuccessRate`, nul quand aucune ne compte) et la version de la règle qui a décidé (`rule`), rejoués depuis le seul journal avec la règle de `core/observations.mjs`. Un test vérifie que chaque observation reçoit le même verdict que la projection (`observations.counted`), sur un journal vivant et sur un ancien journal. Le taux brut reste descriptif ; l'apprentissage lit toujours `observations.counted = 1` (garde `test-learning-readers.mjs`). Aucun changement de schéma, de formalisme ni de routage.
+
 ## 0.6.7
 - Réactivité du panneau (#113, deuxième tranche ; #113 n'est pas close). Mesuré au harnais (vrai moteur, fournisseur factice, voir `docs/idees/mesure-latence-panneau.md`) : **activer une option : 2,9 s → 0,57 s** avant que l'option soit affichée (la confirmation du moteur suit à ~1,4 s), **supprimer une conversation : 4,9 s → 0,16 s** avant que la carte disparaisse. Processus moteur par action : 10–11 → 3 (option), 17 → 6 (suppression).
 - Comment : l'option est affichée tout de suite avec ce qui va être enregistré, puis remplacée par la réponse du moteur (une erreur d'enregistrement remet l'état réel) ; **jamais pour le niveau de permission** : un niveau affiché est un niveau en vigueur, il n'apparaît qu'une fois enregistré. Après un réglage, seule la partie de l'état décidée par la configuration est reconstruite (pas l'historique ni les missions). Ce qui change rarement (présélections, compétences, emplacement et état du stockage) n'est plus redemandé au moteur à chaque action. La suppression n'attend plus un instantané complet pour retrouver la carte ; la carte quitte la page dès la confirmation.

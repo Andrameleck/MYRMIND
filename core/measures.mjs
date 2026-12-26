@@ -5,6 +5,7 @@ import { summarise } from './value.mjs'
 import { WEIGHTS, weigh } from './resources.mjs'
 import { INPUT_CLASSES, estimateTokens } from './composition.mjs'
 import { efficiencyDecisions } from './events.mjs'
+import { RULE, admissibility, originOfChecks, proofOf } from './observations.mjs'
 
 export const SOURCES = ['measured', 'declared', 'estimated', 'simulated']
 export const TOKENS = ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite', 'providerContext']
@@ -349,9 +350,41 @@ export function report(events) {
   }
 }
 
+/**
+ * What the rule of `core/observations.mjs` says of every `competency.observed` event, replayed from the journal alone (the same rule, in the same order, as the projection
+ * that fills `observations.counted`): `seq` of the event -> whether it is admissible. The origin of a refusal that an older event did not record is read from the failed
+ * checks seen BEFORE it, as the migration does; a result of a revision already counted for the same agent and task is a twin and does not count.
+ * @param {any[]} events @returns {Map<any, boolean>}
+ */
+export function admissibleVerdicts(events) {
+  const verdict = new Map()
+  const counted = new Set()
+  const checks = []
+  for (const e of events) {
+    if (e.type === 'check.recorded') { checks.push(e); continue }
+    if (e.type !== 'competency.observed') continue
+    const p = e.payload
+    const proof = p.proof ?? proofOf(p.method)
+    let origin, certainty
+    if (p.origin !== undefined) ({ origin, certainty = null } = p)
+    else if (p.ok || p.method === 'self') ({ origin, certainty } = { origin: null, certainty: null })
+    else if (p.method !== 'test') ({ origin, certainty } = { origin: 'unknown', certainty: 'uncertain' })
+    else {
+      const failed = checks.filter(c => c.mission === e.mission && c.payload.task === p.task && c.payload.revision === p.revision && !c.payload.pass && !c.payload.trivial).map(c => c.payload)
+      ;({ origin, certainty } = failed.length ? originOfChecks(failed) : { origin: 'unknown', certainty: 'uncertain' })
+    }
+    const key = `${e.mission}\u0000${p.agent}\u0000${p.task}\u0000${p.revision}`
+    const ok = admissibility({ ok: !!p.ok, proof, origin, certainty }, { twin: counted.has(key) }).counted
+    if (ok) counted.add(key)
+    verdict.set(e, ok)
+  }
+  return verdict
+}
+
 /** Observed performance of each configuration, from the journal alone: never mixed with what was declared. */
 export function observed(events) {
   const out = {}
+  const verdicts = admissibleVerdicts(events)
   for (const [name, list] of Object.entries(groups(calls(events).filter(c => c.model), c => c.model))) {
     const ended = list.filter(c => c.outcome)
     const results = events.filter(e => e.type === 'competency.observed' && e.payload.model === name)
@@ -360,7 +393,11 @@ export function observed(events) {
     out[name] = { calls: list.length, inputPerCall: per(used.input, ended.length), outputPerCall: per(used.output, ended.length), failures: ended.filter(c => c.outcome !== 'ok').length, latencyMs: per(latency, ended.length),
       // RAW: every `competency.observed` event, including those the rule of issue #2 excludes (self verdicts, environment failures, twins...). It is NOT the success rate of the
       // admissible observations (`observations.counted = 1`), which is what estimates of competence use: never use this one for adaptive learning.
-      rawVerdicts: results.length, rawSuccessRate: results.length ? results.filter(e => e.payload.ok).length / results.length : null }
+      rawVerdicts: results.length, rawSuccessRate: results.length ? results.filter(e => e.payload.ok).length / results.length : null,
+      // ADMISSIBLE: only the observations the rule counts, with the version of that rule: the rate that estimates of competence are built on (issue #16). Null when none counts.
+      admissibleVerdicts: results.filter(e => verdicts.get(e)).length,
+      admissibleSuccessRate: results.some(e => verdicts.get(e)) ? results.filter(e => verdicts.get(e) && e.payload.ok).length / results.filter(e => verdicts.get(e)).length : null,
+      rule: RULE }
   }
   return out
 }

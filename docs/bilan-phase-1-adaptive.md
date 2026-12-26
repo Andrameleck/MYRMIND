@@ -47,7 +47,7 @@
 
 ## 5. Issues complémentaires ouvertes (bloquantes ciblées)
 
-- **#16 : routage appris sur les seules observations admissibles.** Bloque **l'activation** de tout routage appris (mécanisme `routing` en `on`, A5/A6) : `measures.observed().rawSuccessRate` est un taux brut descriptif qui ne doit jamais alimenter l'apprentissage. Ne bloque ni les mesures, ni la compression, ni l'optimisation du contexte, ni `observe`.
+- **#16 : routage appris sur les seules observations admissibles.** Bloque **l'activation** de tout routage appris (mécanisme `routing` en `on`, A5/A6) : `measures.observed().rawSuccessRate` est un taux brut descriptif qui ne doit jamais alimenter l'apprentissage (le taux des observations admissibles avec la version de la règle est exposé depuis 0.6.8 : `admissibleSuccessRate`, `rule` ; l'apprentissage lit `observations.counted = 1`, gardé par `test-learning-readers.mjs`). Ne bloque ni les mesures, ni la compression, ni l'optimisation du contexte, ni `observe`.
 - **#18 : sauvegardes internes fidèles (secret du projet copié tel quel).** Bloque tout ce qui **partage, exporte ou synchronise** le dossier de données, ou change les chemins privés. Ne bloque pas les économies de jetons tant que rien ne sort du poste.
 
 ## 6. Cohérence documentaire

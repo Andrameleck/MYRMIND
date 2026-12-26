@@ -67,7 +67,7 @@ function create(context, { engine, memory }) {
         messages.push({ who: 'tool', id: `${m.mission}-${t.id}`, author: name(t.producer ?? 'orchestrator'), name: 'task', title: t.id, input: t.title, output: String(t.report ?? '').slice(0, 800),
           done: ['review', 'parked', 'done', 'accepted'].includes(t.state), error: ['failed', 'cancelled'].includes(t.state) })
       }
-      for (const x of m.messages) messages.push({ who: 'agent', type: TYPES[x.intent] ?? 'INFO', author: name(x.from), to: x.to === 'user' ? 'you' : name(x.to), text: x.content, time: '', thread: x.thread })
+      for (const x of m.messages) messages.push({ who: 'agent', type: TYPES[x.intent] ?? 'INFO', author: name(x.from), to: x.to === 'user' ? 'you' : name(x.to), text: x.content, time: '', thread: x.thread, mission: m.mission })
       const lines = m.tasks.map(t => `- **${t.id}** — ${t.state}${t.report ? `: ${String(t.report).split('\n')[0].slice(0, 300)}` : ''}`)
       if (m.approval?.state === 'waiting' && !m.status) messages.push({ who: 'orchestrator', text: planText(m.approval) })
       if (m.status || m.tasks.some(t => t.report)) messages.push({ who: 'orchestrator', text: `${m.status ? `**${terminalLabel(m.status)}**\n\n` : ''}${lines.join('\n')}` })
@@ -78,15 +78,15 @@ function create(context, { engine, memory }) {
         else if (t.state === 'waiting' && t.question) pending.push({ mission: m.mission, task: t.id, kind: 'question', title: t.title, text: t.question })
         else if (t.state === 'waiting' && t.notice) pending.push({ mission: m.mission, task: t.id, kind: 'notice', title: t.title, text: t.notice })
       }
-      const lead = Object.values(m.usage?.orch ?? m.usage?.chat ?? {}).reduce((t, u) => ({ in: t.in + u.in, cached: t.cached + u.cached, out: t.out + u.out, calls: t.calls + u.calls }), { in: 0, cached: 0, out: 0, calls: 0 })
+      const lead = Object.values(m.usage?.orch ?? m.usage?.chat ?? {}).reduce((t, u) => ({ in: t.in + u.in, cached: t.cached + u.cached, written: t.written + (u.written ?? 0), out: t.out + u.out, calls: t.calls + u.calls }), { in: 0, cached: 0, written: 0, out: 0, calls: 0 })
       const agents = m.agents.filter(a => !['orch', 'chat'].includes(a.id) && !['orchestrator', 'chat'].includes(a.role)).map(a => {
         const u = m.usage?.[a.id] ?? {}
         const spans = Object.values(u)
         return { id: Object.keys(u)[0] ?? a.model ?? a.id, name: a.id, role: a.position ?? a.role, duty: a.holds?.join(', ') || '', status: a.doing ? 'running' : a.calls ? 'done' : 'planned',
-          usage: Object.fromEntries(Object.entries(u).map(([k, v]) => [k, { in: v.in, cached: v.cached, out: v.out, calls: v.calls }])),
+          usage: Object.fromEntries(Object.entries(u).map(([k, v]) => [k, { in: v.in, cached: v.cached, written: v.written ?? 0, out: v.out, calls: v.calls }])),
           started: spans.length ? Math.min(...spans.map(s => s.started ?? Infinity)) : undefined, ended: spans.length && !a.doing ? Math.max(...spans.map(s => s.ended ?? 0)) : undefined }
       })
-      requests.push({ at: Date.now(), title: clean(m.objective), mode: m.mode, squad: m.mode === 'squad' ? 'Team' : undefined, squadThread: m.mode === 'squad' ? `team-${m.mission}` : undefined,
+      requests.push({ at: Date.now(), title: clean(m.objective), mode: m.mode, squad: m.mode === 'squad' ? 'Team' : undefined, squadThread: m.mode === 'squad' ? `team-${m.mission}` : undefined, mission: m.mission,
         tokens: lead.calls ? lead : null, agents, activity: m.agents.map(a => a.doing).filter(Boolean)[0] ?? '', opened: [] })
     }
     return { id: c?.id ?? 'none', messages, requests, pending }
@@ -150,7 +150,7 @@ function create(context, { engine, memory }) {
       out.history = list.filter(c => c.id !== selected).map(c => ({ id: c.id, at: c.at, title: c.title, missions: c.legacy ? c.legacy.missions : c.missions.length, tokens: c.legacy ? c.legacy.tokens : c.tokens ?? 0,
         squads: (c.modes ?? []).map(m => ({ agent: 'Solo', subagents: 'Delegation', squad: 'Team', hive: 'Hive' })[m]).filter(Boolean) }))
       out.missionIds = missions.map(m => m.mission)
-      out.log = missions.flatMap(m => m.activations.map(a => ({ at: a.at, agent: a.agent, action: `${a.action}${a.task ? ` ${a.task}` : ''}`, cost: a.charged ?? 0, in: a.input ?? 0, cached: a.cached ?? 0, out: a.output ?? 0, result: 0 })))
+      out.log = missions.flatMap(m => m.activations.map(a => ({ at: a.at, agent: a.agent, action: `${a.action}${a.task ? ` ${a.task}` : ''}`, cost: a.charged ?? 0, in: a.input ?? 0, cached: a.cached ?? 0, written: a.written ?? 0, out: a.output ?? 0, result: 0 })))
       lastStatus = out
     }
     return out

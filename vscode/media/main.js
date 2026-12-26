@@ -473,11 +473,17 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') showPermissi
 
 const BADGES = { planned: '', waiting: '', running: 'running', done: 'done', requested: '', interrupted: 'failed', refused: 'failed', error: 'failed' }
 const short = n => n < 1000 ? `${n}` : n < 1e6 ? `${(n / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })} k` : `${(n / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })} M`
-const total = list => list.reduce((t, u) => ({ in: t.in + u.in, cached: t.cached + (u.cached ?? 0), out: t.out + u.out, calls: t.calls + (u.calls ?? 0) }), { in: 0, cached: 0, out: 0, calls: 0 })
-// Roughly what tokens cost, in fresh input tokens (same ratios as forum/usage.mjs).
-const cost = u => Math.round(u.in - u.cached * 0.9 + u.out * 5)
-const spent = u => `${short(u.in + u.out)} tokens (${short(u.in)} read${u.cached ? `, ${short(u.cached)} of them cached` : ''} · ${short(u.out)} written)`
-const sum = u => u.in + u.out
+// <usage-math> (tested on its own: scripts/ci/test-stats-usage.mjs)
+// `in` is the FRESH input (what the cache did not supply), `cached` what the cache supplied, `written` what was written to the cache, `out` the output: the four are disjoint, as the engine reports them.
+const total = list => list.reduce((t, u) => ({ in: t.in + u.in, cached: t.cached + (u.cached ?? 0), written: t.written + (u.written ?? 0), out: t.out + u.out, calls: t.calls + (u.calls ?? 0) }), { in: 0, cached: 0, written: 0, out: 0, calls: 0 })
+// The engine's own weights (core/resources.mjs): fresh input 1, cache read 0.1, cache written 1, output 5.
+const cost = u => Math.round(u.in + (u.cached ?? 0) * 0.1 + (u.written ?? 0) + u.out * 5)
+const sum = u => u.in + (u.cached ?? 0) + (u.written ?? 0) + u.out
+// The part of what was read that the cache supplied: never above 100 %.
+const cacheShare = u => { const read = u.in + (u.cached ?? 0) + (u.written ?? 0); return read > 0 ? Math.round(100 * (u.cached ?? 0) / read) : null }
+const spent = u => `${short(sum(u))} tokens (${short(u.in)} fresh${u.cached ? `, ${short(u.cached)} cached` : ''}${u.written ? `, ${short(u.written)} written to the cache` : ''} · ${short(u.out)} output)`
+const mixOf = u => [['cache reads', Math.round((u.cached ?? 0) * 0.1)], ['fresh input', u.in], ['cache written', u.written ?? 0], ['output', u.out * 5]].map(([name, n], i) => [name, n, i]).filter(([, n]) => n > 0)
+// </usage-math>
 // What an agent is doing, told from the last command or file access it reported.
 const DOING = [[/hive_check/, 'checking'], [/hive_done/, 'delivering'], [/(hive|forum)_(wait|listen|next)/, 'waiting for work'], [/(hive|forum)_/, 'talking'],
   [/^(read|grep|glob|list|ls)/i, 'reading'], [/^(write|edit|apply|file)/i, 'editing'], [/(bash|shell|exec|command)/i, 'running a command'], [/(search|fetch|web)/i, 'searching']]
@@ -618,12 +624,12 @@ function renderStats() {
   const used = total([lead, workers])
   const tasks = Object.values(state.hives ?? {}).flatMap(h => h.tasks)
   $('summary').replaceChildren(...(sum(used) ? [
-    tile(short(cost(used)), 'weighted cost', 'In fresh input tokens: a cache read counts 0.1, a written token 5. Approximate. The orchestrator’s cache reads are not separated.'),
-    tile(short(sum(used)), 'raw tokens'),
-    tile(used.in ? `${Math.round(100 * used.cached / used.in)} %` : '—', 'from cache'),
+    tile(short(cost(used)), 'weighted cost', 'The engine’s weights: fresh input 1, cache read 0.1, written to the cache 1, output 5. The same number the budget counts.'),
+    tile(short(sum(used)), 'raw tokens', 'Fresh input, cache reads, cache writes and output together.'),
+    tile(cacheShare(used) === null ? '—' : `${cacheShare(used)} %`, 'from cache', 'The share of what was read that the cache supplied.'),
     ...(tasks.length ? [tile(`${tasks.filter(t => t.status === 'done').length}/${tasks.length}`, 'tasks verified'), tile(short(Math.round(cost(used) / Math.max(tasks.filter(t => t.status === 'done').length, 1))), 'cost per task')] : []),
     ...(warned ? [tile(`${warned}`, 'over budget')] : [])] : []))
-  $('mix').replaceChildren(...[sum(used) ? panel('Where the cost goes', stack([['cache reads', Math.round(used.cached * 0.1)], ['fresh input', used.in - used.cached], ['written', used.out * 5]])) : null].filter(Boolean))
+  $('mix').replaceChildren(...[sum(used) ? panel('Where the cost goes', stack(mixOf(used))) : null].filter(Boolean))
   $('activity').replaceChildren(...[...activity(requests), shared(agents)].filter(Boolean))
   const project = state.projectUsage ?? { modes: [], models: [] }
   $('projectStats').replaceChildren(...[
@@ -640,13 +646,14 @@ function activity(requests) {
       ['questions to the queen', traces.ask ?? 0], ['her decisions', traces.decision ?? 0]]),
     el('table', { className: 'tasks' }, el('tr', {}, ...['Need', 'Level', 'Author', 'Checked by', 'Rejected', 'State'].map(c => el('th', { textContent: c }))),
       ...tasks.map(t => el('tr', { title: t.title }, ...[t.id, t.level ?? 'medium', t.author ?? '—', t.checker ?? '—', `${t.rejected}`, t.status].map(c => el('td', { textContent: c })))))))
-  const threads = new Set(requests.map(r => r.squadThread).filter(Boolean))
-  const teams = [...threads].map(id => {
-    const messages = (state.session?.messages ?? []).filter(m => m.who === 'agent' && m.thread === id)
+  // One panel for the Team missions of the conversation, counting the messages the engine recorded for them (whatever their thread is called).
+  const squads = new Set(requests.filter(r => r.mode === 'squad').map(r => r.mission))
+  const teams = squads.size ? (() => {
+    const messages = (state.session?.messages ?? []).filter(m => m.who === 'agent' && squads.has(m.mission))
     const of = (...types) => messages.filter(m => types.includes(m.type)).length
-    return panel('Team activity', counts([['messages', messages.length], ['proposals', of('PROPOSAL')], ['objections', of('OBJECTION')], ['questions', of('QUESTION')],
-      ['decisions', of('DECISION')], ['blocked', of('BLOCKED')], ['corrections', of('BLAME')], ['praise', of('PRAISE')]]))
-  })
+    return [panel('Team activity', counts([['messages', messages.length], ['requests', of('TASK')], ['information', of('INFO')], ['proposals', of('PROPOSAL')], ['objections', of('OBJECTION')], ['questions', of('QUESTION')],
+      ['decisions', of('DECISION')], ['blocked', of('BLOCKED')]]))]
+  })() : []
   const delegated = requests.filter(r => r.mode === 'subagents').flatMap(r => r.agents)
   const solo = requests.filter(r => r.mode === 'agent')
   return [...hives, ...teams,
@@ -659,8 +666,8 @@ const panel = (title, ...content) => el('article', { className: 'team chart' }, 
 const sized = (node, property, share) => { node.style[property] = `${Math.max(share * 100, 1)}%`; return node }
 function stack(parts) {
   const all = parts.reduce((n, [, v]) => n + v, 0) || 1
-  return el('div', {}, el('div', { className: 'stack' }, ...parts.map(([, v], i) => sized(el('i', { className: `s${i}` }), 'width', v / all))),
-    el('div', { className: 'legend' }, ...parts.map(([name, v], i) => el('span', {}, el('i', { className: `s${i}` }), `${name} ${short(v)} (${Math.round(100 * v / all)} %)`))))
+  return el('div', {}, el('div', { className: 'stack' }, ...parts.map(([, v, k], i) => sized(el('i', { className: `s${k ?? i}` }), 'width', v / all))),
+    el('div', { className: 'legend' }, ...parts.map(([name, v, k], i) => el('span', {}, el('i', { className: `s${k ?? i}` }), `${name} ${short(v)} (${Math.round(100 * v / all)} %)`))))
 }
 const bars = rows => {
   const top = Math.max(...rows.map(r => r[1]), 1)

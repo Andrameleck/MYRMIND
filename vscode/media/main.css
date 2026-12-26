@@ -419,7 +419,7 @@ body.vscode-light .mark .inkline { stroke: var(--ink); }
 .stack i { display: block; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; }
 .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
-.s0 { background: var(--gold); opacity: .4; } .s1 { background: var(--gold); } .s2 { background: #e0b04f; }
+.s0 { background: var(--gold); opacity: .4; } .s1 { background: var(--gold); } .s2 { background: #e0b04f; } .s3 { background: var(--gold); opacity: .7; }
 .meter + .meter { margin-top: 10px; }
 .meter .line { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; }
 .meter .grow { flex: 1; }

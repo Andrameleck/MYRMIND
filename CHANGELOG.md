@@ -2,6 +2,11 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.6
+- Onglet Statistiques (#120) : les quatre parts d'un usage (entrée fraîche, lecture du cache, **écriture du cache**, sortie) sont désormais traitées comme disjointes, comme le moteur les fournit. Avant, le panneau soustrayait le cache de l'entrée fraîche : « fresh input » négatif, « from cache » jusqu'à plusieurs milliers de %, et l'écriture du cache (17 000 à 25 000 jetons par appel du client Claude) n'était pas comptée. Le coût pondéré affiché est maintenant celui que compte le budget (entrée 1, lecture 0,1, écriture 1, sortie 5) ; « raw tokens » compte les quatre parts ; la part du cache ne dépasse jamais 100 %.
+- « Team activity » : un seul panneau pour les missions Team de la conversation, qui compte les messages enregistrés par le moteur (le filtre cherchait un nom de fil que le moteur n'emploie jamais, d'où des compteurs à 0 et un panneau par mission). Compteurs ajoutés : demandes, informations ; retirés : corrections et éloges, que le moteur ne produit plus.
+- Le moteur transmet en plus `written` (écriture du cache) par agent et par ligne du journal. Aucun changement de schéma ni de formalisme.
+
 ## 0.6.5
 - Réglages (#118) : un fournisseur Codex ou Claude créé dans les réglages reçoit désormais par défaut la **connexion propre à MYRMIND** (`~/.local/share/myrmind/codex-home`, `~/.local/share/myrmind/claude-config`) au lieu de la connexion de tous les jours (`~/.codex`, `~/.claude`), que le moteur écarte volontairement. Avant, tous les modèles du fournisseur étaient écartés et la mission échouait avec « no access to a model is declared ».
 - Quand aucun accès n'est disponible parce que des modèles ont été écartés, l'erreur du moteur nomme chaque modèle écarté et la raison.

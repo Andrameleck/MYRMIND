@@ -2,6 +2,11 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.5
+- Réglages (#118) : un fournisseur Codex ou Claude créé dans les réglages reçoit désormais par défaut la **connexion propre à MYRMIND** (`~/.local/share/myrmind/codex-home`, `~/.local/share/myrmind/claude-config`) au lieu de la connexion de tous les jours (`~/.codex`, `~/.claude`), que le moteur écarte volontairement. Avant, tous les modèles du fournisseur étaient écartés et la mission échouait avec « no access to a model is declared ».
+- Quand aucun accès n'est disponible parce que des modèles ont été écartés, l'erreur du moteur nomme chaque modèle écarté et la raison.
+- Aucune configuration existante n'est modifiée par la mise à jour ; aucun changement de schéma ; formalismes inchangés.
+
 ## 0.6.4
 - Interactions de reprise plus sûres et plus rapides (#113, première tranche ; #113 n'est pas close) : le bouton « Resume this mission » change de libellé (« Resuming… ») **au clic même**, avant toute réponse de l'hôte ; il est **désactivé et ignore les clics pendant 0,6 s** après l'affichage d'une conversation, pour qu'un clic visant ce qui se trouvait sous le pointeur un instant plus tôt (liste de l'historique, carte qui se déplace) ne puisse pas démarrer une mission (aucune boîte de confirmation).
 - Latence : l'ouverture d'une conversation depuis l'historique ne fait plus deux instantanés complets, et les appels au moteur indépendants d'un instantané sont lancés ensemble. Mesuré au harnais (vrai moteur, données jetables, 3 séries) : 3,7–3,9 s → 2,2–2,8 s ; 6,95 s → 2,2 s pour la première ouverture de B. Valeurs dépendantes de la machine et des données ; **non mesurées dans le vrai VS Code**.

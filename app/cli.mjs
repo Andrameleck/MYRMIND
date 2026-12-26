@@ -26,7 +26,13 @@ function told(e) {
 /** A mission, with what the person added to it: the conversation it follows, the files attached. The accesses come from the
  *  user's configuration unless the caller names them. */
 async function run(request) {
-  const declared = request.accesses?.length ? request.accesses : accessesOf(loadConfig() ?? { providers: [], models: [], permissions: 'project' }).accesses
+  let declared = request.accesses
+  if (!declared?.length) {
+    const found = accessesOf(loadConfig() ?? { providers: [], models: [], permissions: 'project' })
+    declared = found.accesses
+    // Say why, when models are configured but none is offered: "no access declared" alone sends the person looking in the wrong place.
+    if (!declared.length && found.skipped.length) throw new Error(`no access to a model is available; set aside: ${found.skipped.map(s => `${s.id} (${s.why})`).join('; ')}`)
+  }
   // The model chosen by hand is tried first: a preference, not a fence (the routing policy decides what happens when it is used up).
   const accesses = request.preferred && declared.some(a => a.id === request.preferred) ? [declared.find(a => a.id === request.preferred), ...declared.filter(a => a.id !== request.preferred)] : declared
   const { workspace, conversation, attach } = request

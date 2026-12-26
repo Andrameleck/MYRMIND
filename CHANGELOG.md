@@ -2,6 +2,11 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.10
+- Identifiants (#132, critère (g) de #61) : sous « Kind of access », le **risque connu sur l'identifiant du client** (texte unique de `vscode/permission-levels.json`, déjà montré dans le consentement) s'affiche dès qu'un client peut utiliser ses outils : Hybrid ou Native choisi, ou Automatic sous un niveau qui les autorise. Il ne s'affiche pas en Managed ni au niveau le plus étroit. Aucune affirmation d'isolation.
+- Le refus quand la protection annoncée manque existait déjà (Linux avec bubblewrap exigé, version de Codex vérifiée, test `test-permission-texts.mjs`) ; rien n'y est changé.
+- Aucun changement du moteur, du schéma ni des formalismes.
+
 ## 0.6.9
 - Identifiants (#131, critères (e) et (f) de #61) : **le client Claude ne laisse plus de copie de l'identifiant dans ses sessions conservées** (`clients/<projet>/<agent>/config`). L'identifiant est prêté pour la durée d'un appel (`adapters/login-loan.mjs`) et la copie est retirée à la fin, y compris sur échec ; seules les sessions restent. Un jeton renouvelé par le client est reporté dans le dossier de connexion de MYRMIND, sauf s'il a été modifié entre-temps, s'il est vide ou invalide, ou s'il s'agit de la connexion de tous les jours. Une copie laissée par un appel interrompu est reprise au prochain appel.
 - **Les copies déjà présentes ne sont ni touchées ni supprimées** : elles sont utilisées comme avant. Deux opérations du moteur, sur demande seulement : `logins.legacy` (liste par nom, taille et date, sans lire le contenu) et `logins.setAside` (déplace une copie vers `~/.local/share/myrmind/set-aside/`, sans la supprimer). Pas encore d'interface dans le panneau.

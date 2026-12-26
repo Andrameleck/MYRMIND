@@ -55,3 +55,6 @@ Fausses clés plantées dans l'environnement, un fichier du projet, ce que dit u
 
 **Classe descriptive.** Elle s'applique aux chaînes (et listes de chaînes) sous la clé descriptive, pas aux données structurelles d'un objet qu'elle contient : leurs champs retombent en structurel, donc refusés plutôt qu'altérés.
 Limite : deux livraisons de rapport qui ne diffèrent que par la valeur du secret ont la même empreinte.
+
+## Identifiants des clients (#131, version 0.6.9)
+L'identifiant du client Claude est **prêté** pour la durée d'un appel (`adapters/login-loan.mjs`) : copie dans le dossier de configuration du client, retirée à la fin de l'appel même en cas d'échec ; seules les sessions sont conservées dans `clients/`. Un jeton renouvelé est reporté dans le dossier de connexion de MYRMIND (jamais dans la connexion de tous les jours). Les copies laissées par les versions antérieures ne sont ni lues, ni modifiées, ni supprimées : `logins.legacy` les liste, `logins.setAside` en déplace une sur demande. Limites : seul `.credentials.json` est retiré ; le prêt n'isole pas l'identifiant des commandes du modèle pendant l'appel (voir `docs/idees/securite-identifiants-18-61-note-conception-commune.md`).

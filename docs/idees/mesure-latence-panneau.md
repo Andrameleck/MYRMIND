@@ -1,6 +1,6 @@
 # Mesure de la latence du panneau (#113, axe 2) — 26 décembre 2026
 
-Diagnostic seul : aucune correction n'est faite ici. Outil : `scripts/visual-harness/latency.mjs` (vrai code du panneau, vrai processus moteur, fournisseur factice, données jetables, aucun appel réel). Machine : Intel Core Ultra 7 165H, 22 cœurs logiques, Node 22.22.1, charge machine faible pendant la mesure. 5 répétitions par action (la première est dite « à froid »).
+Diagnostic (puis, section « Après la tranche 2 », mesure de la correction 0.6.7). Outil : `scripts/visual-harness/latency.mjs` (vrai code du panneau, vrai processus moteur, fournisseur factice, données jetables, aucun appel réel). Machine : Intel Core Ultra 7 165H, 22 cœurs logiques, Node 22.22.1, charge machine faible pendant la mesure. 5 répétitions par action (la première est dite « à froid »).
 
 ## Référence
 - `node -e 0` : 127 ms. Une requête moteur isolée (`config.get`) : 277 ms. Chaque appel au moteur est un **processus Node distinct**.
@@ -31,3 +31,14 @@ La suppression d'une conversation fait en plus : un `storage` d'abord (la boîte
 
 ## Limites
 Fournisseur factice ; conversations de 1 et 2 missions seulement (pas de grosses conversations) ; machine locale en SSH non mesurée ; les 25,4 s de la reprise de mission ne sont pas expliqués par ces chiffres et restent à instrumenter (moteur de reprise, pas panneau).
+
+## Après la tranche 2 (0.6.7), mêmes mesures
+| Action | Avant (premier retour visible) | Après | Processus moteur avant → après |
+|---|---|---|---|
+| Option (`lean`) / niveau inchangé, 1 mission | 2,87 s | **0,57 s** (confirmation moteur ~1,4 s) | 10 → 3 |
+| Option, 2 missions | 3,00 s | **0,58 s** | 11 → 3 |
+| Suppression d'une conversation | 4,90 s | **0,16 s** (carte retirée) ; reconstruction ~2,1 s | 17 → 6 |
+
+Changements : option affichée tout de suite (sauf niveau de permission, affiché une fois enregistré) ; reconstruction partielle de l'état après un réglage ; mise en cache des appels qui changent rarement (présélections, compétences, emplacement et état du stockage) ; suppression sans instantané complet ; un réglage n'efface plus les catalogues de modèles.
+
+Reste (non fait) : la confirmation d'une option coûte encore 3 processus en série (`config.get`, `config.save`, `config.get`), ~1,4 s ; l'ouverture d'une conversation (~2,5 s) et la reprise de mission (25,4 s) ; un moteur persistant (un processus pour tous les appels) supprimerait l'essentiel, mais touche l'architecture du moteur et exige une note préalable.

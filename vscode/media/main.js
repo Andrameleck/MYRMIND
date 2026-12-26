@@ -715,13 +715,13 @@ function renderHistory() {
       el('div', { className: 'dim hm', textContent: `${st.requests.length} mission${st.requests.length > 1 ? 's' : ''} · ${short(tok)} tokens` }),
       el('div', { className: 'row' }, el('button', { className: 'alt', textContent: 'Open', onclick: () => closeHistory() }))))
   }
-  ;(state.history ?? []).forEach((h, i) => cards.push(el('article', { className: 'hist' },
+  ;(state.history ?? []).forEach((h, i) => { if (!h.removing) cards.push(el('article', { className: 'hist' },
     el('div', { className: 'ht' }, el('b', { textContent: h.title }), el('span', { className: 'dim when', textContent: when(h.at) })),
     el('div', { className: 'dim hm', textContent: `${h.missions} mission${h.missions > 1 ? 's' : ''}${h.squads.length ? ` · ${h.squads.join(', ')}` : ''} · ${short(h.tokens)} tokens` }),
     el('div', { className: 'row' },
       el('button', { className: 'alt', textContent: 'View', onclick: () => vscode.postMessage({ type: 'historyView', index: i }) }),
       el('button', { className: 'alt', textContent: 'Resume', disabled: state.busy, onclick: () => vscode.postMessage({ type: 'historyResume', index: i }) }),
-      el('button', { className: 'ghost', textContent: '✕', title: 'Delete', onclick: () => vscode.postMessage({ type: 'historyDelete', index: i }) })))))
+      el('button', { className: 'ghost', textContent: '✕', title: 'Delete', onclick: () => vscode.postMessage({ type: 'historyDelete', index: i }) })))) })
   $('historyList').replaceChildren(...(cards.length ? cards : [el('p', { className: 'dim empty', textContent: 'Nothing archived yet. A conversation is archived when you start a new one (＋).' })]))
   $('chatTitle').textContent = st?.messages.find(m => m.who === 'user')?.text.slice(0, 60) ?? 'New conversation'
   $('histBtn').classList.toggle('on', !$('historyPanel').hidden)
@@ -1048,6 +1048,9 @@ window.addEventListener('message', ({ data }) => {
   if (data.type === 'models') return receiveModels(data)
   if (data.type === 'attached') { files = [...new Set([...files, ...data.files])]; return showFiles() }
   if (data.type === 'policy') return setPolicy(data.text)
+  if (data.type === 'saved' && data.light) return   // an option changed: the state that follows is enough
+  // the card is hidden, not taken out of the list: the indices the host holds stay valid until the state that follows replaces the list
+  if (data.type === 'historyRemoved') { for (const c of state.history ?? []) if (c.id === data.id) c.removing = true; return renderHistory() }
   if (data.type === 'saved') {
     for (const p of draft?.providers ?? []) delete p.key
     catalogs.clear() // a server that refused without a key may answer now

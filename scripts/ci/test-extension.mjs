@@ -150,6 +150,27 @@ test('the view: the extension activates, the page asks, and the engine answers (
     assert.deepEqual([o.agent, o.mode, o.routing, o.modality], ['m1', 'squad', 'fixed', 'managed'])
     await send({ type: 'workers', workers: { m1: false } })
     assert.equal(last('state').config.agents[0].disabled, true)
+    // #113: an option is shown at once (before it is saved), confirmed by the state that follows the save; the whole page is not rebuilt for it
+    {
+      const mark = posted.length
+      await send({ type: 'lean', on: true })
+      const seen = posted.slice(mark)
+      const savedAt = seen.findIndex(m => m.type === 'saved')
+      const firstShown = seen.findIndex(m => m.type === 'state' && m.config?.orchestrator?.lean === true)
+      assert.ok(firstShown >= 0 && savedAt >= 0 && firstShown < savedAt, 'the option is shown before the save is confirmed')
+      assert.equal(seen.find(m => m.type === 'saved').light, true, 'an option does not clear the page\'s model catalogues')
+      assert.equal(last('state').config.orchestrator.lean, true)
+      assert.equal(JSON.parse(readFileSync(join(home, 'cfg', 'config.json'), 'utf8')).orchestrator.lean, true, 'and it is stored')
+      // a permission level is never shown before it is saved (raised with consent, then lowered: no state shows the new level ahead of the save)
+      warnings.push('Allow'); await send({ type: 'permissions', level: 'auto' })
+      assert.equal(last('state').permissions, 'auto')
+      const m2 = posted.length
+      await send({ type: 'permissions', level: 'project' })
+      const after = posted.slice(m2)
+      const saved2 = after.findIndex(m => m.type === 'saved')
+      const shownLow = after.findIndex(m => m.type === 'state' && m.permissions === 'project')
+      assert.ok(saved2 >= 0 && shownLow > saved2, `the level appears once saved: ${JSON.stringify(after.map(m => m.type + (m.permissions ? ':' + m.permissions : '')))}`)
+    }
     await send({ type: 'storage', action: 'authorise', args: { choice: 'project' } })
     // a conversation, as the page reads it: what was asked, what came back, the request with its agents and consumption
     const srv = http.createServer((req, res) => {

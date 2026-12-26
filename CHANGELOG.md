@@ -2,6 +2,12 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.7
+- Réactivité du panneau (#113, deuxième tranche ; #113 n'est pas close). Mesuré au harnais (vrai moteur, fournisseur factice, voir `docs/idees/mesure-latence-panneau.md`) : **activer une option : 2,9 s → 0,57 s** avant que l'option soit affichée (la confirmation du moteur suit à ~1,4 s), **supprimer une conversation : 4,9 s → 0,16 s** avant que la carte disparaisse. Processus moteur par action : 10–11 → 3 (option), 17 → 6 (suppression).
+- Comment : l'option est affichée tout de suite avec ce qui va être enregistré, puis remplacée par la réponse du moteur (une erreur d'enregistrement remet l'état réel) ; **jamais pour le niveau de permission** : un niveau affiché est un niveau en vigueur, il n'apparaît qu'une fois enregistré. Après un réglage, seule la partie de l'état décidée par la configuration est reconstruite (pas l'historique ni les missions). Ce qui change rarement (présélections, compétences, emplacement et état du stockage) n'est plus redemandé au moteur à chaque action. La suppression n'attend plus un instantané complet pour retrouver la carte ; la carte quitte la page dès la confirmation.
+- Un réglage n'efface plus les catalogues de modèles de la page (ce qui relançait une interrogation du fournisseur à chaque option).
+- Aucun changement de schéma, de formalisme ni du moteur.
+
 ## 0.6.6
 - Onglet Statistiques (#120) : les quatre parts d'un usage (entrée fraîche, lecture du cache, **écriture du cache**, sortie) sont désormais traitées comme disjointes, comme le moteur les fournit. Avant, le panneau soustrayait le cache de l'entrée fraîche : « fresh input » négatif, « from cache » jusqu'à plusieurs milliers de %, et l'écriture du cache (17 000 à 25 000 jetons par appel du client Claude) n'était pas comptée. Le coût pondéré affiché est maintenant celui que compte le budget (entrée 1, lecture 0,1, écriture 1, sortie 5) ; « raw tokens » compte les quatre parts ; la part du cache ne dépasse jamais 100 %.
 - « Team activity » : un seul panneau pour les missions Team de la conversation, qui compte les messages enregistrés par le moteur (le filtre cherchait un nom de fil que le moteur n'emploie jamais, d'où des compteurs à 0 et un panneau par mission). Compteurs ajoutés : demandes, informations ; retirés : corrections et éloges, que le moteur ne produit plus.

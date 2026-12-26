@@ -38,7 +38,7 @@ try {
     const calls0 = h.engineCalls.length, posted0 = h.posted.length, t0 = Date.now()
     let firstState = null, seen = posted0
     await post(message)
-    const stamp = setInterval(() => { for (; seen < h.posted.length; seen++) if (String(h.posted[seen]).startsWith('state') && firstState === null) firstState = Date.now() }, 2)
+    const stamp = setInterval(() => { for (; seen < h.posted.length; seen++) if (/^(state|historyRemoved)/.test(String(h.posted[seen])) && firstState === null) firstState = Date.now() }, 2)
     let quietSince = Date.now(), n = h.engineCalls.length
     while (Date.now() - quietSince < 600 && Date.now() - t0 < 60000) { await sleep(25); const now = h.engineCalls.length; const open = h.engineCalls.slice(calls0).some(c => c.ended === null); if (now !== n || open || firstState === null) { n = now; quietSince = Date.now() } }
     clearInterval(stamp)

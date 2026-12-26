@@ -929,7 +929,7 @@ function providerCard(p) {
   const current = p.type !== 'openai' ? p.type ?? '' : (presets.find(t => t.baseURL && t.baseURL === p.baseURL)?.id ?? 'custom')
   const type = el('label', {}, 'Type', el('select', { onchange: e => {
     const v = e.target.value
-    if (v === 'claude' || v === 'codex') { p.type = v; delete p.baseURL; delete p.apiKeyEnv; delete p.api; p.configDir ||= v === 'codex' ? '~/.codex' : '~/.claude'; p.id ||= v }
+    if (v === 'claude' || v === 'codex') { p.type = v; delete p.baseURL; delete p.apiKeyEnv; delete p.api; p.configDir ||= v === 'codex' ? '~/.local/share/myrmind/codex-home' : '~/.local/share/myrmind/claude-config'; p.id ||= v }
     else {
       const t = presets.find(x => x.id === v)
       p.type = 'openai'; delete p.configDir

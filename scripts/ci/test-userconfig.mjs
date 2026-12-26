@@ -309,3 +309,24 @@ test('a session the client no longer has starts again once, without failing the 
   const other = await run(make('exit 1: something else'))
   assert.equal(other.done.status, 'error'); assert.deepEqual(seen, ['resume'], 'one attempt only')
 })
+
+test('a provider created in the settings is never set aside by default, and when models are set aside the engine says why', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const main = readFileSync(join(import.meta.dirname, '..', '..', 'vscode', 'media', 'main.js'), 'utf8')
+  const line = main.split('\n').find(l => l.includes('p.configDir ||='))
+  assert.ok(line, 'the settings fill in a default account folder')
+  assert.doesNotMatch(line, /'~\/\.(codex|claude)'/, 'the default is MYRMIND\'s own login, never the everyday one')
+  for (const dir of [...line.matchAll(/'(~\/[^']+)'/g)].map(m => m[1])) {
+    const out = uc.accessesOf({ providers: [{ id: 'pp', type: 'codex', configDir: dir }], models: [{ id: 'mm', provider: 'pp', model: 'x' }] })
+    assert.equal(out.accesses.length, 1, `${dir} is offered`)
+  }
+  // an everyday login without permission: the run is refused with the reason, not with a bare "no access declared"
+  const cfgHome = mkdtempSync(join(tmpdir(), 'myrmind-user-'))
+  const saved = process.env.MYRMIND_CONFIG_HOME
+  process.env.MYRMIND_CONFIG_HOME = cfgHome
+  uc.save({ version: 1, orchestrator: { agent: 'mm', mode: 'squad' }, permissions: 'project', providers: [{ id: 'pp', type: 'codex', configDir: '~/.codex' }], models: [{ id: 'mm', provider: 'pp', model: 'x' }] })
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', '..', 'app', 'cli.mjs')], { input: JSON.stringify({ op: 'run', workspace: cfgHome, mode: 'agent', objective: 'x' }), encoding: 'utf8', env: { ...process.env, MYRMIND_CONFIG_HOME: cfgHome } })
+  process.env.MYRMIND_CONFIG_HOME = saved
+  assert.match(r.stdout + r.stderr, /every day/, 'the reason is given')
+  assert.match(r.stdout + r.stderr, /mm \(/, 'the model set aside is named')
+})

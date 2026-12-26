@@ -35,8 +35,9 @@ export async function startHost({ repo, workspace, root, theme = 'dark', latency
   const require = createRequire(join(repo, 'vscode', 'panel.js'))
   for (const k of Object.keys(require.cache)) if (k.startsWith(join(repo, 'vscode') + '/')) delete require.cache[k]   // a reopened host gets its own stand-in module and its own state
   // record what the panel asks of the engine (no secret in a run request: it names an access, a mode, a mission)
-  const runRequests = []; const cp = require('child_process'); const spawnOrig = cp.spawn
-  cp.spawn = (...a) => { const c = spawnOrig(...a); if (c.stdin) { const w = c.stdin.write.bind(c.stdin); c.stdin.write = (d, ...r) => { try { const j = JSON.parse(String(d)); if (j.op === 'run') runRequests.push(j) } catch {} return w(d, ...r) } } return c }
+  // every engine call (a process of its own) with its start and end, for the latency diagnosis: the operation name only, never a body
+  const runRequests = [], engineCalls = []; const cp = require('child_process'); const spawnOrig = cp.spawn
+  cp.spawn = (...a) => { const t0 = Date.now(); const c = spawnOrig(...a); const rec = { op: null, spawned: t0, written: null, ended: null }; engineCalls.push(rec); c.on('close', () => { rec.ended = Date.now() }); if (c.stdin) { const w = c.stdin.write.bind(c.stdin); c.stdin.write = (d, ...r) => { try { const j = JSON.parse(String(d)); rec.op = j.op; rec.written = Date.now(); if (j.op === 'run') runRequests.push(j) } catch {} return w(d, ...r) } } return c }
   const memory = require('./memory').create({ engine: () => repo })
   const memento = new Map()
   const context = { extensionUri: U(join(repo, 'vscode')), extension: { packageJSON: JSON.parse(readFileSync(join(repo, 'vscode', 'package.json'), 'utf8')) }, globalStorageUri: U(join(root, 'globalStorage')), workspaceState: { get: (k, d) => memento.get(k) ?? d, update: async (k, v) => void memento.set(k, v) }, subscriptions: [] }
@@ -79,7 +80,7 @@ export async function startHost({ repo, workspace, root, theme = 'dark', latency
 
   const ev = async expression => { const r = await evalIn(`(async () => JSON.stringify(await (${expression})))()`); if (r.type === 'exception') throw new Error(r.exceptionDetails?.text ?? 'page error'); return r.result.type === 'string' ? JSON.parse(r.result.value) : undefined }
   const api = {
-    notes, logs, seenByHost, posted, fromPage, runRequests, panel, ev, setAnswer: a => { answer = a },
+    notes, logs, seenByHost, posted, fromPage, runRequests, engineCalls, panel, ev, setAnswer: a => { answer = a },
     text: sel => ev(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? null`),
     count: sel => ev(`document.querySelectorAll(${JSON.stringify(sel)}).length`),
     click: sel => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) throw new Error('no element: ${sel.replace(/'/g, '')}'); e.click(); return true })()`),

@@ -62,3 +62,19 @@ test('the page takes the levels from the extension: no copy of the names or desc
   assert.match(page, /state\.levels/); assert.match(panel, /permission-levels\.json/)
   for (const l of texts.levels) { assert.ok(!page.includes(l.name) && !panel.includes(l.name), `${l.name} is not repeated in code`); assert.ok(!page.includes(l.description.slice(0, 40))) }
 })
+
+test('the risk on the client\'s login is shown beside the choice of access whenever a client may run its tools, from the one source, and not when it cannot (#132)', () => {
+  const page = read('vscode/media/main.js')
+  const m = page.match(/const toolsMayRun = modality => [^\n]+/)
+  assert.ok(m, 'the rule is in the page')
+  const rule = state => new Function('state', `${m[0]}; return toolsMayRun`)(state)
+  // Hybrid or Native chosen: shown at every level the choice is possible; Automatic: shown only when the level allows tools; Managed: never
+  for (const level of ['project', 'auto', 'full']) {
+    assert.equal(rule({ permissions: level })('hybrid'), true); assert.equal(rule({ permissions: level })('native'), true)
+    assert.equal(rule({ permissions: level })('managed'), false)
+  }
+  assert.equal(rule({ permissions: 'project' })(''), false)
+  assert.equal(rule({ permissions: 'auto' })(''), true); assert.equal(rule({ permissions: 'full' })(''), true)
+  assert.equal(rule({})(undefined), false, 'no level known: the narrowest')
+  assert.match(page, /el\('p', \{ className: 'dim', id: 'toolsRisk', textContent: state\.levels\.limit \}\)/, 'the text is the one of the source, not a copy')
+})

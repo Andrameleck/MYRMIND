@@ -975,8 +975,11 @@ function renderExecution() {
   const o = state.config?.orchestrator ?? {}
   const pick = (list, value, key) => { const s = el('select', {}, ...list.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === (value ?? '') }))); s.onchange = () => vscode.postMessage({ type: 'execution', [key]: s.value }); return s }
   $('execution').replaceChildren(el('label', { className: 'dim', textContent: 'Choice of model' }), pick(POLICIES, o.routing, 'routing'),
-    el('label', { className: 'dim', textContent: 'Kind of access' }), pick(MODALITIES, o.modality, 'modality'))
+    el('label', { className: 'dim', textContent: 'Kind of access' }), pick(MODALITIES, o.modality, 'modality'),
+    ...(toolsMayRun(o.modality) && state.levels?.limit ? [el('p', { className: 'dim', id: 'toolsRisk', textContent: state.levels.limit })] : []))
 }
+/** True when a client may run its own tools with its login on this machine: Hybrid or Native chosen, or Automatic under a level that allows them. */
+const toolsMayRun = modality => modality === 'hybrid' || modality === 'native' || (!modality && (state.permissions ?? 'project') !== 'project')
 
 function renderMemory() {
   const box = $('memory')

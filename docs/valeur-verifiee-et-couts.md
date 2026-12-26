@@ -54,7 +54,7 @@ Règles inchangées : jamais d'addition de mesures incompatibles ; inconnu ≠ 0
 
 ## 6. Observations de compétence : deux indicateurs distincts
 
-`observed()` renvoie désormais `rawVerdicts` et `rawSuccessRate` (ex-`verdicts`, `success`) : **taux brut** de tous les `competency.observed`, y compris ceux que la règle de l'issue #2 exclut. Ce n'est **pas** le taux des observations admissibles (`observations.counted = 1`), seul utilisé par les estimations. Le taux brut est descriptif et ne doit jamais alimenter l'apprentissage adaptatif (une issue de suivi bloquante précède le routage appris) ; le taux admissible n'est pas calculé par ce module (il demande la base).
+`observed()` renvoie désormais `rawVerdicts` et `rawSuccessRate` (ex-`verdicts`, `success`) : **taux brut** de tous les `competency.observed`, y compris ceux que la règle de l'issue #2 exclut. Ce n'est **pas** le taux des observations admissibles (`observations.counted = 1`), seul utilisé par les estimations. Le taux brut est descriptif et ne doit jamais alimenter l'apprentissage adaptatif (une issue de suivi bloquante précède le routage appris) ; le taux admissible était alors calculé seulement par la base. **Ajout (#16)** : `observed()` renvoie aussi `admissibleVerdicts` et `admissibleSuccessRate` (nul quand aucune observation ne compte, jamais zéro) et `rule` (version de la règle de `core/observations.mjs` qui a décidé), rejoués depuis le seul journal avec la même règle que la projection (`observations.counted`) : même verdict pour chaque observation (test d'équivalence sur un journal vivant et sur un ancien journal). Le taux brut reste descriptif ; l'apprentissage lit `observations.counted = 1` (garde : `scripts/ci/test-learning-readers.mjs`).
 
 ## 7. Limites
 

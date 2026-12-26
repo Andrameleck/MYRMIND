@@ -6,6 +6,7 @@ import { setup } from './core/setup.mjs'
 import { DIMENSIONS, summarise, valueOfTasks } from '../../core/value.mjs'
 import { report, COST_VOCABULARY, COST_CATEGORY, costCategory, weightedTokens, WEIGHT_POLICY, observed } from '../../core/measures.mjs'
 import { WEIGHTS } from '../../core/resources.mjs'
+import { RULE } from '../../core/observations.mjs'
 
 /** A mission in which each task has a different mix of evidence. Reproducible: built through the engine, no path of any machine. */
 function mixed() {
@@ -184,3 +185,26 @@ test('the raw success rate of observed() is named raw: it is not the rate of adm
   assert.equal('success' in o, false, 'the ambiguous name is gone')
 })
 
+
+test('observed() also gives the rate of the ADMISSIBLE observations, replayed from the journal with the rule of core/observations.mjs, and its version (#16)', () => {
+  const obs = (extra, at) => ({ type: 'competency.observed', mission: 'm1', at, payload: { model: 'm', agent: 'a', domain: 'd', ok: true, method: 'test', task: 't', revision: 1, ...extra } })
+  const events = [
+    { type: 'activation.started', at: 0, payload: { activation: 'a0', agent: 'a', task: 't0', action: 'produce', model: 'm' } },
+    { type: 'activation.finished', at: 0.5, payload: { activation: 'a0', outcome: 'ok', usage: { input: 1, output: 1 } } },
+    obs({ method: 'self', task: 't0' }, 1),                                                          // the author's own word: not admissible
+    obs({ task: 't1', proof: 'engine-check' }, 2),                                                   // counted, a success
+    obs({ task: 't1', proof: 'engine-check' }, 3),                                                   // twin of the previous one: not counted
+    obs({ task: 't2', ok: false, origin: 'environment', certainty: 'established' }, 4),            // the environment's fault: not admissible
+    obs({ task: 't3', ok: false, origin: 'product', certainty: 'judged' }, 5),                      // counted, a failure
+    { type: 'check.recorded', mission: 'm1', at: 6, payload: { task: 't4', revision: 1, pass: false, origin: 'product', certainty: 'established' } },
+    obs({ task: 't4', ok: false }, 7),                                                               // an old event without origin: read from the failed check seen before it: counted, a failure
+    obs({ task: 't5', ok: false }, 8),                                                               // an old event, no check: origin unknown, not admissible
+  ]
+  const o = observed(events).m
+  assert.equal(o.rawVerdicts, 7)
+  assert.equal(o.rawSuccessRate, 3 / 7, 'the raw rate counts all of them')
+  assert.equal(o.admissibleVerdicts, 3)
+  assert.equal(o.admissibleSuccessRate, 1 / 3, 'one success of the three that count')
+  assert.equal(o.rule, RULE, 'the version of the rule that decided')
+  assert.equal(observed([events[0], events[1], obs({ method: 'self' }, 1)]).m.admissibleSuccessRate, null, 'nothing admissible: no rate, not zero')
+})

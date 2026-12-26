@@ -14,6 +14,7 @@ import { apply } from '../../core/state.mjs'
 import { migrate } from '../../core/migrate.mjs'
 import { admissibility, judgedOrigin, observations, originOfChecks, proofOf, REASONS, RULE } from '../../core/observations.mjs'
 import { level, directory } from '../../core/competency.mjs'
+import { admissibleVerdicts } from '../../core/measures.mjs'
 import { decide } from '../../core/routing.mjs'
 import { competence } from '../../core/agents.mjs'
 
@@ -268,4 +269,15 @@ test('migrating an older database and rebuilding the same journal give the same 
   assert.deepEqual(view(migrated), expected.map(o => JSON.stringify(o)), 'same rows, same proof, origin, certainty, decision and reason')
   assert.ok(expected.some(o => o.origin === 'environment') && expected.some(o => o.counted && !o.ok), 'the journal had usable diagnoses')
   migrated.close()
+})
+
+test('the admissible rate of the measures (#16) replays the same rule as the projection: the same verdict for every observation, live or from an older journal', () => {
+  const s = cases()
+  for (const [what, events] of [['live journal', s.engine.events()], ['older journal', asBefore(s.engine.events())]]) {
+    const rows = new Map(observations(replay(events)).map(o => [o.seq, o.counted]))
+    const verdicts = admissibleVerdicts(events)
+    const observed = events.filter(e => e.type === 'competency.observed')
+    assert.ok(observed.length > 10 && observed.some(e => verdicts.get(e)) && observed.some(e => !verdicts.get(e)), `${what}: both admitted and excluded observations are exercised`)
+    for (const e of observed) assert.equal(verdicts.get(e), rows.get(e.seq), `${what}: seq ${e.seq} (${e.payload.task})`)
+  }
 })

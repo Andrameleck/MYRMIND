@@ -237,7 +237,7 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     const loaded = new Map(existsSync(sessionFile) ? Object.entries(JSON.parse(readFileSync(sessionFile, 'utf8'))) : [])
     // A session that holds a secret is not usable in this run either: it is left out as it is read.
     const sessions_ = new Map(Object.entries(keepSessions(loaded).kept))
-    const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), record, onEvent,
+    const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), backupRisk: { dir: join(stateDir(workspace), 'backup-risk', mission) }, record, onEvent,
       skills, profiles, fallback: accesses.length > 1 && (routing?.policy ?? 'first') !== 'fixed', sessions: sessions_, saveSessions: () => {
         const { kept, dropped } = keepSessions(sessions_)
         if (dropped) onEvent({ type: 'warning', text: 'a session holds a secret: it is not saved and will not resume' })

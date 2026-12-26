@@ -3,7 +3,7 @@
 // runs the tests in the sandbox and reports what happened. The model has no tool of its own.
 import { trivialCheck } from '../core/checks.mjs'
 import { OPERATIONS, describeFor } from '../core/operations.mjs'
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { snapshot, changes, touched as paths } from '../core/perimeter.mjs'
@@ -11,6 +11,7 @@ import { MODEL_KINDS } from '../core/state.mjs'
 import { testsArgs, run, confined } from './sandbox.mjs'
 import { describeFailure, signature, measure } from '../core/diagnosis.mjs'
 import { keepSessions, scrub } from '../core/secrets.mjs'
+import { analyse as analyseBackup, seedIndex, add as addToIndex } from '../core/backup-risk.mjs'
 import { composition, splitPrompt } from '../core/composition.mjs'
 import { stableOrder, orderOf } from '../core/context-order.mjs'
 import { decide as selectContext, manifest, MIN_CODE_CHARS } from '../core/context-selection.mjs'
@@ -109,12 +110,12 @@ const RULES = 'Write in the language of the user\'s request. Stop when the objec
 const LOST = /no conversation found|no rollout found|session .*(not found|expired|does not exist)|could not (?:resume|find) (?:the )?(?:session|conversation)/i
 
 /**
- * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string,
+ * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string, backupRisk?: {dir: string}|null,
  *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, exec?: typeof run, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(query?: string): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null, fallback?: boolean}} options
  *  fallback: when an access has used up its quota, the others (the ones the user declared and the routing policy allows) may take over; else the mission stops.
  *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
  */
-export function createAgentAdapter({ workspace, backends, test = null, backup, record = () => {}, onEvent = () => {}, exec = run, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null, fallback = false }) {
+export function createAgentAdapter({ workspace, backends, test = null, backup, backupRisk = null, record = () => {}, onEvent = () => {}, exec = run, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null, fallback = false }) {
   const running = new Map()
   const ended = new Set()
   const finished = []
@@ -173,16 +174,36 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, r
     const bad = files.map(f => [f.path, refused(workspace, f.path, call.writeSet)]).filter(([, why]) => why)
     if (bad.length) return { bad: bad.map(([p, why]) => `${p} (${why})`).join(', ') }
     const changes = { created: /** @type {string[]} */ ([]), modified: /** @type {string[]} */ ([]), deleted: [], moved: [] }
+    // The risk index of this activation (issue #18): written AFTER each faithful copy, finalised only once every copy of the activation has been treated. Its failure never touches a copy.
+    const riskDir = backupRisk?.dir
+    const riskFile = riskDir ? join(riskDir, `${call.activation}.json`) : null
+    // a replay of this activation continues the index already there (never finalised by the replay alone); one that cannot be read starts the new index as incomplete
+    let risk = backup && riskDir && riskFile ? seedIndex(existsSync(riskFile) ? (() => { try { return readFileSync(riskFile, 'utf8') } catch { return '' } })() : null, posix.basename(riskDir), call.activation) : null
+    let copied = 0
+    const writeRisk = (/** @type {boolean} */ finalised) => {
+      if (!risk || (finalised && copied === 0)) return
+      try {
+        const dir = String(riskDir); mkdirSync(dir, { recursive: true, mode: 0o700 })
+        const file = String(riskFile), tmp = `${file}.tmp`
+        writeFileSync(tmp, JSON.stringify({ ...risk, finalised }, null, 1) + '\n', { mode: 0o600 }); renameSync(tmp, file)
+      } catch (e) { risk = null; record(`${call.activation}-backup-risk.txt`, `the risk index could not be written (${/** @type {any} */ (e).code ?? 'error'}); the copies are intact`) }
+    }
     for (const { path, content } of files) {
       const at = join(workspace, path)
       const before = existsSync(at) ? readFileSync(at) : null
       if (before?.toString('utf8') === content) continue
       // The text replaced is kept, so that a delivery can be undone.
-      if (before !== null && backup) { const to = join(backup, call.activation, path); mkdirSync(posix.dirname(to), { recursive: true, mode: 0o700 }); writeFileSync(to, before, { mode: 0o600 }) }
+      if (before !== null && backup) {
+        const to = join(backup, call.activation, path); mkdirSync(posix.dirname(to), { recursive: true, mode: 0o700 }); writeFileSync(to, before, { mode: 0o600 })
+        // analysed from the bytes already in memory, AFTER the faithful copy exists; whatever happens here, the copy stays as it is
+        copied++
+        if (risk) { try { risk = addToIndex(risk, analyseBackup(before)) } catch { risk = null }; writeRisk(false) }
+      }
       mkdirSync(posix.dirname(at), { recursive: true })
       writeFileSync(at, content)
       changes[before === null ? 'created' : 'modified'].push(path)
     }
+    writeRisk(true)
     written.set(call.activation, changes)
     return { changes }
   }

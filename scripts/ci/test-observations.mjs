@@ -120,9 +120,15 @@ test('an estimate of competence is made of the admissible observations only', ()
   // A failure of the product does lower it.
   only.verdict('t5', 'engine', 'test', 'fail', [failed('product')])
   assert.ok(level(only.s.engine.db, agent, 'hydrology') < 0.8)
-  // The routing policy reads the same admissible set.
-  const resources = [{ id: 'x', model: 'x', provider: 'p', access: 'local', adapter: 'scripted', capabilities: [], contextWindow: 100000, maxParallel: 2, quality: 0.8 }]
-  assert.ok(resources.length && typeof decide === 'function')
+  // The routing policy reads the same admissible set (issue #16): of the five failures of model x above, only the last one counts. The adaptive policy therefore weighs ONE observation
+  // (prior of weight 4 on 0.5, so 2 / 5), not the five that a rate over every observation of the model (what measures.observed() calls raw) would have used (2 / 9).
+  const resource = id => ({ id, model: id, provider: 'p', access: 'local', adapter: 'scripted', capabilities: [], contextWindow: 100000, maxParallel: 2, quality: 0.5 })
+  const qualityOf = id => decide(only.s.engine.db, Object.create(only.s.engine.view('m'), { params: { value: { routing: { policy: 'adaptive' }, resources: [resource('x'), resource('y')] } } }), { task: 't6', agent: 'a', estimate: 100 }).candidates.find(c => c.resource === id).terms.quality
+  const rows = only.s.engine.db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(counted), 0) AS counted FROM observations WHERE model = 'x' AND domain = 'hydrology'").get()
+  assert.deepEqual([Number(rows.n), Number(rows.counted)], [5, 1], 'five observations exist, one counts')
+  assert.equal(qualityOf('x'), (4 * 0.5 + 0) / (4 + 1), 'the routing quality of x is made of the one admissible observation')
+  assert.notEqual(qualityOf('x'), (4 * 0.5 + 0) / (4 + 5), 'it is not made of every observation')
+  assert.equal(qualityOf('y'), 0.5, 'a resource without observation stays at its prior')
 })
 
 test('the observations that do not count stay consultable in the directory of the team, by reason', () => {

@@ -22,3 +22,17 @@ Un test ne doit être ni désactivé ni assoupli pour masquer un échec. Ceux-ci
 **Suite (issue #37)** : la caractérisation de la vivacité avec un temps de production (arrêts prématurés de 31 à 63 % des missions à un seul agent, tous résolus par plus de patience) est dans [connaissance/vivacite-hive.md](connaissance/vivacite-hive.md).
 
 **Corrigé en 0.5.6 (issue #37)** : la patience du runtime est dimensionnée sur les occasions d'agir (époques) et non plus sur 40 tours de boucle ; `test-hive-slots.mjs` conserve sa table historique et exige désormais le succès aux quatre mêmes créneaux et sur 30 créneaux consécutifs. Les taux de la caractérisation (31 à 63 %) sont rectifiés dans [connaissance/vivacite-hive.md](connaissance/vivacite-hive.md) : 6 à 19 % avec des départs indépendants. Les tests fonctionnels continuent d'utiliser l'horloge déterministe de `scripts/ci/core/clock.mjs`, qui est maintenant une horloge virtuelle (le runtime la fait avancer quand il attend).
+
+## Tests de livraison : l'ordre des tentatives dépendait d'une égalité de secondes (résolu, #111)
+
+- **Observé** : une exécution du job `core` de la CI (PR #107) a échoué sur un test de `test-deliver-procedure.mjs`, sans reproduction locale.
+- **Cause établie** : le registre date ses enregistrements à la seconde ; deux appels de `deliver.sh` lancés dans la même seconde avaient la même date, et « la dernière tentative » se décidait sur une égalité.
+- **Correction** (test seulement, aucune version) : l'aide `deliver()` attend que chaque appel commence dans une seconde postérieure à la fin du précédent. Rien n'a été assoupli ; le comportement du registre (« en cas d'égalité, la pire l'emporte ») est inchangé.
+
+## Dossiers temporaires des tests laissés dans `/tmp` (résolu le 26 décembre 2026)
+
+- **Observé** : plusieurs centaines de dossiers `myrmind-*` (`myrmind-isolated-*`, `myrmind-slot-*`, `myrmind-select-*`, etc.) s'accumulaient dans le dossier temporaire du système après des exécutions de la suite ; 3 fichiers de test laissaient 24 dossiers.
+- **Cause** : `scripts/ci/core/isolate.mjs` créait un dossier par processus sans jamais le supprimer, et beaucoup de tests créaient leurs propres dossiers avec `mkdtempSync(tmpdir())` sans nettoyage.
+- **Correction** (test seulement) : `isolate.mjs` place `TMPDIR` (`TEMP`, `TMP`) **à l'intérieur** de son dossier et le supprime à la fin du processus, y compris après une erreur ou une interruption par SIGINT ou SIGTERM ; il ne supprime que son propre dossier, enfant direct du dossier temporaire du système. 3 fichiers : 0 dossier laissé.
+- **Limite** : un SIGKILL ou une coupure de courant ne peut pas être traité ; le dossier correspondant reste, et c'est le seul à retirer à la main (ceux des exécutions antérieures à la correction aussi).
+

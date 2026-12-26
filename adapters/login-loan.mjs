@@ -37,7 +37,7 @@ export function giveBack(loan) {
     const unchanged = loan.orphan
       ? current !== null && copy !== null && statSync(file).mtimeMs > statSync(source).mtimeMs
       : (current === null && loan.before === null) || (current !== null && loan.before !== null && current.equals(loan.before))
-    if (usable(copy) && unchanged && !(current && current.equals(copy)) && !everyday(loan.loginDir)) {
+    if (copy !== null && usable(copy) && unchanged && !(current && current.equals(copy)) && !everyday(loan.loginDir)) {
       const tmp = `${source}.${process.pid}.tmp`
       writeFileSync(tmp, copy, { mode: 0o600 }); chmodSync(tmp, 0o600); renameSync(tmp, source)
       returned = true

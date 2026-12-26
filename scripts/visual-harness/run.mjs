@@ -63,12 +63,14 @@ if (!args.includes('--controls')) { const r = await runGroups(repo, names); if (
 
 // Negative controls: each injects ONE regression into a throwaway copy of the committed sources and expects the named scenario to fail.
 const controls = [
-  { name: 'no protection against a double click', file: 'vscode/media/main.js', from: "onclick: () => { if (resuming) return; resuming = true; button.disabled = true; vscode.postMessage(", to: "onclick: () => { vscode.postMessage(", group: 'resume', expect: /^4:/ },
+  { name: 'no protection against a double click', file: 'vscode/media/main.js', from: "onclick: () => { if (resuming || armWait() > 0) return; resuming = true; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage(", to: "onclick: () => { vscode.postMessage(", group: 'resume', expect: /^4:/ },
+  { name: 'the button is not relabelled at the click', file: 'vscode/media/main.js', from: "button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage(", to: "button.disabled = true; vscode.postMessage(", group: 'resume', expect: /^4:/ },
   { name: 'every suspended mission offers the action', file: 'vscode/panel.js', from: "resumable(missions, { running: false }) === m.mission", to: "true", group: 'read', expect: /^7:/ },
   { name: 'the suspension is described as paused', file: 'vscode/suspension.js', from: /Suspended/g, to: 'Paused', group: 'read', expect: /^1-3:/ },
   { name: 'a wider permission level without consent', file: 'vscode/panel.js', from: "if (await sure(`${what} You can lower this level at any time.`, 'Allow') !== 'Allow')", to: "if (false)", group: 'read', expect: /^#82:/ },
   // (the action is also kept away during a run by three independent guards — the host, the page, the mission no longer being suspended — so removing one is equivalent and is not a useful control)
   { name: 'the send field no longer says the mission works', file: 'vscode/media/main.js', from: "state.busy ? 'Comment while it works (Enter)' : 'Send (Enter)'", to: "'Send (Enter)'", group: 'resume', expect: /^5:/ },
+  { name: 'a click in the first moment after the conversation is shown is taken', file: 'vscode/media/main.js', from: 'const ARM_MS = 600', to: 'const ARM_MS = 0', group: 'typed', expect: /^13:/ },
   { name: 'a typed sentence is taken for a resume request', file: 'vscode/media/main.js', from: "vscode.postMessage({ type: state.busy ? 'steer' : 'send', text, files })", to: "vscode.postMessage(/^Resume this mission/.test(text) ? { type: 'resumeMission', conversation: state.session.id, mission: 'visual-3' } : { type: state.busy ? 'steer' : 'send', text, files })", group: 'typed', expect: /^8:/ },
 ]
 let missed = 0; const only = opt('control')

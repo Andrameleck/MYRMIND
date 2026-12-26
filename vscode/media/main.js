@@ -370,9 +370,16 @@ function consoleOf({ node, steps }) {
 }
 
 let resuming = false // set at the click, before the host answers: a second click does nothing
+// A conversation that has just been shown does not take a click on its resume button for a moment: a click aimed at what was under the pointer a moment before (the list of the history, a card that moves)
+// can not start a mission. The button looks disabled during that moment; there is no confirmation box.
+const ARM_MS = 600
+let shownAt = 0
+const armWait = () => Math.max(0, shownAt + ARM_MS - Date.now())
 function chatMessage(m) {
   if (m.who === 'orchestrator' && m.action?.type === 'resumeMission' && !state.busy) {
-    const button = el('button', { textContent: 'Resume this mission', disabled: resuming, onclick: () => { if (resuming) return; resuming = true; button.disabled = true; vscode.postMessage({ type: 'resumeMission', conversation: m.action.conversation, mission: m.action.mission }) } })
+    // the label changes at the click itself, before anything is asked of the host: the person sees at once that the request was taken
+    const button = el('button', { textContent: resuming ? 'Resuming…' : 'Resume this mission', disabled: resuming || armWait() > 0, onclick: () => { if (resuming || armWait() > 0) return; resuming = true; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage({ type: 'resumeMission', conversation: m.action.conversation, mission: m.action.mission }) } })
+    if (!resuming && armWait() > 0) setTimeout(() => { if (!resuming) button.disabled = false }, armWait())
     return el('div', { className: 'msg orchestrator' }, ...markdown(readable(m.text)), el('div', { className: 'row' }, button))
   }
   if (m.who !== 'agent') return el('div', { className: `msg ${m.who}` }, ...(m.who === 'orchestrator' ? markdown(readable(m.text)) : [m.text, ...(m.files ?? []).map(name => el('span', { className: 'file', textContent: `📎 ${name}` }))]))
@@ -1059,6 +1066,7 @@ window.addEventListener('message', ({ data }) => {
   const other = state.session?.id !== data.session?.id
   state = data
   if (other) {
+    shownAt = Date.now()
     page = null
     read.clear()
     $('wikiText').replaceChildren()

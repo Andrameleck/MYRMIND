@@ -121,7 +121,11 @@ function create(context, { engine, memory }) {
     try { node() } catch (e) { return { type: 'state', version, folder: dir ?? null, busy: false, session: null, history: [], config: null, problem: `${e.message} Install it from https://nodejs.org, then reopen this view.` } }
     let known = null
     try { known = dir ? await memory.where(dir) : null } catch (e) { log.appendLine(String(e.message ?? e)) }
-    const cfg = await ask({ op: 'config.get' }).catch(e => { log.appendLine(String(e.message ?? e)); return null })
+    // the engine calls that do not depend on one another are started together (each one is a process of its own)
+    const cfgP = ask({ op: 'config.get' }).catch(e => { log.appendLine(String(e.message ?? e)); return null })
+    const storageP = dir ? storage('status').catch(() => null) : Promise.resolve(null)
+    const listP = dir && known ? ask({ op: 'conversations.list', summary: true }).catch(() => []) : null
+    const cfg = await cfgP
     const out = { type: 'state', version, folder: dir ?? null, folders: roots(), busy: !!running || resumer.busy(), config: null, session: null, history: [], wiki, quotas, loadingQuotas, threads: [], hives: {}, pending: [],
       permissions: cfg?.config?.permissions ?? 'project', levels: LEVEL_TEXTS, clients: cfg?.clients, savedKeys: cfg?.keys ?? [], skillCount: cfg?.skills ?? null, skipped: cfg?.skipped ?? [], policy: cfg?.config?.orchestrator?.policy ?? '' }
     if (cfg) {
@@ -129,13 +133,13 @@ function create(context, { engine, memory }) {
       const agents = (c.models ?? []).map(m => { const p = (c.providers ?? []).find(x => x.id === m.provider) ?? {}; return { id: m.id, model: m.model, provider: m.provider, type: p.type, cost: m.cost, api: p.api, reasoning: p.reasoning, disabled: m.disabled === true || m.worker === false } })
       out.config = { ...c, agents, orchestrator: { agent: '', effort: 'low', mode: 'agent', ...c.orchestrator } }
       out.efforts = efforts(agents)
-      out.presets = await ask({ op: 'presets' }).catch(() => [])
-      const mine = await ask({ op: 'skills.list' }).catch(() => null)
+      const [presets, mine] = await Promise.all([ask({ op: 'presets' }).catch(() => []), ask({ op: 'skills.list' }).catch(() => null)])
+      out.presets = presets
       out.skills = mine?.mine ?? []
     }
-    out.storage = dir ? await storage('status').catch(() => null) : null
+    out.storage = await storageP
     if (dir && known) {
-      const list = await ask({ op: 'conversations.list', summary: true }).catch(() => [])
+      const list = await listP
       const current = list.find(c => c.id === selected)
       const shown = current?.legacy ? null : current
       const missions = shown?.missions?.length ? (await Promise.all(shown.missions.map(m => ask({ op: 'show', mission: m }).catch(() => null)))).filter(Boolean) : []
@@ -318,7 +322,8 @@ function create(context, { engine, memory }) {
       const state = conv.legacy ? { messages: conv.legacy.messages.map(x => ({ who: x.who === 'user' ? 'user' : 'orchestrator', text: x.text })), requests: [] } : sessionOf(conv, missions)
       post({ type: 'historyView', index: m.index, state })
     },
-    historyResume: async m => { const c = (await snapshot()).history[m.index]; if (c) { selected = c.id; await refresh() } },
+    // the list the person is looking at is the last one sent: no second full snapshot just to find the card
+    historyResume: async m => { const c = (lastStatus?.history ?? (await snapshot()).history)[m.index]; if (c) { selected = c.id; await refresh() } },
     historyDelete: async m => {
       const c = (await snapshot()).history[m.index]
       if (!c || await sure('Remove this conversation from the history? Its missions and what they taught the project stay.', 'Remove') !== 'Remove') return

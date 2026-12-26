@@ -69,6 +69,7 @@ const controls = [
   { name: 'a wider permission level without consent', file: 'vscode/panel.js', from: "if (await sure(`${what} You can lower this level at any time.`, 'Allow') !== 'Allow')", to: "if (false)", group: 'read', expect: /^#82:/ },
   // (the action is also kept away during a run by three independent guards — the host, the page, the mission no longer being suspended — so removing one is equivalent and is not a useful control)
   { name: 'the send field no longer says the mission works', file: 'vscode/media/main.js', from: "state.busy ? 'Comment while it works (Enter)' : 'Send (Enter)'", to: "'Send (Enter)'", group: 'resume', expect: /^5:/ },
+  { name: 'a click in the first moment after the conversation is shown is taken', file: 'vscode/media/main.js', from: 'const ARM_MS = 600', to: 'const ARM_MS = 0', group: 'typed', expect: /^13:/ },
   { name: 'a typed sentence is taken for a resume request', file: 'vscode/media/main.js', from: "vscode.postMessage({ type: state.busy ? 'steer' : 'send', text, files })", to: "vscode.postMessage(/^Resume this mission/.test(text) ? { type: 'resumeMission', conversation: state.session.id, mission: 'visual-3' } : { type: state.busy ? 'steer' : 'send', text, files })", group: 'typed', expect: /^8:/ },
 ]
 let missed = 0; const only = opt('control')

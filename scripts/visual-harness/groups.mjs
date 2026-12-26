@@ -22,6 +22,8 @@ async function openConversation(w, select, title, id) {
   await h.waitFor(() => h.ev("[...document.querySelectorAll('#chat .msg.orchestrator')].some(m => /Suspended|Completed/.test(m.innerText))"), 'the conversation to show its messages')
   if (!await h.ev("document.getElementById('historyPanel').hidden")) await h.click('#histBtn')
   eq(await h.ev('state.session.id'), id, 'conversation held by the page')
+  // a resume button ignores clicks for a moment after its conversation is shown (it looks disabled): the scenarios click it only once it is armed
+  await h.waitFor(async () => !(await h.ev("[...document.querySelectorAll('#chat button')].some(b => b.textContent === 'Resume this mission' && b.disabled)")), 'the resume button to be armed')
 }
 const openA = w => openConversation(w, A_SEL, 'make sum.sh add', w.convA)
 const openB = w => openConversation(w, B_SEL, 'make sum.sh add (alone)', w.convB)
@@ -100,7 +102,7 @@ export const groups = {
     await t('4: a double click sends ONE resume request, for the conversation and mission shown (B, visual-3); the button is disabled at once', async () => {
       eq(w.state('visual-3'), 'suspended', 'engine state before')
       await h.ev(TRACE)   // samples the page every 20 ms from now on, so scenario 5 judges what was SEEN during the run, not one instant
-      await h.ev(`(() => { const b = document.querySelector(${JSON.stringify(RESUME)}); window.__clickAt = window.__trace.length; b.click(); const first = b.disabled; b.click(); return first })()`).then(first => ok(first, 'the button was not disabled by the first click'))
+      await h.ev(`(() => { const b = document.querySelector(${JSON.stringify(RESUME)}); window.__clickAt = window.__trace.length; b.click(); const first = b.disabled && b.textContent === 'Resuming…'; b.click(); return first })()`).then(first => ok(first, 'the button was not disabled, and relabelled "Resuming…", by the first click itself'))
       await h.waitFor(() => resumeMessages(w).length >= 1, 'the resume message reaching the host'); await sleep(500)
       eq(resumeMessages(w).map(m => [m.conversation, m.mission]), [[w.convB, 'visual-3']], 'resume messages (conversation, mission)'); t0 = Date.now()
     })
@@ -159,6 +161,15 @@ export const groups = {
       await h.waitFor(() => h.ev("[...document.querySelectorAll('#chat .msg.user')].some(m => m.innerText.includes('Resume this mission (recommended)'))"), 'the sentence shown as the person\'s message')
       await sleep(1500); await h.waitFor(() => h.ev('!state.busy'), 'the ordinary mission to end', wait)
       eq([w.state('visual-1'), w.state('visual-2')], ['suspended', 'suspended'], 'missions of A')
+    })
+    await t('13: when a conversation with a suspended mission is shown, its button is disabled at first sight and ignores a click in the first moment; it is enabled shortly after, and nothing was sent', async () => {
+      // an observer clicks the button the instant it appears, as a click aimed at what was under the pointer a moment before would
+      await h.ev(`window.__early = null; new MutationObserver((_, o) => { const b = [...document.querySelectorAll('#chat button')].find(x => x.textContent === 'Resume this mission'); if (b) { window.__early = { disabled: b.disabled }; b.click(); b.dispatchEvent(new MouseEvent('click', { bubbles: true })); o.disconnect() } }).observe(document.getElementById('chat'), { childList: true, subtree: true })`)
+      await openB(w)
+      const early = await h.ev('window.__early'); ok(early, 'the button was never seen appearing'); eq(early.disabled, true, 'the button at first sight is disabled')
+      await sleep(500); eq(resumeMessages(w).length, 0, 'resume messages after an early click')
+      eq(w.state('visual-3'), 'suspended', 'the engine state of B/visual-3 after an early click')
+      ok(!await h.ev(`document.querySelector(${JSON.stringify(RESUME)}).disabled`), 'the button is still disabled once the moment has passed')
     })
   },
 }

@@ -1,7 +1,8 @@
 // The Claude client on a subscription, inside its sandbox. Built from its documented options and tested with a stand-in
 // only: no real call has verified it yet.
 //   managed: no tool at all. native / hybrid: its tools, in a private copy of the project, inside our sandbox.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, realpathSync, cpSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, realpathSync } from 'node:fs'
+import { lend, giveBack } from '../login-loan.mjs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -38,9 +39,11 @@ export function claudeBackend({ model, effort, loginDir, binary, homeDir, test }
       const socket = join(tmp, 'provider.sock')
       const provider = test ? await test.upstream(socket) : await proxy(socket, [], HOSTS)
       const started = Date.now()
+      let loan = null
       try {
-        // The login is copied into the client's home: it may renew it there, never in the user's own directory.
-        if (!test && !existsSync(join(home, 'config', '.credentials.json'))) cpSync(loginDir, join(home, 'config'), { recursive: true })
+        // The login is lent for this call only: the client may renew it in its copy, never in the user's own directory, and the
+        // copy is taken back in the finally below, so no login stays in the kept sessions (issue #131).
+        if (!test) loan = lend(loginDir, join(home, 'config'))
         // ANTHROPIC_API_KEY is not in the sandbox's environment: the paid API can not be used by mistake.
         const done = await run(clientArgs({ home, socket, workspace: workdir ? { path: workdir, writable: modality === 'native' } : null,
           binds: [['--ro-bind', dirname(file), '/opt/client']], env: { CLAUDE_CONFIG_DIR: '/sandbox/home/config', ...(test ? { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8080' } : {}) },
@@ -57,6 +60,7 @@ export function claudeBackend({ model, effort, loginDir, binary, homeDir, test }
         }
         return { text: answer.structured_output ? JSON.stringify(answer.structured_output) : answer.result, raw: done.stdout, usage, session: answer.session_id }
       } finally {
+        giveBack(loan)
         provider.close()
         rmSync(tmp, { recursive: true, force: true })
         if (!kept) rmSync(home, { recursive: true, force: true })

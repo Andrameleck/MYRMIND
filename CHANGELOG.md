@@ -2,6 +2,12 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.9
+- Identifiants (#131, critères (e) et (f) de #61) : **le client Claude ne laisse plus de copie de l'identifiant dans ses sessions conservées** (`clients/<projet>/<agent>/config`). L'identifiant est prêté pour la durée d'un appel (`adapters/login-loan.mjs`) et la copie est retirée à la fin, y compris sur échec ; seules les sessions restent. Un jeton renouvelé par le client est reporté dans le dossier de connexion de MYRMIND, sauf s'il a été modifié entre-temps, s'il est vide ou invalide, ou s'il s'agit de la connexion de tous les jours. Une copie laissée par un appel interrompu est reprise au prochain appel.
+- **Les copies déjà présentes ne sont ni touchées ni supprimées** : elles sont utilisées comme avant. Deux opérations du moteur, sur demande seulement : `logins.legacy` (liste par nom, taille et date, sans lire le contenu) et `logins.setAside` (déplace une copie vers `~/.local/share/myrmind/set-aside/`, sans la supprimer). Pas encore d'interface dans le panneau.
+- Limite : seule la copie du fichier d'identifiant connu (`.credentials.json`) est retirée ; d'autres emplacements éventuels du client réel ne sont pas inventoriés. Codex n'est pas concerné (l'identifiant n'est jamais copié). Rien de ceci n'isole l'identifiant des commandes du modèle pendant l'appel (#133).
+- Aucun changement de schéma ni de formalisme.
+
 ## 0.6.8
 - Mesures (#16) : `observed()` donne aussi le taux de succès des observations **admissibles** (`admissibleVerdicts`, `admissibleSuccessRate`, nul quand aucune ne compte) et la version de la règle qui a décidé (`rule`), rejoués depuis le seul journal avec la règle de `core/observations.mjs`. Un test vérifie que chaque observation reçoit le même verdict que la projection (`observations.counted`), sur un journal vivant et sur un ancien journal. Le taux brut reste descriptif ; l'apprentissage lit toujours `observations.counted = 1` (garde `test-learning-readers.mjs`). Aucun changement de schéma, de formalisme ni de routage.
 

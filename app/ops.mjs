@@ -6,6 +6,7 @@ import * as attachments from './attachments.mjs'
 import * as conversations from './conversations.mjs'
 import { describe, open } from './mission.mjs'
 import * as keys from './keys.mjs'
+import * as logins from './logins.mjs'
 import { listModels } from './models.mjs'
 import { readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -31,6 +32,8 @@ export async function operate(op, a = {}) {
     case 'config.migrate': return userconfig.migrate(Array.isArray(a.sources) ? a.sources.map(String) : [])
     case 'presets': return JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'presets.json'), 'utf8'))
     case 'models.list': return listModels(a.address, a.apiKeyEnv, a.api)
+    case 'logins.legacy': return { copies: logins.legacyCopies() }
+    case 'logins.setAside': return logins.setAside(String(a.id))
     case 'keys.save': keys.saveKey(String(a.name), String(a.value)); return { keys: keys.listKeys().map(k => k.name) }
     case 'keys.delete': keys.deleteKey(String(a.name)); return { keys: keys.listKeys().map(k => k.name) }
     case 'quotas': return quota.quotas((userconfig.load() ?? EMPTY).providers)

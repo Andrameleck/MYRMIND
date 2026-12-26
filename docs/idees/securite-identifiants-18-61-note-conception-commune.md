@@ -1,6 +1,6 @@
 # #18 et #61 — note de conception commune (26 décembre 2026)
 
-Statut : **note de conception, aucune modification du moteur, aucune décision d'architecture prise.** Elle précède toute modification du moteur (plan d'assainissement, phase 6). Elle ne remplace pas les notes existantes : elle les **relie** et sépare ce qui relève de chaque issue.
+Statut : **note de conception, aucune modification du moteur. Les cinq décisions du §9 ont été validées par la personne le 26 décembre 2026** (« ok pour tous les points ») ; le choix d'architecture d'isolation (h) reste ouvert, conditionné au résultat de F2. Elle précède toute modification du moteur (plan d'assainissement, phase 6). Elle ne remplace pas les notes existantes : elle les **relie** et sépare ce qui relève de chaque issue.
 
 Sources : `securite-identifiants-61-conception.md` (pistes S1–S6), `securite-identifiants-61-f0.md`, `-f1.md`, `-f1b-resultats.md` (mesures), `marquage-sauvegardes-proposition.md` (#18), `docs/secrets-journal.md` (#10), code lu le 26 décembre : `adapters/backends/{codex,claude}.mjs`, `adapters/sandbox.mjs`, `app/storage.mjs`, `app/mission.mjs`.
 
@@ -109,7 +109,7 @@ Pour S2b/S2c il faut un **point d'insertion** : le moteur doit pouvoir imposer q
 ## 8. Effet sur les données et la livraison
 Aucune migration implicite, aucun changement de schéma. Toute intervention sur `clients/` ou `backup/` existants est une **action de la personne**. Chaque étape fonctionnelle suit AGENTS.md (version, changelog, livraison, empreinte des données inchangée). La finalisation de la 0.6.0 reste distincte de l'autorisation de publication Marketplace : le risque #61 appelle une **décision explicite avant toute publication publique**.
 
-## 9. Décisions demandées à la personne
+## 9. Décisions (validées le 26 décembre 2026 : accord sur les cinq points)
 1. **#18** : accepter d'écarter le chiffrement et la référence (motifs §4.1) au profit de la suppression manuelle proposée pour les sauvegardes marquées ? (modifie le critère initial de l'issue)
 2. **#61, I1** : accepter de ne plus conserver la copie d'identifiant dans `clients/…/config` (identifiant fourni à chaque appel) ? Et pour les copies déjà présentes : les mettre de côté sur demande, jamais automatiquement ?
 3. **#61, déclaration du risque** : afficher dans l'interface que `native`/`hybrid` avec identifiant réel exposent l'identifiant aux commandes du modèle ?
@@ -118,3 +118,6 @@ Aucune migration implicite, aucun changement de schéma. Toute intervention sur 
 
 ## 10. Limites de cette note
 Un seul hôte (noyau 7.0, Landlock ABI 8, bubblewrap 0.11.1) et des clients de substitution pour les mesures ; rien n'a été essayé avec une session réelle ; les propriétés de renouvellement de jeton et d'emplacements d'identifiants des clients sont des hypothèses. Le code lu peut changer avec la version.
+
+## 11. Suites décidées
+Issues distinctes (jalon 0.7.0), #18 et #61 gardées comme cadre : suppression manuelle d'une sauvegarde marquée (#18, critère c) ; fin de la copie d'identifiant conservée dans `clients/` et mise à l'écart sur demande (e, f) ; déclaration du risque en `native`/`hybrid` (g) ; vérification du point d'insertion avec un fournisseur factice local, F2 (h). F2 reste sans compte ni appel réel ; aucune hypothèse sur un client réel n'est confirmée avant ses résultats.

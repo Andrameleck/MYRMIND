@@ -63,7 +63,8 @@ if (!args.includes('--controls')) { const r = await runGroups(repo, names); if (
 
 // Negative controls: each injects ONE regression into a throwaway copy of the committed sources and expects the named scenario to fail.
 const controls = [
-  { name: 'no protection against a double click', file: 'vscode/media/main.js', from: "onclick: () => { if (resuming) return; resuming = true; button.disabled = true; vscode.postMessage(", to: "onclick: () => { vscode.postMessage(", group: 'resume', expect: /^4:/ },
+  { name: 'no protection against a double click', file: 'vscode/media/main.js', from: "onclick: () => { if (resuming || armWait() > 0) return; resuming = true; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage(", to: "onclick: () => { vscode.postMessage(", group: 'resume', expect: /^4:/ },
+  { name: 'the button is not relabelled at the click', file: 'vscode/media/main.js', from: "button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage(", to: "button.disabled = true; vscode.postMessage(", group: 'resume', expect: /^4:/ },
   { name: 'every suspended mission offers the action', file: 'vscode/panel.js', from: "resumable(missions, { running: false }) === m.mission", to: "true", group: 'read', expect: /^7:/ },
   { name: 'the suspension is described as paused', file: 'vscode/suspension.js', from: /Suspended/g, to: 'Paused', group: 'read', expect: /^1-3:/ },
   { name: 'a wider permission level without consent', file: 'vscode/panel.js', from: "if (await sure(`${what} You can lower this level at any time.`, 'Allow') !== 'Allow')", to: "if (false)", group: 'read', expect: /^#82:/ },

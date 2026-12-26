@@ -17,8 +17,10 @@ async function openConversation(w, select, title, id) {
   if (await h.ev('state.session?.id') === id && (await h.text('#chatTitle'))?.trim() === title) return   // already shown
   if (await h.ev("document.getElementById('historyPanel').hidden")) await h.click('#histBtn')
   await h.waitFor(() => h.count('article.hist'), 'history rows')
+  const t0 = Date.now()
   await h.ev(`[...document.querySelectorAll('article.hist')].find(a => ${select}).querySelectorAll('button')[1].click()`)
   await h.waitFor(async () => (await h.text('#chatTitle'))?.trim() === title && await h.ev('state.session?.id') === id, `the page to show conversation "${title}" (${id})`)
+  console.log(`NOTE opening "${title}" from its history card: ${Date.now() - t0} ms (real engine, throwaway data, headless browser; includes the 50 ms or so of the harness's own polling)`)
   await h.waitFor(() => h.ev("[...document.querySelectorAll('#chat .msg.orchestrator')].some(m => /Suspended|Completed/.test(m.innerText))"), 'the conversation to show its messages')
   if (!await h.ev("document.getElementById('historyPanel').hidden")) await h.click('#histBtn')
   eq(await h.ev('state.session.id'), id, 'conversation held by the page')
@@ -136,15 +138,26 @@ export const groups = {
   // 9: the conversation changes at the very moment of the click
   race: async (w, t) => {
     const h = await w.open(); await openB(w)
-    await t('9: the person switches to conversation A right after clicking Resume on B: only B/visual-3 is resumed; A and its missions are untouched', async () => {
+    await t('9: the person switches to conversation A right after clicking Resume on B: the click is either carried out for B/visual-3 or refused because the screen changed; never redirected; A and its missions are untouched', async () => {
       await h.click('#histBtn'); await h.waitFor(() => h.count('article.hist'), 'history rows')
       // same task of the page: click Resume (chat, B), then the history card of A — before the host has answered anything
+      const n0 = h.notes.length
       await h.ev(`(() => { document.querySelector(${JSON.stringify(RESUME)}).click(); [...document.querySelectorAll('article.hist')].find(a => ${A_SEL}).querySelectorAll('button')[1].click(); return true })()`)
       await h.waitFor(() => resumeMessages(w).length >= 1, 'the resume message'); await sleep(500)
       eq(resumeMessages(w).map(m => [m.conversation, m.mission]), [[w.convB, 'visual-3']], 'resume messages')
-      await h.waitFor(() => w.state('visual-3') !== 'suspended' && h.ev('!state.busy'), 'the resumed mission to end', wait)
-      eq(w.state('visual-3'), 'SUCCESS', 'visual-3'); eq([w.state('visual-1'), w.state('visual-2')], ['suspended', 'suspended'], 'A missions')
-      ok(w.host.runRequests.every(r => r.mission === 'visual-3' && r.conversation === w.convB), `a run request targeted another mission: ${JSON.stringify(w.host.runRequests)}`)
+      // what the host did with it depends on which of the two requests it settles first; both outcomes are safe, and nothing else is
+      await h.waitFor(() => h.runRequests.length >= 1 || h.notes.slice(n0).some(([, s]) => /not resumed/.test(s)), 'the host to carry the click out or refuse it', wait)
+      if (h.runRequests.length) {
+        await h.waitFor(() => w.state('visual-3') !== 'suspended' && h.ev('!state.busy'), 'the resumed mission to end', wait)
+        eq(w.state('visual-3'), 'SUCCESS', 'visual-3')
+        ok(h.runRequests.every(r => r.mission === 'visual-3' && r.conversation === w.convB), `a run request targeted another mission: ${JSON.stringify(h.runRequests)}`)
+        console.log('NOTE race 9: the resume was carried out for B/visual-3')
+      } else {
+        eq(w.state('visual-3'), 'suspended', 'B/visual-3 after a refusal')
+        ok(h.notes.slice(n0).some(([, s]) => /conversation on screen changed/.test(s)), `the refusal does not say why: ${JSON.stringify(h.notes.slice(n0))}`)
+        console.log('NOTE race 9: the resume was refused (the conversation on screen changed first); nothing was started')
+      }
+      eq([w.state('visual-1'), w.state('visual-2')], ['suspended', 'suspended'], 'A missions')
       ok((await h.count(RESUME)) <= 1, 'more than one Resume button')
     })
   },
@@ -164,7 +177,7 @@ export const groups = {
     })
     await t('13: when a conversation with a suspended mission is shown, its button is disabled at first sight and ignores a click in the first moment; it is enabled shortly after, and nothing was sent', async () => {
       // an observer clicks the button the instant it appears, as a click aimed at what was under the pointer a moment before would
-      await h.ev(`window.__early = null; new MutationObserver((_, o) => { const b = [...document.querySelectorAll('#chat button')].find(x => x.textContent === 'Resume this mission'); if (b) { window.__early = { disabled: b.disabled }; b.click(); b.dispatchEvent(new MouseEvent('click', { bubbles: true })); o.disconnect() } }).observe(document.getElementById('chat'), { childList: true, subtree: true })`)
+      await h.ev(`(() => { window.__early = null; new MutationObserver((_, o) => { const b = [...document.querySelectorAll('#chat button')].find(x => x.textContent === 'Resume this mission'); if (b) { window.__early = { disabled: b.disabled }; b.click(); b.dispatchEvent(new MouseEvent('click', { bubbles: true })); o.disconnect() } }).observe(document.getElementById('chat'), { childList: true, subtree: true }); return true })()`)
       await openB(w)
       const early = await h.ev('window.__early'); ok(early, 'the button was never seen appearing'); eq(early.disabled, true, 'the button at first sight is disabled')
       await sleep(500); eq(resumeMessages(w).length, 0, 'resume messages after an early click')

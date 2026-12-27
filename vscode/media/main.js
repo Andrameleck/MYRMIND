@@ -375,11 +375,19 @@ let resuming = false // set at the click, before the host answers: a second clic
 const ARM_MS = 600
 let shownAt = 0
 const armWait = () => Math.max(0, shownAt + ARM_MS - Date.now())
+// From the click that opens another conversation until it is on screen, the one still shown takes no resume click: the history is closed at once, and a second click would land on it.
+let opening = false
+function openFromHistory(index) {
+  opening = true
+  for (const b of $('chat').querySelectorAll('.msg.orchestrator button')) b.disabled = true
+  vscode.postMessage({ type: 'historyResume', index })
+  viewed = null; closeHistory()
+}
 function chatMessage(m) {
   if (m.who === 'orchestrator' && m.action?.type === 'resumeMission' && !state.busy) {
     // the label changes at the click itself, before anything is asked of the host: the person sees at once that the request was taken
-    const button = el('button', { textContent: resuming ? 'Resuming…' : 'Resume this mission', disabled: resuming || armWait() > 0, onclick: () => { if (resuming || armWait() > 0) return; resuming = true; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage({ type: 'resumeMission', conversation: m.action.conversation, mission: m.action.mission }) } })
-    if (!resuming && armWait() > 0) setTimeout(() => { if (!resuming) button.disabled = false }, armWait())
+    const button = el('button', { textContent: resuming ? 'Resuming…' : 'Resume this mission', disabled: resuming || opening || armWait() > 0, onclick: () => { if (resuming || opening || armWait() > 0) return; resuming = true; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage({ type: 'resumeMission', conversation: m.action.conversation, mission: m.action.mission }) } })
+    if (!resuming && !opening && armWait() > 0) setTimeout(() => { if (!resuming && !opening) button.disabled = false }, armWait())
     return el('div', { className: 'msg orchestrator' }, ...markdown(readable(m.text)), el('div', { className: 'row' }, button))
   }
   if (m.who !== 'agent') return el('div', { className: `msg ${m.who}` }, ...(m.who === 'orchestrator' ? markdown(readable(m.text)) : [m.text, ...(m.files ?? []).map(name => el('span', { className: 'file', textContent: `📎 ${name}` }))]))
@@ -462,10 +470,12 @@ function renderPermissions() {
   if (state.busy) showPermissions(false)
   if (!changed('permissions', `${level}|${permissionLevels().length}`)) return
   $('permMenu').replaceChildren(el('div', { className: 'dim', textContent: 'What may the orchestrator and the agents do?' }),
+    // What holds for the two wider levels is said once, above them, where it is seen before choosing.
+    ...(state.levels ? [el('div', { className: 'dim note', textContent: `Hybrid and Native access: ${state.levels.platform} ${state.levels.limit}` })] : []),
     ...permissionLevels().map(({ id, name, description }) => el('button', { className: `choice${id === 'full' ? ' danger' : ''}`, role: 'menuitemradio', ariaChecked: String(id === level), onclick: () => {
       showPermissions(false)
       if (id !== level) vscode.postMessage({ type: 'permissions', level: id })
-    } }, el('b', { textContent: `${name}${id === level ? '  ✓' : ''}` }), el('span', { className: 'dim', textContent: description }), id === 'project' ? null : el('span', { className: 'dim', textContent: `${state.levels.platform} ${state.levels.limit}` }))))
+    } }, el('b', { textContent: `${name}${id === level ? '  ✓' : ''}` }), el('span', { className: 'dim', textContent: description }))))
 }
 $('perm').onclick = e => { e.stopPropagation(); showModes(false); showPermissions($('permMenu').hidden) }
 document.addEventListener('click', e => { if (!$('permMenu').contains(e.target)) showPermissions(false) })
@@ -720,7 +730,7 @@ function renderHistory() {
     el('div', { className: 'dim hm', textContent: `${h.missions} mission${h.missions > 1 ? 's' : ''}${h.squads.length ? ` · ${h.squads.join(', ')}` : ''} · ${short(h.tokens)} tokens` }),
     el('div', { className: 'row' },
       el('button', { className: 'alt', textContent: 'View', onclick: () => vscode.postMessage({ type: 'historyView', index: i }) }),
-      el('button', { className: 'alt', textContent: 'Resume', disabled: state.busy, onclick: () => vscode.postMessage({ type: 'historyResume', index: i }) }),
+      el('button', { className: 'alt', textContent: 'Resume', disabled: state.busy, onclick: () => openFromHistory(i) }),
       el('button', { className: 'ghost', textContent: '✕', title: 'Delete', onclick: () => vscode.postMessage({ type: 'historyDelete', index: i }) })))) })
   $('historyList').replaceChildren(...(cards.length ? cards : [el('p', { className: 'dim empty', textContent: 'Nothing archived yet. A conversation is archived when you start a new one (＋).' })]))
   $('chatTitle').textContent = st?.messages.find(m => m.who === 'user')?.text.slice(0, 60) ?? 'New conversation'
@@ -739,7 +749,7 @@ function showHistory(index, st) {
 const closeHistory = () => { viewed = null; $('historyPanel').hidden = true; renderHistory() }
 $('histBtn').onclick = () => { if (!$('chat').classList.contains('on')) { showTab('chat'); $('historyPanel').hidden = true }; if ($('historyPanel').hidden) { viewed = null; $('historyPanel').hidden = false; renderHistory() } else closeHistory() }
 $('historyBack').onclick = () => { viewed = null; renderHistory() }
-$('historyResume').onclick = () => { if (viewed !== null) { vscode.postMessage({ type: 'historyResume', index: viewed }); viewed = null; closeHistory() } }
+$('historyResume').onclick = () => { if (viewed !== null) openFromHistory(viewed) }
 
 const SVG = 'http://www.w3.org/2000/svg'
 // SVG attributes rather than inline styles, which the content security policy blocks.
@@ -1079,6 +1089,7 @@ window.addEventListener('message', ({ data }) => {
   const other = state.session?.id !== data.session?.id
   state = data
   if (other) {
+    opening = false
     shownAt = Date.now()
     page = null
     read.clear()

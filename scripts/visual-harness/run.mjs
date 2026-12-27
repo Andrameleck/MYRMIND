@@ -27,7 +27,7 @@ if (args[0] === '--child') {      // one group, in its own process: the environm
   process.exit(0)
 }
 
-const names = (opt('only') ?? 'read,resume,race,typed').split(',')
+const names = (opt('only') ?? 'read,resume,race,typed,cardOpen').split(',')
 // an interrupted run stops its groups, which release their browser, folders and fake provider
 // An interruption starts nothing new (no further group, no further control), ends the groups running, removes the copies of the repository still on disk, and ends with 130, never with a verdict.
 const children = new Set(), copies = new Set(); let interrupted = false
@@ -65,6 +65,7 @@ if (!args.includes('--controls')) { const r = await runGroups(repo, names); if (
 const controls = [
   { name: 'no protection against a double click', file: 'vscode/media/main.js', from: "onclick: () => { if (resuming || armWait() > 0) return; resuming = true; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage(", to: "onclick: () => { vscode.postMessage(", group: 'resume', expect: /^4:/ },
   { name: 'the button is not relabelled at the click', file: 'vscode/media/main.js', from: "button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage(", to: "button.disabled = true; vscode.postMessage(", group: 'resume', expect: /^4:/ },
+  { name: 'the conversation still shown takes a resume click while another is opening', file: 'vscode/media/main.js', from: "  opening = true\n  for (const b of $('chat').querySelectorAll('.msg.orchestrator button')) b.disabled = true\n", to: '', group: 'cardOpen', expect: /^#113:/ },
   { name: 'every suspended mission offers the action', file: 'vscode/panel.js', from: "resumable(missions, { running: false }) === m.mission", to: "true", group: 'read', expect: /^7:/ },
   { name: 'the suspension is described as paused', file: 'vscode/suspension.js', from: /Suspended/g, to: 'Paused', group: 'read', expect: /^1-3:/ },
   { name: 'a wider permission level without consent', file: 'vscode/panel.js', from: "if (await sure(`${what} You can lower this level at any time.`, 'Allow') !== 'Allow')", to: "if (false)", group: 'read', expect: /^#82:/ },

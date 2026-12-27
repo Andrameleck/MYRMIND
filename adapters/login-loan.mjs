@@ -6,6 +6,10 @@
 // where MYRMIND writes: the record of a loan (who holds it, which login folder, what was lent) is kept outside the sandbox,
 // in MYRMIND's own folder, and no link found in the config folder is followed. The mark left beside the copy only tells
 // a lent copy from one the user already had.
+//
+// A loan is settled only when nothing runs in the folder: the last call has ended, and its sandbox with every process it
+// started (own process namespace, dies with its parent). The checks on links are made then; they are no defence against a
+// program writing there at the same moment, which a sandbox of MYRMIND can not be.
 import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -99,7 +103,7 @@ export function lend(loginDir, configDir) {
     const mark = join(configDir, LOAN_MARK), file = join(configDir, LOGIN_FILE)
     let entry = record(configDir)
     const marked = !!stat(mark)
-    if (isFile(file) && !entry && !marked) return { legacy: true, loginDir, configDir }
+    if (stat(file) && !entry && !marked) return { legacy: true, loginDir, configDir }   // whatever it is (a link too): the user's
     const holder = { id: randomUUID(), pid: process.pid, start: startOf(process.pid) }
     const live = entry?.holders.filter(alive) ?? []
     if (live.length) {

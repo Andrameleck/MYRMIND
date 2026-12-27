@@ -4,12 +4,13 @@ import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const { lend, giveBack, recover, LOGIN_FILE, LOAN_MARK, OWNERLESS_AFTER_MS } = await import('../../adapters/login-loan.mjs')
 const logins = await import('../../app/logins.mjs')
+const { confined, run, testsArgs } = await import('../../adapters/sandbox.mjs')
 const { home } = await import('../../app/storage.mjs')
 
 const fresh = () => {
@@ -159,6 +160,28 @@ test('nothing the client writes in its folder moves where MYRMIND writes or read
   assert.match(giveBack(loan).lost, /no longer a folder/)
   assert.equal(source(d), 'FAKE-1')
   assert.ok(existsSync(join(outside, LOGIN_FILE)), 'nothing removed through the link')
+})
+
+test('a link that was there before, without record nor mark, is the user\'s: left as it is', () => {
+  const d = fresh()
+  mkdirSync(d.configDir, { recursive: true })
+  symlinkSync(join(d.loginDir, 'settings.json'), join(d.configDir, LOGIN_FILE))
+  giveBack(lend(d.loginDir, d.configDir))
+  assert.equal(readlinkSync(join(d.configDir, LOGIN_FILE)), join(d.loginDir, 'settings.json'))
+})
+
+// What the settlement of a loan relies on: when a call returns, nothing it started is still writing in its folder.
+test('nothing started in the sandbox outlives the call, even detached, ended or past its deadline', { skip: !confined() }, async () => {
+  for (const [end, timeoutMs] of [['exit 0', 20000], ['sleep 30', 1500]]) {
+    const folder = mkdtempSync(join(tmpdir(), 'myrmind-outlive-'))
+    const writer = `setsid sh -c 'while :; do echo x >> /sandbox/ws/tick; sleep 0.05; done' </dev/null >/dev/null 2>&1 & sleep 0.5; ${end}`
+    await run(testsArgs(folder, ['/usr/bin/sh', '-c', writer]), { timeoutMs })
+    await new Promise(r => setTimeout(r, 300))
+    const size = statSync(join(folder, 'tick')).size
+    assert.ok(size > 0, 'the detached writer did run')
+    await new Promise(r => setTimeout(r, 700))
+    assert.equal(statSync(join(folder, 'tick')).size, size, `still writing after the call (${end})`)
+  }
 })
 
 test('a mark left by 0.6.9 names no owner: taken back only when old, and only when the login it came from is known', () => {

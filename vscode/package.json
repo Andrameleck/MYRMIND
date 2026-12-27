@@ -138,7 +138,7 @@
           "type": "object",
           "default": {},
           "scope": "machine",
-          "markdownDescription": "Routing policy: `policy` is `first`, `fixed` (with `fixed`: an access or configuration id), `multi` or `adaptive`. Eligibility (capabilities, confinement, budget) always comes first."
+          "markdownDescription": "Routing policy: `policy` is `first`, `fixed` (with `fixed`: an access or configuration id), `multi` or `adaptive` (ranks by a quality estimate that is not calibrated). Eligibility (capabilities, confinement, budget) always comes first."
         },
         "myrmind.sessions": {
           "type": "string",
@@ -161,13 +161,13 @@
           "type": "object",
           "default": {},
           "scope": "machine",
-          "markdownDescription": "Weights of the estimate of what delegation saves: `timeValue`, `setup`; `direct: false` forces delegation."
+          "markdownDescription": "Weights of the estimate (not calibrated) of whether delegating is worth it: `timeValue`, `setup`; `direct: false` forces delegation."
         },
         "myrmind.budget": {
           "type": "object",
           "default": {},
           "scope": "machine",
-          "markdownDescription": "Caps of one mission: `tokens` (weighted), `maxModelCalls`, `maxActivations`, `maxConcurrent`."
+          "markdownDescription": "Limits of one mission: `tokens` (weighted, not a financial cost), `maxModelCalls`, `maxActivations`, `maxConcurrent`. Checked before each activation: not an absolute cap, a call already sent can go past them."
         },
         "myrmind.node": {
           "type": "string",

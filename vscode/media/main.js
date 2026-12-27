@@ -471,7 +471,7 @@ function renderPermissions() {
   if (!changed('permissions', `${level}|${permissionLevels().length}`)) return
   $('permMenu').replaceChildren(el('div', { className: 'dim', textContent: 'What may the orchestrator and the agents do?' }),
     // What holds for the two wider levels is said once, above them, where it is seen before choosing.
-    ...(state.levels ? [el('div', { className: 'dim note', textContent: `Hybrid and Native access: ${state.levels.platform} ${state.levels.limit}` })] : []),
+    ...(state.levels ? [el('div', { className: 'dim note', textContent: `For Hybrid and Native access. ${state.levels.platform} ${state.levels.limit}` })] : []),
     ...permissionLevels().map(({ id, name, description }) => el('button', { className: `choice${id === 'full' ? ' danger' : ''}`, role: 'menuitemradio', ariaChecked: String(id === level), onclick: () => {
       showPermissions(false)
       if (id !== level) vscode.postMessage({ type: 'permissions', level: id })

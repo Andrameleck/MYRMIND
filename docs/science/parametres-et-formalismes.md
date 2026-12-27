@@ -73,7 +73,7 @@ Les observations utilisées : table `observations`, une ligne par verdict, `ok �
 - **Correction d'une confusion** : le « 4 » est le **poids total de l'a priori** (α₀ + β₀ = 4 pseudo-observations), non un numérateur ; le numérateur est `α₀ + s`. Les deux a priori de poids 4 ont des **espérances initiales différentes** (`q₀` déclaré, ou 0,5). `DEFAULT_LEVEL = 0,6` est le niveau **requis** par défaut d'une tâche sans exigence, pas un prior d'estimation.
 - **Compatibilité bêta-binomiale** : l'interprétation suppose des résultats binaires indépendants et de même probabilité (échangeables). Réserves : les tâches diffèrent en difficulté ; les observations d'un même agent sont corrélées ; `counted` filtre selon la preuve (biais possible de sélection) ; `ok` est un verdict de vérification, pas un tirage d'une probabilité de succès « vraie ». L'estimateur est donc un **lissage heuristique** à pseudo-observations ; sa lecture bayésienne est une commodité, non une validation.
 - **Raison de la coexistence** : non documentée dans le code ni dans les documents consultés ; `core/agents.mjs` annonce « simple Bayesian estimate » ; décision historique **inconnue**.
-- **Conséquences possibles** : pour un même agent, le `fit` vu par HIVE (prior 0,5, découpé par modèle) et le niveau vu par TEAM (prior déclaré, tous modèles confondus) peuvent différer ; l'a priori impropre de `level` à `q₀ = 0` fait tendre l'estimation vers 0 tant que les observations sont peu nombreuses (`n = 0` donne 0). Aucun n'est fusionné ni remplacé ici ; une issue d'investigation est proposée (§4).
+- **Conséquences possibles** : pour un même agent, le `fit` vu par HIVE (prior 0,5, découpé par modèle) et le niveau vu par TEAM (prior déclaré, tous modèles confondus) peuvent différer ; l'a priori impropre de `level` à `q₀ = 0` fait tendre l'estimation vers 0 tant que les observations sont peu nombreuses (`n = 0` donne 0). Les trois sont conservés (décision du 27 décembre 2026) ; grandeurs cibles, cas limites et orientations futures, non implémentées : [etude-estimateurs-et-cout.md](etude-estimateurs-et-cout.md).
 
 ### 2.7 Sélection de ressource (routage adaptatif)
 - **E** : qualité lissée `(4·prior + s)/(4 + n)` sur les observations comptées (ressource × domaine) ; coût pondéré `{cost .3, latency .1, risk .5, switch .1, quota .3}` ; politique par défaut `first` ; l'enjeu `stakes` ∈ [0,5 ; 2] (`core/routing.mjs`).
@@ -120,7 +120,7 @@ Un résultat d'hypothèse invalidée est un résultat utile : ces analyses seron
 
 ## 4. Issues d'investigation proposées (non ouvertes)
 1. Terme de redondance de l'utilité HIVE : intention, présence dans le modèle, effet attendu.
-2. Estimateurs de compétence : rôles, priors, cohérence ; sensibilité à `q₀ = 0`.
+2. Estimateurs de compétence : étudiés (#93), voir [etude-estimateurs-et-cout.md](etude-estimateurs-et-cout.md) ; les mesures restent à faire à la caractérisation.
 
 ## 5. Limites de cet inventaire
 Lecture du code, pas exécution de nouvelles mesures. Les sources scientifiques ne sont citées que pour le **concept**. Les passages exacts des publications d'inspiration (notamment Theraulaz et al. 1998) restent à lire avant toute section D3 finalisée. Les valeurs ci-dessus sont celles de `dev` à la date du document ; le code fait foi.

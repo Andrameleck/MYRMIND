@@ -1,6 +1,6 @@
 # Étude : poids `cost` de TEAM (#100) et estimateurs de compétence (#93)
 
-Lecture des documents fondateurs, du code, des tests et de l'historique Git, le 27 décembre 2026. **Aucun formalisme ni aucune ligne du moteur n'est modifié.** Les décisions proposées en fin de chaque partie attendent une validation.
+Lecture des documents fondateurs, du code, des tests et de l'historique Git, le 27 décembre 2026. **Aucun formalisme ni aucune ligne du moteur n'est modifié.** Les décisions du mainteneur (27 décembre 2026) sont consignées en fin de chaque partie ; les évolutions qu'elles orientent **ne sont pas implémentées**.
 
 ## 1. Le poids `cost` du score TEAM (#100)
 
@@ -15,14 +15,10 @@ Lecture des documents fondateurs, du code, des tests et de l'historique Git, le 
 - Dans l'exemple du document, retirer `d·C` donne 0,56 / 0,535 / 0,33 au lieu de 0,50 / 0,46 / 0,29 : le classement ne change pas. Cela ne dit rien du cas général.
 - Le risque `R` du code est dérivé de l'adéquation (`(1 − fit)`, doublé si la tâche est critique) : le score ne contient en pratique que deux informations indépendantes de la charge, l'adéquation et l'expérience.
 
-### Décision à prendre
-| Option | Effet | Coût |
-|---|---|---|
-| **A. Documenter comme réservé (recommandé)** | Aucun changement de comportement ; `d` est annoncé comme terme du modèle fondateur, non implémenté | documentation seule |
-| B. Implémenter `C` | Changement de formalisme : il faut d'abord définir `C(i,t)` (prix du modèle du membre, jetons observés, abonnement sans prix…), sa normalisation et le cas « coût inconnu », puis mesurer | issue d'implémentation, expérience |
-| C. Retirer le paramètre | Supprime la trace du modèle fondateur sans rien changer au comportement | faible, mais perd de l'information |
+### Décision (27 décembre 2026)
+`cost` est **conservé comme paramètre réservé**, issu du formalisme fondateur de TEAM. **Ce terme n'est pas calculé actuellement.** Le moteur n'est pas modifié.
 
-A est recommandée : définir `C` n'est pas évident avec des abonnements sans prix unitaire, et aucune mesure ne montre que son absence nuit.
+Une définition future de `C(i,t)` devra tenir compte des différentes modalités d'accès, des abonnements (sans prix unitaire), des ressources locales et des **coûts inconnus** (inconnu n'est pas gratuit), puis être mesurée avant d'entrer dans le score.
 
 ## 2. Les trois estimateurs (#93)
 
@@ -51,10 +47,14 @@ Les trois ne lisent que les observations admissibles (`counted = 1`, règle vers
 ### Tests existants
 `test-core.mjs` et `test-observations.mjs` vérifient les valeurs des trois formules et le filtre `counted`. Aucun ne porte sur les cas limites ci-dessus.
 
-### Décisions à prendre
-1. **Garder trois estimateurs et documenter leurs grandeurs (recommandé, immédiat).**
-2. Le « disqualifié après un échec » avec exigence stricte : comportement voulu (prudence) ou à traiter ? Un correctif (marge, exploration, borne prudente) serait un changement de formalisme.
-3. `level` doit-il suivre le document (couple agent–modèle) ? Changement de formalisme, à mesurer avant.
-4. `q₀ = 0` : écrire dans la documentation que c'est « aucune compétence déclarée », non un a priori bêta.
+### Décisions (27 décembre 2026)
+1. **Les trois estimateurs sont conservés**, avec les grandeurs cibles du tableau ci-dessus.
+2. **L'exclusion durable après un seul échec n'est pas souhaitable à long terme** : elle peut empêcher d'acquérir les observations qui réhabiliteraient un membre et introduit un biais de sélection. C'est le comportement actuel ; il n'est pas modifié.
+3. **Orientation scientifique future** : prendre en compte le modèle et les outils dans l'estimation des compétences de TEAM, comme le document fondateur. Non implémenté.
+4. **Niveau déclaré nul** : il signifie « aucune compétence déclarée » ; `level` reste calculable, mais `a0 = 0` n'est pas un a priori bêta propre. La lecture bêta-binomiale reste un lissage heuristique (cas limites ci-dessus).
 
-Les points 2 à 4 ne sont pas tranchés ici.
+### Perspectives pour la caractérisation expérimentale
+À reprendre lors de cette caractérisation, sans nouvelle issue ouverte aujourd'hui :
+- fréquence des exclusions après un échec, et effet d'une marge, d'une exploration ou d'une borne prudente sur la réhabilitation et le biais de sélection ;
+- `level` par couple agent–modèle–outils et stratification par difficulté, comparés à l'estimateur actuel sur la prédiction des résultats ;
+- définition et normalisation de `C(i,t)`, et effet sur les affectations.

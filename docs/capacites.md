@@ -66,3 +66,5 @@ Les noms de tests indiqués sont ceux qui **couvrent le sujet d'après leur cont
 2. **Reprise d'une session distante** : seulement si l'accès le permet (clients Codex et Claude conservant leurs sessions, politique `stateful` ou `hybrid`) et si la session est encore ouverte et sur la même ressource ; les accès API n'en ont pas.
 3. **Reconstruction du contexte** : à partir des tâches, résultats et connaissances, par le moteur.
 4. **Perte éventuelle** du contexte qui n'était détenu que par le fournisseur : possible quand la session n'est pas reprise ; elle n'est pas toujours perdue, et MYRMIND ne prétend pas la restaurer quand il ne peut pas le vérifier.
+
+Dans la vue, quatre moments portent chacun leurs mots (0.6.12) : ouverture d'une conversation, préparation d'une reprise (rien ne s'exécute encore), moteur lancé sans agent au travail, exécution. Pendant l'ouverture et la préparation, l'envoi est désactivé ; il n'y a pas de boîte de confirmation.

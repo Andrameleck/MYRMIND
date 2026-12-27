@@ -187,7 +187,7 @@ document.addEventListener('drop', e => {
 })
 const submit = () => {
   const text = $('input').value.trim()
-  if ((!text && !files.length) || !state.folder) return
+  if ((!text && !files.length) || !state.folder || opening || step() === 'preparing') return
   // While the orchestrator works, the text is a comment injected into the running turn.
   vscode.postMessage({ type: state.busy ? 'steer' : 'send', text, files })
   files = []
@@ -369,7 +369,7 @@ function consoleOf({ node, steps }) {
   node.append(box)
 }
 
-let resuming = false // set at the click, before the host answers: a second click does nothing
+let resuming = null // the mission asked for, set at the click, before the host answers: a second click does nothing
 // A conversation that has just been shown does not take a click on its resume button for a moment: a click aimed at what was under the pointer a moment before (the list of the history, a card that moves)
 // can not start a mission. The button looks disabled during that moment; there is no confirmation box.
 const ARM_MS = 600
@@ -379,14 +379,21 @@ const armWait = () => Math.max(0, shownAt + ARM_MS - Date.now())
 let opening = false
 function openFromHistory(index) {
   opening = true
-  for (const b of $('chat').querySelectorAll('.msg.orchestrator button')) b.disabled = true
   vscode.postMessage({ type: 'historyResume', index })
   viewed = null; closeHistory()
+  renderChat()
 }
+// The four things that can be under way, each with its own words: opening a conversation, preparing a resumption, a resumed engine with no agent yet, and execution (the usual line).
+const step = () => opening ? 'opening' : resuming ? 'preparing' : state.phase?.step ?? null
+const STEPS = { opening: 'Opening the conversation…', preparing: 'Preparing the resume of the mission — nothing runs yet…', starting: 'Mission resumed — waiting for its first agent to start (in HIVE this can take 30 s or more)…' }
+const RESUMING = { preparing: '**Resuming** — the same mission is being prepared; nothing has started yet.', starting: '**Resuming** — the engine has started; no agent is at work yet.', running: '**Resumed** — an agent has started.' }
 function chatMessage(m) {
+  const asked = m.suspendedMission && (resuming === m.suspendedMission ? 'preparing' : state.phase?.mission === m.suspendedMission ? state.phase.step : null)
+  // While it is being resumed the mission is not presented as suspended; the button stays where it was, disabled, so that nothing moves under the pointer.
+  if (asked) return el('div', { className: 'msg orchestrator' }, ...markdown(RESUMING[asked]), el('div', { className: 'row' }, el('button', { textContent: asked === 'running' ? 'Resumed' : 'Resuming…', disabled: true })))
   if (m.who === 'orchestrator' && m.action?.type === 'resumeMission' && !state.busy) {
     // the label changes at the click itself, before anything is asked of the host: the person sees at once that the request was taken
-    const button = el('button', { textContent: resuming ? 'Resuming…' : 'Resume this mission', disabled: resuming || opening || armWait() > 0, onclick: () => { if (resuming || opening || armWait() > 0) return; resuming = true; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage({ type: 'resumeMission', conversation: m.action.conversation, mission: m.action.mission }) } })
+    const button = el('button', { textContent: resuming ? 'Resuming…' : 'Resume this mission', disabled: resuming || opening || armWait() > 0, onclick: () => { if (resuming || opening || armWait() > 0) return; resuming = m.action.mission; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage({ type: 'resumeMission', conversation: m.action.conversation, mission: m.action.mission }); renderChat() } })
     if (!resuming && !opening && armWait() > 0) setTimeout(() => { if (!resuming && !opening) button.disabled = false }, armWait())
     return el('div', { className: 'msg orchestrator' }, ...markdown(readable(m.text)), el('div', { className: 'row' }, button))
   }
@@ -407,7 +414,7 @@ function renderChat() {
   renderAsk()
   const messages = state.session?.messages ?? []
   const empty = state.config && !state.config.agents.length
-  if (changed('chat', [messages, state.folder, empty])) {
+  if (changed('chat', [messages, state.folder, empty, resuming, state.phase?.step, opening])) {
     const box = $('messages')
     // Agents talk often: do not pull down a reader who scrolled up.
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80 || messages.at(-1)?.who === 'user'
@@ -418,13 +425,14 @@ function renderChat() {
   }
   const request = state.session?.requests.at(-1)
   const running = request?.agents.filter(a => a.status === 'running') ?? []
-  $('working').hidden = !state.busy
+  const under = step()
+  $('working').hidden = !state.busy && !under
   const atWork = running.length ? `${running.map(a => a.name ?? a.id).join(', ')} at work` : ''
   const doing = request?.activity === 'Waiting for the team' && atWork ? '' : request?.activity
-  $('workingText').textContent = doing ? `${doing}…` : atWork || 'The orchestrator is thinking'
-  $('send').title = state.busy ? 'Comment while it works (Enter)' : 'Send (Enter)'
-  $('stop').hidden = !state.busy
-  $('send').disabled = !state.folder
+  $('workingText').textContent = STEPS[under] ?? (doing ? `${doing}…` : atWork || 'The orchestrator is thinking')
+  $('send').title = under === 'preparing' || opening ? STEPS[under] : state.busy ? 'Comment while it works (Enter)' : 'Send (Enter)'
+  $('stop').hidden = !state.busy || under === 'preparing'                  // nothing to stop yet
+  $('send').disabled = !state.folder || under === 'preparing' || opening    // what is typed stays in the field
   $('reset').disabled = state.busy
 }
 
@@ -730,7 +738,7 @@ function renderHistory() {
     el('div', { className: 'dim hm', textContent: `${h.missions} mission${h.missions > 1 ? 's' : ''}${h.squads.length ? ` · ${h.squads.join(', ')}` : ''} · ${short(h.tokens)} tokens` }),
     el('div', { className: 'row' },
       el('button', { className: 'alt', textContent: 'View', onclick: () => vscode.postMessage({ type: 'historyView', index: i }) }),
-      el('button', { className: 'alt', textContent: 'Resume', disabled: state.busy, onclick: () => openFromHistory(i) }),
+      el('button', { className: 'alt', textContent: 'Open', disabled: state.busy, onclick: () => openFromHistory(i) }),
       el('button', { className: 'ghost', textContent: '✕', title: 'Delete', onclick: () => vscode.postMessage({ type: 'historyDelete', index: i }) })))) })
   $('historyList').replaceChildren(...(cards.length ? cards : [el('p', { className: 'dim empty', textContent: 'Nothing archived yet. A conversation is archived when you start a new one (＋).' })]))
   $('chatTitle').textContent = st?.messages.find(m => m.who === 'user')?.text.slice(0, 60) ?? 'New conversation'
@@ -1078,9 +1086,10 @@ window.addEventListener('message', ({ data }) => {
   if (data.type === 'usageLog') return renderLog(data.lines)
   if (data.type === 'wikiPage') return showPage(data)
   if (data.type === 'historyView') return showHistory(data.index, data.state)
-  if (data.type === 'resumeRefused') { resuming = false; return }
+  if (data.type === 'resumeRefused') { resuming = null; return renderChat() }
+  if (data.type === 'opened') { opening = false; return renderChat() }
   if (data.type !== 'state') return
-  if (data.busy) resuming = false   // an intermediate refresh does NOT re-enable the button: only a refusal, or a run that has started (the button is hidden while busy)
+  if (data.busy || data.phase) resuming = null   // an intermediate refresh does NOT re-enable the button: only a refusal, or a run that has started (the button is hidden while busy)
   document.body.classList.remove('needs-setup')
   $('setup').hidden = true
   if (data.problem) return renderSetup(data.problem)

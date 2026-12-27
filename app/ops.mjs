@@ -62,6 +62,13 @@ export async function operate(op, a = {}) {
     case 'conversations.reset': return { kept: conversations.reset(workspace) }
     case 'conversations.damaged': return conversations.damaged(workspace)
     case 'conversations.get': return conversations.get(workspace, String(a.id))
+    // A conversation with its missions as they are now, in one process (#113). A mission that can not be read is left out: the caller sees that the list is not whole.
+    case 'conversations.shown': {
+      const ids = conversations.get(workspace, String(a.id))?.missions ?? []
+      if (!ids.length) return { ids, missions: [] }
+      const engine = open(workspace)
+      try { return { ids, missions: ids.map(m => { try { return describe(workspace, m, engine) } catch { return null } }).filter(Boolean) } } finally { engine.close() }
+    }
     case 'conversations.rename': conversations.rename(workspace, String(a.id), a.title); return conversations.list(workspace)
     case 'conversations.archive': conversations.archive(workspace, String(a.id), a.value !== false); return conversations.list(workspace)
     case 'conversations.forget': conversations.forget(workspace, String(a.id)); return conversations.list(workspace)

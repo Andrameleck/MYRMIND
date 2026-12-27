@@ -29,7 +29,7 @@
   <div id="historyPanel" hidden>
     <div id="historyList"></div>
     <div id="historyDetail" hidden>
-      <div class="row"><button id="historyBack" class="ghost">← History</button><span class="grow"></span><button id="historyResume" class="alt">Resume this conversation</button></div>
+      <div class="row"><button id="historyBack" class="ghost">← History</button><span class="grow"></span><button id="historyResume" class="alt">Open this conversation</button></div>
       <div id="historyBody"></div>
     </div>
   </div>
@@ -90,7 +90,7 @@
 <section id="settings"><div class="scroll">
   <h3>Minimal code</h3>
   <label><input type="checkbox" id="lean"> Write as little code as possible</label>
-  <p class="dim">Gives every agent that writes code the <a href="https://github.com/DietrichGebert/ponytail">Ponytail</a> rules: nothing that was not asked for, reuse before writing. A vague request then gets a smaller result. Applies to the next message.</p>
+  <p class="dim">Gives every agent that writes code the <a href="https://github.com/DietrichGebert/ponytail">Ponytail</a> rules: nothing that was not asked for, reuse before writing. A vague request is then meant to get a smaller result (effect not measured). Applies to the next message.</p>
   <h3>Instructions for the agents</h3>
   <p class="dim">Read by the orchestrator only: routing, teams, frugality. The list of agents is added automatically. <span id="policySize"></span></p>
   <textarea id="policy" rows="14" spellcheck="false"></textarea>

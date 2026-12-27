@@ -63,7 +63,7 @@ if (!args.includes('--controls')) { const r = await runGroups(repo, names); if (
 
 // Negative controls: each injects ONE regression into a throwaway copy of the committed sources and expects the named scenario to fail.
 const controls = [
-  { name: 'no protection against a double click', file: 'vscode/media/main.js', from: "onclick: () => { if (resuming || armWait() > 0) return; resuming = true; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage(", to: "onclick: () => { vscode.postMessage(", group: 'resume', expect: /^4:/ },
+  { name: 'no protection against a double click', file: 'vscode/media/main.js', from: "onclick: () => { if (resuming || opening || armWait() > 0) return; resuming = true; button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage(", to: "onclick: () => { vscode.postMessage(", group: 'resume', expect: /^4:/ },
   { name: 'the button is not relabelled at the click', file: 'vscode/media/main.js', from: "button.disabled = true; button.textContent = 'Resuming…'; vscode.postMessage(", to: "button.disabled = true; vscode.postMessage(", group: 'resume', expect: /^4:/ },
   { name: 'the conversation still shown takes a resume click while another is opening', file: 'vscode/media/main.js', from: "  opening = true\n  for (const b of $('chat').querySelectorAll('.msg.orchestrator button')) b.disabled = true\n", to: '', group: 'cardOpen', expect: /^#113:/ },
   { name: 'every suspended mission offers the action', file: 'vscode/panel.js', from: "resumable(missions, { running: false }) === m.mission", to: "true", group: 'read', expect: /^7:/ },

@@ -234,6 +234,7 @@ function create(context, { engine, memory }) {
     running = call(node(), engine(), body, event => {
       if (event.type === 'started') { selected = event.conversation; runningMission = event.mission; refresh() }
       if (event.type === 'fallback') vscode.window.showWarningMessage(`MYRMIND: ${event.from} reached its limit; another access you declared takes over.`)
+      if (event.type === 'warning') { log.appendLine(event.text); vscode.window.showWarningMessage(`MYRMIND: ${event.text}`) }
       if (event.type === 'journal' || event.type === 'files' || event.type === 'tests') { clearTimeout(run.timer); run.timer = setTimeout(refresh, 800) }
     })
     post({ type: 'state', ...lastStatus, busy: true })

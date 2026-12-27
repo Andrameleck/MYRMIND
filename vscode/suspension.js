@@ -6,11 +6,14 @@ const clip = (text, n) => { const t = String(text ?? '').replace(/\s+/g, ' ').tr
 // What the engine wrote is shown as data: a fence in it can neither close nor open the ```ask block that offers the action.
 const plain = text => clip(text, 300).replace(/`/g, "'")
 
+/** A probability between 0 and 1 as the person reads it; anything else is shown as it is, never converted. */
+const percent = x => typeof x === 'number' && x >= 0 && x <= 1 ? `${(x * 100).toFixed(2)}%` : plain(x)
+
 /** The words about a suspended mission. The action is NOT in the text: the message carries a structured action (`resumeAction`) that the page shows as a button. */
 function suspensionText(s) {
   const cause = CAUSES[s?.cause] ?? (s?.cause ? `cause: ${plain(s.cause)}` : 'the engine left it open')
   const facts = [Number.isFinite(s?.epochs) ? `${s.epochs} step(s)` : null, Number.isFinite(s?.elapsedMs) ? `${Math.round(s.elapsedMs / 1000)} s` : null].filter(Boolean)
-  return [`**Suspended** — not finished, not running, and it can be resumed with the same mission.`, `Why: ${cause}${s?.reason ? ` (${plain(s.reason)})` : ''}.${facts.length ? ` Reached: ${facts.join(', ')}.` : ''}${s?.residualRisk ? ` Residual risk: ${plain(s.residualRisk)}.` : ''}`,
+  return [`**Suspended** — not finished, not running, and it can be resumed with the same mission.`, `Why: ${cause}${s?.reason ? ` (${plain(s.reason)})` : ''}.${facts.length ? ` Reached: ${facts.join(', ')}.` : ''}${s?.residualRisk ? ` Residual risk: ${percent(s.residualRisk)}.` : ''}`,
     'Resuming rebuilds the local state from the journal and continues the same mission: it does not start a new mission or erase the conversation. It does not guarantee that an external operation (a command, a request already sent) is not repeated, and it does not restore a remote session that only the provider held.'].join('\n\n')
 }
 

@@ -19,10 +19,14 @@ import { confined } from '../../adapters/sandbox.mjs'
 const { suspensionText, resumeAction, createResumer, resumable, terminalLabel, singleFlight } = createRequire(import.meta.url)('../../vscode/suspension.js')
 const susp = { cause: 'inactivity', epochs: 3, elapsedMs: 12000, residualRisk: 0.4, reason: 'no agent was receptive' }
 
+test('the residual risk is read as a percentage with two decimals', () => {
+  assert.match(suspensionText({ cause: 'inactivity', residualRisk: 0.23094158246431853 }), /Residual risk: 23\.09%\./)
+})
+
 test('a suspended mission is described as not finished, not running and resumable, with its reason', () => {
   const t = suspensionText(susp)
   assert.match(t, /Suspended/); assert.match(t, /not finished, not running/); assert.match(t, /can be resumed with the same mission/)
-  assert.match(t, /no agent was receptive/); assert.match(t, /3 step\(s\)/); assert.match(t, /0\.4/)
+  assert.match(t, /no agent was receptive/); assert.match(t, /3 step\(s\)/); assert.match(t, /40\.00%/)
   assert.match(t, /does not start a new mission/); assert.match(t, /does not restore a remote session/)
   assert.match(t, /does not guarantee that an external operation/); assert.doesNotMatch(t, /repeat finished work|never repeat/i, 'no promise the engine has not established')
   assert.doesNotMatch(t, /\bCompleted\b|\bFailed\b|\bpaused\b/i, 'a suspension is not presented as an end state, nor as a pause')

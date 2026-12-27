@@ -62,8 +62,8 @@ try {
   const request = JSON.parse(input)
   const { op, workspace } = request
   loadKeys()
-  // Every request shares the data folder while it runs, except the two that need it alone and take it themselves (issue #45). The process ending lets it go.
-  const data = workspace && !(op === 'storage' && ['move', 'adoptLegacy'].includes(request.action)) ? locate(workspace) : null
+  // Every request shares the data folder while it runs, except the three that need it alone and take it themselves (issue #45). The process ending lets it go.
+  const data = workspace && op !== 'backups.delete' && !(op === 'storage' && ['move', 'adoptLegacy'].includes(request.action)) ? locate(workspace) : null
   if (data) hold(data.dir)
   const result = op === 'run' ? await run(request)
     : op === 'decide' ? decide(workspace, request.mission, request.decision)

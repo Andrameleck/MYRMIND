@@ -84,6 +84,7 @@ export const groups = {
       await h2.click('#perm'); const menu = await h2.text('#permMenu')
       for (const l of src.levels) { ok(menu.includes(l.name), `level not shown: ${l.name}`); ok(menu.includes(l.description.slice(0, 40)), `description not shown: ${l.id}`) }
       ok(/Managed access\s+✓/.test(menu), 'the current level is not marked')
+      eq(menu.split(src.limit.slice(0, 30)).length - 1, 1, 'times the known limit is written in the menu'); eq(menu.split(src.platform.slice(0, 30)).length - 1, 1, 'times the platform requirement is written')
       console.log(`NOTE permission menu: the known-limit text appears ${menu.split(src.limit.slice(0, 30)).length - 1} time(s), the menu is ${await h2.ev("document.getElementById('permMenu').scrollHeight")} px high in a 900 px viewport, ${menu.length} characters`)
       h2.setAnswer(undefined); const n = h2.notes.length; await menuButton(h2, 'Hybrid')
       await h2.waitFor(() => h2.notes.length > n, 'the consent dialog')
@@ -159,6 +160,22 @@ export const groups = {
       }
       eq([w.state('visual-1'), w.state('visual-2')], ['suspended', 'suspended'], 'A missions')
       ok((await h.count(RESUME)) <= 1, 'more than one Resume button')
+    })
+  },
+
+  // #113: opening a conversation from its history card closes the history at once; the conversation still shown meanwhile takes no resume click
+  cardOpen: async (w, t) => {
+    const h = await w.open('dark', { latencyMs: 1500 })
+    await t('#113: the card closes the history at once; a click where the previous conversation had its Resume button starts nothing; nothing is run', async () => {
+      await openA(w)
+      const P = await h.ev(`(() => { const e = document.querySelector(${JSON.stringify(RESUME)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+      await h.click('#histBtn'); await h.waitFor(() => h.count('article.hist'), 'history rows')
+      await h.ev(`[...document.querySelectorAll('article.hist')].find(a => ${B_SEL}).querySelectorAll('button')[1].click()`)
+      eq(await h.ev("document.getElementById('historyPanel').hidden"), true, 'history closed at the click')
+      eq(await h.ev('state.session.id'), w.convA, 'the previous conversation is still shown')
+      await h.pointClick(P[0], P[1]); await sleep(100); await h.pointClick(P[0], P[1])
+      await h.waitFor(async () => await h.ev('state.session?.id') === w.convB, 'B on screen', 60000); await sleep(3000)
+      eq(resumeMessages(w), [], 'resume messages'); eq(h.runRequests, [], 'run requests'); eq(['visual-1', 'visual-2', 'visual-3'].map(m => w.state(m)), ['suspended', 'suspended', 'suspended'], 'missions')
     })
   },
 

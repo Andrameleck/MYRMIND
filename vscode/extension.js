@@ -17,6 +17,9 @@ function activate(context) {
   const memory = require('./memory').create({ engine })
   const panel = require('./panel').create(context, { engine, memory })
   let tab
+  const maintenance = require('./maintenance').create({ engine, folder: () => panel.folder() })
+  // A login lent to a client by a call that was interrupted is taken back at start.
+  maintenance.recover()
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('myrmind.view', {
@@ -28,6 +31,8 @@ function activate(context) {
       const detach = panel.attach(tab.webview)
       tab.onDidDispose(() => { detach(); tab = undefined })
     }),
+    vscode.commands.registerCommand('myrmind.deleteMarkedBackup', () => maintenance.deleteMarkedBackup()),
+    vscode.commands.registerCommand('myrmind.setAsideLogin', () => maintenance.setAsideLogin()),
     { dispose: () => panel.stop() },
   )
 

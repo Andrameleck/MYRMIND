@@ -2,6 +2,11 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.12
+- Reprise et ouverture (#113) : **quatre états ont chacun leur texte** (ouverture, préparation d'une reprise, moteur lancé sans agent, exécution) ; la mission en cours de reprise n'est plus annoncée « Suspended » ; envoi désactivé pendant l'ouverture et la préparation ; bouton conservé, désactivé, à sa place. Les boutons de l'historique s'appellent **Open** (ils ouvrent, ils ne reprennent rien).
+- Latence (#113), mesurée au harnais : clic de reprise → première requête **3,1–3,2 s → 1,8 s** ; ouverture d'une conversation raccourcie de 0,3 à 0,4 s. En HIVE, une attente jusqu'à l'évaluation suivante (30 s) reste possible (politique inchangée).
+- Aucun changement de schéma ni de formalisme ; aucune migration.
+
 ## 0.6.11
 - Sauvegardes (#130, critère (c) de #18) : commande **« MYRMIND: Delete a backup marked at risk… »**. Seulement pour une activation marquée `potential-secret-indicator`, après confirmation ; retire ses copies et son index, **et avec eux la possibilité d'annuler les modifications de cette activation**. Refusée pendant une mission, terminable après un échec, journalisée sans contenu ni nom de fichier. Le marquage reste heuristique.
 - Identifiant Claude (#131) : les copies prêtées restées après un appel interrompu sont **reprises au démarrage**, sans toucher à celle d'un appel en cours, même d'une autre fenêtre ; l'état du prêt est tenu hors de l'enceinte du client, avant la copie. Commande **« MYRMIND: Set aside an old Claude login copy… »** pour les copies des versions antérieures (enregistrée ailleurs, vérifiée, puis retirée ; rien n'est supprimé). Un renouvellement qui ne peut pas être récupéré est signalé. Le prêt limite la persistance ; il n'isole pas l'identifiant pendant l'appel (#61).

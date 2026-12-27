@@ -33,7 +33,7 @@ const resumeMessages = w => w.host.fromPage.filter(m => m.type === 'resumeMissio
 const contrast = (h, sel) => h.ev(`(() => { const parse = c => c.match(/[\\d.]+/g).map(Number); const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; const L = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
   const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const fg = parse(getComputedStyle(e).color); let n = e, bg = null; while (n && !bg) { const c = parse(getComputedStyle(n).backgroundColor); if ((c[3] ?? 1) > 0.5) bg = c; n = n.parentElement }
   bg ??= parse(getComputedStyle(document.documentElement).backgroundColor); const a = L(fg) + 0.05, b = L(bg) + 0.05; return Math.round((Math.max(a, b) / Math.min(a, b)) * 100) / 100 })()`)
-const TRACE = `(() => { window.__trace = []; const q = s => document.querySelector(s); setInterval(() => { const b = [...document.querySelectorAll(${JSON.stringify(RESUME)})]; window.__trace.push({ busy: state.busy === true, buttons: b.length, enabled: b.filter(x => !x.disabled).length, working: !q('#working').hidden, title: q('#send').title, stop: !q('#stop').hidden, reset: q('#reset').disabled, done: /Completed/.test(q('#chat').innerText) }) }, 20); return true })()`
+const TRACE = `(() => { window.__trace = []; const q = s => document.querySelector(s); setInterval(() => { const b = [...document.querySelectorAll(${JSON.stringify(RESUME)})]; window.__trace.push({ busy: state.busy === true, buttons: b.length, enabled: b.filter(x => !x.disabled).length, working: !q('#working').hidden, title: q('#send').title, stop: !q('#stop').hidden, reset: q('#reset').disabled, send: q('#send').disabled, says: q('#workingText').textContent, chat: q('#chat').innerText, done: /Completed/.test(q('#chat').innerText) }) }, 20); return true })()`
 const menuButton = (h, text) => h.ev(`[...document.querySelectorAll('#permMenu button')].find(b => b.innerText.includes(${JSON.stringify(text)})).click()`)
 
 export const groups = {
@@ -109,17 +109,20 @@ export const groups = {
       await h.waitFor(() => resumeMessages(w).length >= 1, 'the resume message reaching the host'); await sleep(500)
       eq(resumeMessages(w).map(m => [m.conversation, m.mission]), [[w.convB, 'visual-3']], 'resume messages (conversation, mission)'); t0 = Date.now()
     })
-    await t('5: while it works (page busy) the button is gone and the page says the mission works; the action is never visible AND enabled between the click and the end (judged on samples taken every 20 ms)', async () => {
-      await h.waitFor(() => h.ev('window.__trace.some(s => s.busy)'), 'the page to be busy')
-      await h.waitFor(() => h.ev('window.__trace.slice(window.__clickAt).some(s => s.busy && s.working && !s.buttons)'), 'the page to be busy with the working line shown and the button removed')
-      const trace = await h.ev('window.__trace.slice(window.__clickAt)'), busy = trace.filter(s => s.busy)
-      ok(busy.length > 0, 'the page was never busy')
-      const gone = busy.findIndex(s => !s.buttons); ok(gone >= 0, 'the Resume button never went while busy'); eq(busy.slice(gone).filter(s => s.buttons).length, 0, 'samples where the button came back while busy')
-      if (gone > 0) console.log(`NOTE the page was busy for ~${gone * 20} ms before the (already disabled) button was removed`)
-      ok(busy.slice(gone).every(s => s.working), 'the working line was hidden while busy'); ok(busy.slice(gone).every(s => /Comment while it works/.test(s.title)), 'the send field does not announce that the mission works'); ok(busy.slice(gone).every(s => s.stop && s.reset), 'stop hidden or reset enabled while busy')
+    await t('5: preparation and execution are told apart, each in its own words; no suspension is announced meanwhile; the action is never visible AND enabled between the click and the end (samples every 20 ms)', async () => {
+      await h.waitFor(() => h.ev('window.__trace.some(s => s.done && !s.busy)'), 'the mission to finish', 200000)
+      const trace = await h.ev('window.__trace.slice(window.__clickAt)')
       eq(trace.filter(s => s.enabled).length, 0, 'samples where the action was visible AND enabled after the click')
-      const gap = trace.filter(s => !s.busy && s.buttons).length; if (gap) console.log(`NOTE the action stayed visible, but disabled, in ${gap} sample(s) before the page became busy`)
-      await h.screenshot(join(w.out, 'working-dark.png'))
+      const under = trace.filter(s => s.busy || /Resuming/.test(s.chat))
+      ok(under.length > 0, 'nothing was seen under way'); ok(under.every(s => s.working), 'the working line was hidden while something was under way')
+      eq(under.filter(s => /Suspended/.test(s.chat)).length, 0, 'samples announcing a suspension while the mission was being resumed')
+      const kind = s => /^Preparing the resume/.test(s.says) ? 'preparing' : /^Mission resumed/.test(s.says) ? 'starting' : 'running'
+      const seen = under.map(kind).filter((k, i, all) => k !== all[i - 1])
+      eq(seen[0], 'preparing', 'the first thing said'); ok(seen.includes('running'), `execution was never shown: ${seen}`)
+      eq(seen, ['preparing', 'starting', 'running'].filter(k => seen.includes(k)), 'order of the steps (never back)')
+      ok(under.filter(s => kind(s) === 'preparing').every(s => s.send && !s.stop), 'while nothing runs yet: sending is off and there is no stop button')
+      ok(under.filter(s => s.busy && kind(s) === 'running').every(s => s.stop && s.reset && /Comment while it works/.test(s.title)), 'while it runs: stop shown, reset off, the send field says it comments')
+      console.log(`NOTE steps seen after the click: ${seen.join(' → ')}`)
     })
     await t('6: after the resume the suspension message is gone, Completed is shown, the engine agrees (visual-3 finished, A untouched), 3 provider requests, no duplicate conversation', async () => {
       const rows = await (async () => { await h.click('#histBtn'); await h.waitFor(() => h.count('article.hist'), 'history rows'); const n = await h.count('article.hist'); await h.click('#histBtn'); return n })()
@@ -173,8 +176,10 @@ export const groups = {
       await h.ev(`[...document.querySelectorAll('article.hist')].find(a => ${B_SEL}).querySelectorAll('button')[1].click()`)
       eq(await h.ev("document.getElementById('historyPanel').hidden"), true, 'history closed at the click')
       eq(await h.ev('state.session.id'), w.convA, 'the previous conversation is still shown')
+      eq(await h.ev("[document.getElementById('working').hidden, document.getElementById('workingText').textContent, document.getElementById('send').disabled]"), [false, 'Opening the conversation…', true], 'indicator at the click: shown, its words, sending off')
       await h.pointClick(P[0], P[1]); await sleep(100); await h.pointClick(P[0], P[1])
       await h.waitFor(async () => await h.ev('state.session?.id') === w.convB, 'B on screen', 60000); await sleep(3000)
+      eq(await h.ev("[document.getElementById('working').hidden, document.getElementById('send').disabled]"), [true, false], 'indicator once shown: gone, sending on again')
       eq(resumeMessages(w), [], 'resume messages'); eq(h.runRequests, [], 'run requests'); eq(['visual-1', 'visual-2', 'visual-3'].map(m => w.state(m)), ['suspended', 'suspended', 'suspended'], 'missions')
     })
   },

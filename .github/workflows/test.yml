@@ -58,3 +58,16 @@ jobs:
       - run: npm run --prefix tools/typecheck check
       # Every deterministic test of scripts/ci, found by name: no list to keep up to date (scripts/ci/test-ci-coverage.mjs checks it). No test calls a real model; real-model experiments live outside this folder.
       - run: node --test "scripts/ci/test-*.mjs"
+  # The documentation rule (#127): a changed mechanism comes with its page, or a stated reason. Only for pull requests to dev; it concerns a short list of files.
+  doc-rule:
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/doc-rule.mjs "origin/$GITHUB_BASE_REF"

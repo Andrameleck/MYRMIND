@@ -5,6 +5,7 @@ Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag n
 ## 0.6.12
 - Reprise et ouverture (#113) : **quatre états ont chacun leur texte** (ouverture, préparation d'une reprise, moteur lancé sans agent, exécution) ; la mission en cours de reprise n'est plus annoncée « Suspended » ; envoi désactivé pendant l'ouverture et la préparation ; bouton conservé, désactivé, à sa place. Les boutons de l'historique s'appellent **Open** (ils ouvrent, ils ne reprennent rien).
 - Latence (#113), mesurée au harnais : clic de reprise → première requête **3,1–3,2 s → 1,8 s** ; ouverture d'une conversation raccourcie de 0,3 à 0,4 s. En HIVE, une attente jusqu'à l'évaluation suivante (30 s) reste possible (politique inchangée).
+- Textes (#125) : le README embarqué (page de l'extension) distingue ce qui est disponible, expérimental et absent ; les descriptions des réglages `budget` (pas un plafond absolu), `routing` et `delegation` (estimations non calibrées) sont corrigées. Aucune publication Marketplace.
 - Aucun changement de schéma ni de formalisme ; aucune migration.
 
 ## 0.6.11

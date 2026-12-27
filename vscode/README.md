@@ -24,6 +24,20 @@ than another ([evidence for and against](https://github.com/Andrameleck/MYRMIND/
 - **Team**: members with posts, assigned and arbitrated by the orchestrator.
 - **Hive**: peers that perceive, choose and organise themselves through signals.
 
+## Available, experimental, not there
+
+The whole extension is an alpha: "available" means implemented and checked by automatic tests with stand-ins, not shown to
+help. Details: [capability matrix](https://github.com/Andrameleck/MYRMIND/blob/main/docs/capacites.md) and
+[limits](https://github.com/Andrameleck/MYRMIND/blob/main/docs/user/limits.md).
+
+- **Available**: the four organisations; managed access; the journal, proofs and project memory; suspending and resuming a
+  mission; conversation history; attachments; budgets (checked before each activation, **not** an absolute cap, and weighted
+  tokens are not money).
+- **Experimental**: hybrid and native access (Linux only, security not evaluated); parameters of the organisations (engineering
+  values, not fitted to data); ADAPTIVE context optimisations (off by default, one probe showed no saving); macOS and Windows.
+- **Not there** (ideas or prototypes, not in the extension): ADAPTIVE routing, estimation and verification; separating a
+  client's login from the tools it launches; semantic search.
+
 ## What you see and do
 
 Your request and the answers in the conversation; the agents, their tasks, their messages, the knowledge they claim (with

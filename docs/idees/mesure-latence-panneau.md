@@ -42,3 +42,20 @@ Fournisseur factice ; conversations de 1 et 2 missions seulement (pas de grosses
 Changements : option affichée tout de suite (sauf niveau de permission, affiché une fois enregistré) ; reconstruction partielle de l'état après un réglage ; mise en cache des appels qui changent rarement (présélections, compétences, emplacement et état du stockage) ; suppression sans instantané complet ; un réglage n'efface plus les catalogues de modèles.
 
 Reste (non fait) : la confirmation d'une option coûte encore 3 processus en série (`config.get`, `config.save`, `config.get`), ~1,4 s ; l'ouverture d'une conversation (~2,5 s) et la reprise de mission (25,4 s) ; un moteur persistant (un processus pour tous les appels) supprimerait l'essentiel, mais touche l'architecture du moteur et exige une note préalable.
+
+## Ouverture et reprise (0.6.12, #113)
+Outil : `node scripts/visual-harness/resume-latency.mjs --reps 6` (vrai panneau, vraie page, vrai moteur, fournisseur factice, HIVE, données jetables, machine locale). Six répétitions, avant puis après, mêmes conditions.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Ouvrir la conversation à 2 missions (première ouverture) | 2,20–2,28 s | 1,83–1,95 s |
+| Ouvrir la conversation à 1 mission | 1,30–1,43 s | 0,93–1,01 s |
+| Clic « Resume » → lancement du moteur | 2,57–2,64 s (5 processus en série) | 1,26–1,30 s (1 puis 2 en parallèle) |
+| Lancement → première requête au fournisseur | 0,54–0,60 s | 0,52–0,57 s |
+| **Clic → première requête** | **3,12–3,25 s** | **1,78–1,85 s** |
+
+Changements : les missions d'une conversation sont lues en un seul processus (`conversations.shown`) au lieu de 1 + N ; le stockage est vérifié en un appel (`storage`/`ready`) au lieu de `status` puis `ensure` ; consentement et configuration sont demandés ensemble. Une tentative intermédiaire (rafraîchir la vue dès le démarrage du premier agent) retardait la première requête de 0,5 à 1,1 s par concurrence avec le moteur : elle a été retirée.
+
+**Attente propre à HIVE, non modifiée.** Deux répétitions (une avant, une après, hors des tableaux) ont donné environ 20 s entre lancement et première requête, la requête partant juste après une frontière d'évaluation de 30 s : quand aucun agent ne tire d'action, le moteur attend l'évaluation suivante. C'est la politique stochastique de HIVE. Les 25,4 s observées dans VS Code sont compatibles avec cette attente, sans que cela soit démontré.
+
+Reste : chaque appel du panneau lance un processus (~0,4–0,7 s) ; aucune mesure dans VS Code réel depuis ce changement.

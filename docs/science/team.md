@@ -23,9 +23,9 @@ The founding document grounds TEAM in organisation theory before any numeric rul
 Verified in code: **no argumentation semantics (Dung) is implemented**; arbitration is a **weighted sum** of options over six criteria, which is an engineering choice (multi-criteria appraisal), **not** an implementation of Dung's formalism nor of any argumentation semantics.
 
 ## 4. Implemented formalisms
-- Competence estimate `level` = `(4·declared + successes)/(4 + observations)` over counted observations (see [parametres-et-formalismes.md](parametres-et-formalismes.md) §2.6; declared level 0 gives an improper prior, see issue #93).
+- Competence estimate `level` = `(4·declared + successes)/(4 + observations)` over counted observations (see [parametres-et-formalismes.md](parametres-et-formalismes.md) §2.6; declared level 0 means no declared competence and gives an improper prior). What it estimates, its limits and what is intended later: [etude-estimateurs-et-cout.md](etude-estimateurs-et-cout.md).
 - Fit: `fit = mean over needs of min(1, level_d / required_d)`; experience `min(1, n/5)`; load `min(1, open tasks/3)`; risk `(1 − fit)·(1 if critical else 0.5)`.
-- **Score** `= 0.6·fit + 0.2·experience − 0.15·load − 0.3·risk` (`WEIGHTS` in `core/competency.mjs`; the `cost` weight 0.2 is defined there but read by no code: it is exported by the module but imported by no code, reachable from no configuration, appears in no test, and was present since the first TEAM commit `1a41eb4`. Its origin and the effect of its absence are under investigation; no cost term has been added and the parameter has not been removed). Ties by identifier.
+- **Score** `= 0.6·fit + 0.2·experience − 0.15·load − 0.3·risk` (`WEIGHTS` in `core/competency.mjs`; the `cost` weight 0.2 is defined there but read by no code: it is exported by the module but imported by no code, reachable from no configuration, appears in no test, and was present since the first TEAM commit `1a41eb4`. It is the coefficient of the predicted cost in the founding score, never implemented (see [etude-estimateurs-et-cout.md](etude-estimateurs-et-cout.md)). Decided on 27 December 2026: **kept as a reserved parameter; the term is not computed**). Ties by identifier.
 - Appraisal of an option `Σ_c w_c · option_c` over `exactness, performance, maintainability, robustness, delay, reproducibility`; temperaments (`scientist, developer, optimiser, quality`) and the project weights `[0.30, 0.15, 0.20, 0.20, 0.05, 0.10]` are **declared tables**, not estimates.
 All coefficients are engineering choices, not calibrated.
 
@@ -39,4 +39,5 @@ Specialisation by temperament assumes prompts can give a model a stable priority
 E5 (earlier architecture 0.3.71, one run): TEAM 19 calls, 558,356 weighted tokens, non-production share 59 %, `PARTIAL`, objective 91→91→95 (as first evaluated, after the sandbox fix, with evaluator v2). No other result. See [experiments.md](experiments.md).
 
 ## 8. Perspectives
+Decided as directions, not implemented: estimate competence with the model and tools taken into account, as the founding document does; do not let one failure exclude a member for good; define the predicted cost. Details: [etude-estimateurs-et-cout.md](etude-estimateurs-et-cout.md).
 Do declared competences predict outcomes better than observed ones? Does recorded dissent change later decisions? How do posts compare with a pool of identical agents on the same tasks?

@@ -358,7 +358,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
         attempts.push(at)
         stamp()
         try {
-          const reply = await backend.ask({ prompt, schema: SCHEMAS[kind], signal: abort.signal, modality: tools || modality === 'managed' ? modality : 'hybrid', ...(copy ? { workdir: copy } : {}), ...(resumable ? { session: resumable } : {}) })
+          const reply = await backend.ask({ prompt, schema: SCHEMAS[kind], signal: abort.signal, onWarning: text => onEvent({ type: 'warning', text }), modality: tools || modality === 'managed' ? modality : 'hybrid', ...(copy ? { workdir: copy } : {}), ...(resumable ? { session: resumable } : {}) })
           at.answered = true
           at.declared = typeof reply.usage?.input === 'number'
           return reply

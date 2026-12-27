@@ -3,11 +3,12 @@
 import './core/isolate.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const { lend, giveBack, LOGIN_FILE, LOAN_MARK } = await import('../../adapters/login-loan.mjs')
+const { lend, giveBack, recover, LOGIN_FILE, LOAN_MARK, OWNERLESS_AFTER_MS } = await import('../../adapters/login-loan.mjs')
 const logins = await import('../../app/logins.mjs')
 const { home } = await import('../../app/storage.mjs')
 
@@ -70,12 +71,114 @@ test('the copy is removed even when the call failed (the caller gives back in a 
   assert.ok(!existsSync(join(d.configDir, LOGIN_FILE)))
 })
 
-test('a copy left by an interrupted call is taken back at the next call, its renewal kept', () => {
+/** A call in another process: it lends, renews if asked, and stays alive until killed (the interrupted call). */
+const otherCall = (d, renewed) => new Promise((done, fail) => {
+  const code = `const { lend, LOGIN_FILE } = await import(${JSON.stringify(new URL('../../adapters/login-loan.mjs', import.meta.url).href)})
+    const { writeFileSync } = await import('node:fs')
+    lend(${JSON.stringify(d.loginDir)}, ${JSON.stringify(d.configDir)})
+    ${renewed ? `writeFileSync(${JSON.stringify(join(d.configDir, LOGIN_FILE))}, JSON.stringify({ token: ${JSON.stringify(renewed)} }))` : ''}
+    console.log('lent'); setInterval(() => {}, 1000)`
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })
+  child.stdout.once('data', () => done(async () => { const gone = new Promise(r => child.once('exit', r)); child.kill('SIGKILL'); await gone }))
+  child.once('error', fail)
+})
+const tmpRoot = () => mkdtempSync(join(tmpdir(), 'myrmind-empty-'))
+
+test('at start, the copy of a running call of another process is left alone; once that process is dead it is taken back, its renewal kept', async () => {
   const d = fresh()
-  lend(d.loginDir, d.configDir)                                  // interrupted: giveBack never ran
-  writeFileSync(join(d.configDir, LOGIN_FILE), JSON.stringify({ token: 'FAKE-3' }))
-  const later = new Date(Date.now() + 5000)
-  utimesSync(join(d.configDir, LOGIN_FILE), later, later)
+  const kill = await otherCall(d, 'FAKE-3')
+  assert.equal(recover({ tmp: tmpRoot() }).recovered, 0)
+  assert.ok(existsSync(join(d.configDir, LOGIN_FILE)), 'the running call keeps its copy')
+  assert.equal(source(d), 'FAKE-1')
+  await kill()
+  const out = recover({ tmp: tmpRoot() })
+  assert.equal(out.recovered, 1); assert.deepEqual(out.lost, [])
+  assert.equal(source(d), 'FAKE-3')
+  assert.ok(!existsSync(join(d.configDir, LOGIN_FILE)) && !existsSync(join(d.configDir, LOAN_MARK)))
+})
+
+test('two calls share the folder: the copy stays until the last one ends, and a renewal is returned then', async () => {
+  const d = fresh()
+  const first = lend(d.loginDir, d.configDir), second = lend(d.loginDir, d.configDir)
+  writeFileSync(join(d.configDir, LOGIN_FILE), JSON.stringify({ token: 'FAKE-2' }))
+  assert.deepEqual(giveBack(first), { kept: true })
+  assert.ok(existsSync(join(d.configDir, LOGIN_FILE)), 'still lent to the second call')
+  giveBack(second)
+  assert.ok(!existsSync(join(d.configDir, LOGIN_FILE)))
+  assert.equal(source(d), 'FAKE-2')
+  const kill = await otherCall(d)                              // and across processes
+  const mine = lend(d.loginDir, d.configDir)
+  giveBack(mine)
+  assert.ok(existsSync(join(d.configDir, LOGIN_FILE)), 'the other process still uses it')
+  await kill(); recover({ tmp: tmpRoot() })
+  assert.ok(!existsSync(join(d.configDir, LOGIN_FILE)))
+})
+
+test('an interruption while the loan is being made leaves no copy that would pass for an old one', async () => {
+  const d = fresh()
+  // a process killed between the copy of the login and the end of the call, then one that dies while copying: both are known as lent
+  const code = `const { lend } = await import(${JSON.stringify(new URL('../../adapters/login-loan.mjs', import.meta.url).href)})
+    const fs = await import('node:fs'); const { syncBuiltinESMExports } = await import('node:module')
+    const write = fs.default.writeFileSync
+    fs.default.writeFileSync = (file, data, options) => { if (String(file).endsWith(${JSON.stringify(LOGIN_FILE)})) { write(file, String(data).slice(0, 5), options); process.kill(process.pid, 'SIGKILL') } return write(file, data, options) }
+    syncBuiltinESMExports()
+    lend(${JSON.stringify(d.loginDir)}, ${JSON.stringify(d.configDir)})`
+  const ended = await new Promise(r => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'inherit' }).once('exit', (_, signal) => r(signal)))
+  assert.equal(ended, 'SIGKILL')
+  assert.ok(existsSync(join(d.configDir, LOGIN_FILE)) && existsSync(join(d.configDir, LOAN_MARK)), 'a partial copy, known as lent')
+  assert.deepEqual(logins.legacyCopies(), [])
+  assert.equal(recover({ tmp: tmpRoot() }).recovered, 1)
+  assert.ok(!existsSync(join(d.configDir, LOGIN_FILE)))
+  assert.equal(source(d), 'FAKE-1', 'a partial copy never replaces the login')
+})
+
+test('a renewal that can not be kept is reported, and the original stays', () => {
+  const d = fresh()
+  const loan = lend(d.loginDir, d.configDir)
+  writeFileSync(join(d.configDir, LOGIN_FILE), 'damaged')
+  assert.match(giveBack(loan).lost, /damaged/)
+  assert.equal(source(d), 'FAKE-1')
+})
+
+test('nothing the client writes in its folder moves where MYRMIND writes or reads: links are never followed', () => {
+  const d = fresh()
+  const outside = join(d.loginDir, '..', 'outside'); mkdirSync(outside)
+  writeFileSync(join(outside, 'victim'), 'untouched')
+  writeFileSync(join(outside, LOGIN_FILE), JSON.stringify({ token: 'FAKE-HOST' }))
+  // a link planted where the login, or another file of the login folder, will be written
+  mkdirSync(d.configDir, { recursive: true }); writeFileSync(join(d.configDir, LOAN_MARK), '')
+  symlinkSync(join(outside, 'victim'), join(d.configDir, 'settings.json'))
+  let loan = lend(d.loginDir, d.configDir)
+  rmSync(join(d.configDir, LOGIN_FILE)); symlinkSync(join(outside, LOGIN_FILE), join(d.configDir, LOGIN_FILE))
+  assert.match(giveBack(loan).lost, /plain file/)
+  assert.equal(source(d), 'FAKE-1')
+  assert.equal(readFileSync(join(outside, 'victim'), 'utf8'), 'untouched')
+  // the whole config folder replaced by a link
+  loan = lend(d.loginDir, d.configDir)
+  rmSync(d.configDir, { recursive: true }); symlinkSync(outside, d.configDir)
+  assert.match(giveBack(loan).lost, /no longer a folder/)
+  assert.equal(source(d), 'FAKE-1')
+  assert.ok(existsSync(join(outside, LOGIN_FILE)), 'nothing removed through the link')
+})
+
+test('a mark left by 0.6.9 names no owner: taken back only when old, and only when the login it came from is known', () => {
+  const d = fresh()
+  const config = join(home(), 'clients', 'p-9', 'agent-b', 'config')
+  mkdirSync(config, { recursive: true })
+  writeFileSync(join(config, LOGIN_FILE), JSON.stringify({ token: 'FAKE-1' })); writeFileSync(join(config, LOAN_MARK), '')
+  const later = () => Date.now() + OWNERLESS_AFTER_MS + 1000
+  assert.equal(recover({ loginDirs: [d.loginDir], tmp: tmpRoot() }).recovered, 0, 'too recent: it may be in use')
+  assert.deepEqual(recover({ loginDirs: [], tmp: tmpRoot(), now: later() }).pending, [config])
+  assert.ok(existsSync(join(config, LOGIN_FILE)))
+  assert.equal(recover({ loginDirs: [d.loginDir], tmp: tmpRoot(), now: later() }).recovered, 1)
+  assert.ok(!existsSync(join(config, LOGIN_FILE)))
+  assert.equal(source(d), 'FAKE-1')
+})
+
+test('a copy left by an interrupted call is taken back at the next call, its renewal kept', async () => {
+  const d = fresh()
+  const kill = await otherCall(d, 'FAKE-3')
+  await kill()
   const loan = lend(d.loginDir, d.configDir)
   assert.equal(source(d), 'FAKE-3', 'the renewal was returned')
   giveBack(loan)

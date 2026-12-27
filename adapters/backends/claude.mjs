@@ -12,6 +12,8 @@ import { isLimit } from './limit.mjs'
 
 const HOSTS = ['api.anthropic.com:443', 'platform.claude.com:443', 'claude.ai:443']
 
+const lostRenewal = why => `claude: a login renewed by the client was not kept (${why}); the original login is unchanged. Sign in again if calls fail.`
+
 /** The arguments of one call, for the tests. */
 export function claudeArgs({ model, effort, modality, schema, session }) {
   const sessions = session?.resume && session.provider ? ['--resume', session.provider] : session ? ['--session-id', session.provider ?? randomUUID()] : ['--no-session-persistence']
@@ -30,8 +32,8 @@ export function claudeBackend({ model, effort, loginDir, binary, homeDir, test }
   const file = realpathSync(found)
   return {
     resume: !!homeDir,
-    /** @param {{prompt: string, schema: any, signal?: AbortSignal, timeoutMs?: number, modality?: string, workdir?: string, session?: {resume: boolean, provider?: string}}} o */
-    async ask({ prompt, schema, signal, timeoutMs = 300000, modality = 'managed', workdir, session }) {
+    /** @param {{prompt: string, schema: any, signal?: AbortSignal, timeoutMs?: number, modality?: string, workdir?: string, session?: {resume: boolean, provider?: string}, onWarning?: (text: string) => void}} o */
+    async ask({ prompt, schema, signal, timeoutMs = 300000, modality = 'managed', workdir, session, onWarning }) {
       const kept = homeDir && session
       const home = kept ? homeDir : mkdtempSync(join(tmpdir(), 'myrmind-claude-'))
       mkdirSync(join(home, 'config'), { recursive: true })
@@ -44,6 +46,7 @@ export function claudeBackend({ model, effort, loginDir, binary, homeDir, test }
         // The login is lent for this call only: the client may renew it in its copy, never in the user's own directory, and the
         // copy is taken back in the finally below, so no login stays in the kept sessions (issue #131).
         if (!test) loan = lend(loginDir, join(home, 'config'))
+        if (loan?.recovered?.lost) onWarning?.(lostRenewal(loan.recovered.lost))
         // ANTHROPIC_API_KEY is not in the sandbox's environment: the paid API can not be used by mistake.
         const done = await run(clientArgs({ home, socket, workspace: workdir ? { path: workdir, writable: modality === 'native' } : null,
           binds: [['--ro-bind', dirname(file), '/opt/client']], env: { CLAUDE_CONFIG_DIR: '/sandbox/home/config', ...(test ? { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8080' } : {}) },
@@ -60,7 +63,9 @@ export function claudeBackend({ model, effort, loginDir, binary, homeDir, test }
         }
         return { text: answer.structured_output ? JSON.stringify(answer.structured_output) : answer.result, raw: done.stdout, usage, session: answer.session_id }
       } finally {
-        giveBack(loan)
+        // A renewal that can not be kept is said, never silent; it must not replace the answer or the error of the call.
+        try { const back = giveBack(loan); if (back.lost) onWarning?.(lostRenewal(back.lost)) }
+        catch (e) { onWarning?.(`claude: the login lent for this call could not be taken back (${/** @type {any} */ (e).code ?? 'error'}); it is retried at the next start`) }
         provider.close()
         rmSync(tmp, { recursive: true, force: true })
         if (!kept) rmSync(home, { recursive: true, force: true })

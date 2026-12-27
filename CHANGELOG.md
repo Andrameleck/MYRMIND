@@ -2,6 +2,13 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.11
+- Sauvegardes (#130, critère (c) de #18) : commande **« MYRMIND: Delete a backup marked at risk… »**. Seulement pour une activation marquée `potential-secret-indicator`, après confirmation ; retire ses copies et son index, **et avec eux la possibilité d'annuler les modifications de cette activation**. Refusée pendant une mission, terminable après un échec, journalisée sans contenu ni nom de fichier. Le marquage reste heuristique.
+- Identifiant Claude (#131) : les copies prêtées restées après un appel interrompu sont **reprises au démarrage**, sans toucher à celle d'un appel en cours, même d'une autre fenêtre ; l'état du prêt est tenu hors de l'enceinte du client, avant la copie. Commande **« MYRMIND: Set aside an old Claude login copy… »** pour les copies des versions antérieures (enregistrée ailleurs, vérifiée, puis retirée ; rien n'est supprimé). Un renouvellement qui ne peut pas être récupéré est signalé. Le prêt limite la persistance ; il n'isole pas l'identifiant pendant l'appel (#61).
+- Corrections trouvées dans le prêt de 0.6.9 : un second appel simultané du même accès retirait la copie de l'appel en cours ; un lien posé par le client dans son dossier pouvait être suivi à la reprise du jeton.
+- Interface (#113) : risque résiduel en pourcentage à deux décimales ; exigence de plateforme et limite connue écrites une seule fois dans le menu des permissions (consentement inchangé) ; l'historique se ferme à l'ouverture d'une conversation, et celle encore affichée n'accepte aucun clic de reprise entre-temps.
+- Aucun changement de schéma ni de formalisme ; aucune migration.
+
 ## 0.6.10
 - Identifiants (#132, critère (g) de #61) : sous « Kind of access », le **risque connu sur l'identifiant du client** (texte unique de `vscode/permission-levels.json`, déjà montré dans le consentement) s'affiche dès qu'un client peut utiliser ses outils : Hybrid ou Native choisi, ou Automatic sous un niveau qui les autorise. Il ne s'affiche pas en Managed ni au niveau le plus étroit. Aucune affirmation d'isolation.
 - Le refus quand la protection annoncée manque existait déjà (Linux avec bubblewrap exigé, version de Codex vérifiée, test `test-permission-texts.mjs`) ; rien n'y est changé.

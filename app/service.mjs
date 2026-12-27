@@ -33,6 +33,13 @@ export function storageAction(workspace, op, args = {}) {
     }
     // The folder of an already authorised location exists and is well formed; refused when nothing is authorised.
     case 'ensure': ensureStore(workspace); adoptInternal(workspace); return storageStatus(workspace)
+    // 'ensure' when the decision is already taken, 'status' when the person still has to be asked: one process instead of two before every mission (#113).
+    // `later` says that "later" was already answered in this session; without it that answer is asked again, and nothing is created.
+    case 'ready': {
+      const { choice } = decision(workspace)
+      if (choice === 'project' || choice === 'external' || (choice === 'later' && args.later === true)) { ensureStore(workspace); adoptInternal(workspace) }
+      return storageStatus(workspace)
+    }
     case 'forget': forget(workspace); return storageStatus(workspace)
     case 'git': {
       choose(workspace, decision(workspace).choice ?? 'external', { git: args.git })

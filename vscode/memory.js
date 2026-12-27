@@ -16,7 +16,7 @@ function create({ engine }) {
 
   /** The memory of this project, asking once if no decision exists. Returns { mode, dir } or throws if there is none. */
   async function ensure(folder) {
-    let status = await action(folder, 'status')
+    let status = await action(folder, 'ready', { later: askedLater.has(folder) })
     const settled = status.choice === 'project' || status.choice === 'external' || (status.choice === 'later' && askedLater.has(folder))
     if (!settled) {
       askedLater.add(folder)
@@ -32,7 +32,7 @@ function create({ engine }) {
           if (taken.differences.length) vscode.window.showWarningMessage(`MYRMIND : reprise partielle, l’original reste dans .myrmind/. Diffèrent ou non repris : ${taken.differences.map(d => d.path).join(', ')}`)
         }
       }
-    } else status = await action(folder, 'ensure')
+    }
     if (!status.location) throw new Error('Aucun emplacement autorisé pour la mémoire de ce projet.')
     known.set(folder, { mode: status.location.mode, dir: status.location.dir })
     return { mode: status.location.mode, dir: status.location.dir, status }

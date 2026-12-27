@@ -34,7 +34,9 @@ function create(context, { engine, memory }) {
     const active = vscode.window.activeTextEditor && vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri)?.uri.fsPath
     return active ?? all[0]
   }
-  const post = message => { for (const v of views) v.postMessage(message) }
+  // Where a resumption stands, told with every state: 'preparing' (accepted, nothing runs yet), 'starting' (the engine runs, no agent has started), 'running' (an agent has started).
+  let phase = null
+  const post = message => { const told = message.type === 'state' ? { ...message, phase } : message; for (const v of views) v.postMessage(told) }
   const node = () => findNode(setting(vscode, 'node'))
   const ask = request => call(node(), engine(), { workspace: folder(), ...request }).done
   const storage = (action, args) => memory.action(folder(), action, args)
@@ -72,7 +74,7 @@ function create(context, { engine, memory }) {
       if (m.approval?.state === 'waiting' && !m.status) messages.push({ who: 'orchestrator', text: planText(m.approval) })
       if (m.status || m.tasks.some(t => t.report)) messages.push({ who: 'orchestrator', text: `${m.status ? `**${terminalLabel(m.status)}**\n\n` : ''}${lines.join('\n')}` })
       // Left open by the engine for inactivity: not finished, not running, resumable. Shown for every such mission; the action is offered for the latest one only, and never during a run.
-      if (m.suspended && !m.status && m.mission !== runningMission) messages.push({ who: 'orchestrator', text: suspensionText(m.suspended), ...(complete && !running && !resumer.busy() && resumable(missions, { running: false }) === m.mission ? { action: resumeAction(c?.id, m.mission) } : {}) })
+      if (m.suspended && !m.status && m.mission !== runningMission) messages.push({ who: 'orchestrator', suspendedMission: m.mission, text: suspensionText(m.suspended), ...(complete && !running && !resumer.busy() && resumable(missions, { running: false }) === m.mission ? { action: resumeAction(c?.id, m.mission) } : {}) })
       if (!m.status) for (const t of m.tasks) {
         if (['review', 'parked'].includes(t.state)) pending.push({ mission: m.mission, task: t.id, kind: 'review', title: t.title, text: t.report ?? '' })
         else if (t.state === 'waiting' && t.question) pending.push({ mission: m.mission, task: t.id, kind: 'question', title: t.title, text: t.question })
@@ -145,6 +147,8 @@ function create(context, { engine, memory }) {
     const cfgP = ask({ op: 'config.get' }).catch(e => { log.appendLine(String(e.message ?? e)); return null })
     const storageP = dir && !lighter ? keep(`storage:${dir}`, 60000, () => storage('status')).catch(() => null) : Promise.resolve(null)
     const listP = dir && known && !lighter ? ask({ op: 'conversations.list', summary: true }).catch(() => []) : null
+    const asked = selected   // the conversation on screen is read together with the list, not after it
+    const shownP = listP && asked ? ask({ op: 'conversations.shown', id: asked }).catch(() => null) : null
     const cfg = await cfgP
     if (lighter && cfg) return lightFrom(cfg)
     const out = { type: 'state', version, folder: dir ?? null, folders: roots(), busy: !!running || resumer.busy(), config: null, session: null, history: [], wiki, quotas, loadingQuotas, threads: [], hives: {}, pending: [],
@@ -163,7 +167,8 @@ function create(context, { engine, memory }) {
       const list = await listP
       const current = list.find(c => c.id === selected)
       const shown = current?.legacy ? null : current
-      const missions = shown?.missions?.length ? (await Promise.all(shown.missions.map(m => ask({ op: 'show', mission: m }).catch(() => null)))).filter(Boolean) : []
+      const together = shown && shown.id === asked ? (await shownP)?.missions : null
+      const missions = together ?? (shown?.missions?.length ? (await Promise.all(shown.missions.map(m => ask({ op: 'show', mission: m }).catch(() => null)))).filter(Boolean) : [])
       out.session = current?.legacy ? { id: current.id, messages: current.legacy.messages.map(m => ({ who: m.who === 'user' ? 'user' : 'orchestrator', text: m.text })), requests: [], pending: [] } : sessionOf(shown, missions, { complete: missions.length === (shown?.missions?.length ?? 0) })
       out.pending = running ? [] : out.session.pending
       out.threads = threadsOf(missions)
@@ -219,8 +224,7 @@ function create(context, { engine, memory }) {
   async function runMission(request) {
     if (running) throw new Error('A mission is already running.')
     if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace first: a mission writes files in your project.')
-    await consent()
-    const cfg = await ask({ op: 'config.get' })
+    const [, cfg] = await Promise.all([consent(), ask({ op: 'config.get' })])   // neither depends on the other; nothing runs before both
     const o = cfg.config.orchestrator ?? {}
     const overrides = accessesOf(setting(vscode, 'accesses'))
     // The model chosen in the picker comes first for the routing; "automatic" leaves the choice to the router. A manual choice
@@ -235,21 +239,24 @@ function create(context, { engine, memory }) {
       if (event.type === 'started') { selected = event.conversation; runningMission = event.mission; refresh() }
       if (event.type === 'fallback') vscode.window.showWarningMessage(`MYRMIND: ${event.from} reached its limit; another access you declared takes over.`)
       if (event.type === 'warning') { log.appendLine(event.text); vscode.window.showWarningMessage(`MYRMIND: ${event.text}`) }
+      // The first agent has started: the page is told at once, without reading anything (a read here would compete with the engine just before its first request).
+      if (event.type === 'journal' && event.event === 'activation.started' && phase?.step === 'starting') { phase = { ...phase, step: 'running' }; post({ type: 'state', ...lastStatus, busy: true }) }
       if (event.type === 'journal' || event.type === 'files' || event.type === 'tests') { clearTimeout(run.timer); run.timer = setTimeout(refresh, 800) }
     })
+    // A resumed mission says nothing when it starts: it is known from the request, so that it is no longer presented as suspended.
+    if (request.mission) { runningMission = request.mission; phase = { mission: request.mission, step: 'starting' } }
     post({ type: 'state', ...lastStatus, busy: true })
     try {
       const result = await running.done
       if (result.halted && result.halted !== 'paused') vscode.window.showWarningMessage(`MYRMIND: ${result.halted}`)
-    } finally { running = null; runningMission = null; await refresh() }
+    } finally { running = null; runningMission = null; phase = null; await refresh() }
   }
 
   /** The missions of a conversation as the engine shows them now (the page's copy may be old). */
   async function missionsOf(conversation) {
-    const conv = await ask({ op: 'conversations.get', id: conversation }).catch(() => null)
-    if (!conv || !Array.isArray(conv.missions)) return null
-    const shown = await Promise.all(conv.missions.map(x => ask({ op: 'show', mission: x }).catch(() => null)))
-    return shown.every((m, i) => m && m.mission === conv.missions[i]) ? shown : null     // one failed or mismatched read: the whole list is unusable
+    const got = await ask({ op: 'conversations.shown', id: conversation }).catch(() => null)
+    if (!got || !Array.isArray(got.ids) || got.missions.length !== got.ids.length) return null
+    return got.missions.every((m, i) => m.mission === got.ids[i]) ? got.missions : null     // one failed or mismatched read: the whole list is unusable
   }
   const resumer = createResumer({ read: missionsOf, selected: () => selected, busy: () => !!running || run.busy(), launch: r => run(r) })
 
@@ -290,9 +297,12 @@ function create(context, { engine, memory }) {
     reset: () => { selected = null; return refresh() },
     // A suspended mission: the page sends identifiers (conversation, mission), never text. A stale or concurrent request is refused, not redirected.
     resumeMission: async m => {
+      const first = !resumer.busy() && !running
       const pending = resumer({ type: m.type, conversation: m.conversation, mission: m.mission })   // accepted (or refused as busy) synchronously
+      if (first && resumer.busy()) phase = { mission: m.mission, step: 'preparing' }
       if (resumer.busy()) post({ type: 'state', ...lastStatus, busy: true })                     // the page hides the action during the whole preparation
       const r = await pending.catch(fail)
+      if (first) phase = null
       if (r?.refused) { vscode.window.showInformationMessage(`MYRMIND: not resumed (${r.refused}).`); post({ type: 'resumeRefused' }) }
       await refresh()
     },
@@ -349,7 +359,10 @@ function create(context, { engine, memory }) {
       post({ type: 'historyView', index: m.index, state })
     },
     // the list the person is looking at is the last one sent: no second full snapshot just to find the card
-    historyResume: async m => { const c = (lastStatus?.history ?? (await snapshot()).history)[m.index]; if (c) { selected = c.id; await refresh() } },
+    historyResume: async m => {
+      try { const c = (lastStatus?.history ?? (await snapshot()).history)[m.index]; if (c) { selected = c.id; await refresh() } }
+      finally { post({ type: 'opened' }) }   // whatever happened, the page stops saying it is opening
+    },
     historyDelete: async m => {
       const c = (lastStatus?.history ?? (await snapshot()).history)[m.index]
       if (!c || await sure('Remove this conversation from the history? Its missions and what they taught the project stay.', 'Remove') !== 'Remove') return

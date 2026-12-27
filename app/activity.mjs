@@ -24,7 +24,7 @@ export const hold = (dir, { wait = 2000 } = {}) => existsSync(dir)
   : () => {}
 
 /** Run `action` with the folder to oneself: refused while a mission or another operation holds it, and none can start until it ends. */
-export function alone(dir, action, { wait = 3000 } = {}) {
-  const release = lock(dir, wait, ['BEGIN EXCLUSIVE'], 'move: a mission or another operation is working on this data; stop it first')
+export function alone(dir, action, { wait = 3000, refusal = 'move: a mission or another operation is working on this data; stop it first' } = {}) {
+  const release = lock(dir, wait, ['BEGIN EXCLUSIVE'], refusal)
   try { return action() } finally { release() }
 }

@@ -47,10 +47,15 @@ jobs:
         with:
           name: vsix
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: acceptance-*
+          path: acceptance-reports
+          merge-multiple: true
       - id: verify
         env:
           VERSION: ${{ inputs.version }}
-        run: node scripts/publication.mjs dist "$VERSION" "$GITHUB_SHA"
+        run: node scripts/publication.mjs dist "$VERSION" "$GITHUB_SHA" acceptance-reports
   publish:
     needs: verify
     if: inputs.publish && needs.verify.outputs.state == 'new'

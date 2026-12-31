@@ -2,7 +2,7 @@
 name: test
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
   workflow_call:   # publish.yml runs the same checks and publishes the VSIX they tested
@@ -21,6 +21,7 @@ jobs:
         with:
           name: vsix
           path: dist/*.vsix
+          if-no-files-found: error
   test:
     needs: package
     strategy:
@@ -45,6 +46,35 @@ jobs:
           fi
         shell: bash
       - run: node scripts/ci/test-package.mjs unzipped/extension
+      - run: npm ci --prefix tools/acceptance --no-audit --no-fund
+      - name: Install Linux confinement and display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap xvfb
+          # Hosted Ubuntu AppArmor restricts unprivileged user namespaces. Keep
+          # bubblewrap tests mandatory; change the disposable runner policy.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Exercise installed VSIX in VS Code
+        shell: bash
+        run: |
+          mkdir -p acceptance-reports
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node scripts/acceptance/run.mjs dist/*.vsix "acceptance-reports/$RUNNER_OS.json"
+          else
+            node scripts/acceptance/run.mjs dist/*.vsix "acceptance-reports/$RUNNER_OS.json"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostics-${{ runner.os }}
+          path: dist/acceptance-diagnostics
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-${{ runner.os }}
+          path: acceptance-reports/*.json
+          if-no-files-found: error
   # The single engine (no model): types, invariants, simulator, services, extension. Needs Node.js 22.13 or later.
   core:
     runs-on: ubuntu-latest
@@ -71,3 +101,34 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/doc-rule.mjs "origin/$GITHUB_BASE_REF"
+
+  # This is deliberately part of PR CI: no dispatch on main is needed to
+  # rehearse the publication decision, and no publishing permission is granted.
+  publication-dry-run:
+    if: always()
+    needs: [package, test, core]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every mandatory job
+        env:
+          PACKAGE: ${{ needs.package.result }}
+          RECIPE: ${{ needs.test.result }}
+          CORE: ${{ needs.core.result }}
+        run: test "$PACKAGE/$RECIPE/$CORE" = success/success/success
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: acceptance-*
+          path: acceptance-reports
+          merge-multiple: true
+      - name: Decide without publishing
+        run: |
+          VERSION=$(node -p 'require("./vscode/package.json").version')
+          node scripts/publication.mjs dist "$VERSION" "$GITHUB_SHA" acceptance-reports

@@ -21,7 +21,7 @@ Some work splits into parts that can be done independently. Doing them in parall
 ## 3. Foundations and adaptation
 | Idea | Source | Status here |
 |---|---|---|
-| Announcing tasks and returning results | Smith 1980 (Contract Net) | the founding document says it **inspires mandates and returns; no negotiation protocol is adopted** |
+| Announcing tasks and returning results | Smith 1980 (Contract Net, read in full) | the founding document says it **inspires mandates and returns; no negotiation protocol is adopted**. The paper describes announcement, bids and award by mutual selection, none of which is implemented; a mandate is closest to its *directed award*, without the possibility to refuse (resemblance, not derivation) |
 | Limits of parallel speed-up | Amdahl 1967 | cited by the founding document as a reason for caution; **no equation of Amdahl is used**; the makespan below is a greedy schedule |
 | Task allocation taxonomy | Gerkey & Matarić 2004 | candidate reference for situating the problem; not implemented as such |
 Organisational independence of sub-agents does **not** mean statistical independence (same model) nor security confinement (a sub-agent with native tools needs the confinement of the adapter).

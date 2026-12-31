@@ -48,17 +48,17 @@ Possibly when tasks are open-ended and parallelisable; a single agent or a deter
 | Concept | Source (concept only) | Status in MYRMIND |
 |---|---|---|
 | Stigmergy | Grassé 1959 (*La reconstruction du nid et les coordinations interindividuelles chez Bellicositermes natalensis et Cubitermes sp. La théorie de la stigmergie: Essai d'interprétation du comportement des termites constructeurs*, Insectes Sociaux 6(1); full title verified in [bibliography-notes.md](bibliography-notes.md)); Heylighen (as quoted by the founding document) | implemented as numeric signals on tasks; *cognitive* stigmergy (agents reading and writing symbolic artefacts) is a design choice |
-| Response thresholds | the founding document cites Theraulaz, Bonabeau & Deneubourg 1998; Bonabeau, Theraulaz & Deneubourg 1996 is also in the bibliography | threshold-based receptivity. **Origin of the mathematical form not established**: the 1998 full text was not accessible (abstract only, level A). The form is not attributed to it |
+| Response thresholds | the founding document cites Theraulaz, Bonabeau & Deneubourg 1998; Bonabeau, Theraulaz & Deneubourg 1996 is also in the bibliography | threshold-based receptivity. **Origin of the mathematical form not established**: the 1998 full text was not accessible on 23 and 31 December 2026 (abstract and reference list only, level A). The form is not attributed to it |
 | Softmax selection with a temperature | general form of probabilistic choice | implemented, temperature 0.3 |
 | Evaporation of traces | ant-colony literature (concept) | exponential decay; half-lives are engineering choices |
 | Regulation of the size of a colony | a regulation idea | hysteresis rule; values provisional |
-| Targeted requests | Contract Net (the founding document says it inspires requests, not a negotiation protocol) | `REQUEST` messages, once per revision |
+| Targeted requests | Contract Net, Smith 1980, read in full (the founding document says it inspires requests, not a negotiation protocol) | `REQUEST` messages, once per revision; no announcement or bid |
 | Provenance, collective memory | W3C PROV, memory-architecture literature (concept) | claims with evidence, derived statuses |
 
 The origin of a concept, the origin of its mathematical formulation, MYRMIND's adaptation, the choice of parameters and experimental validation are **five distinct things**; for HIVE, only the first has a source, and for the response function that source is not fully read. This section is therefore **provisional**.
 
 ### 2.2 Hypotheses
-(1) Local perception plus individual thresholds can coordinate work with fewer coordination calls than an orchestrator. (2) Traces on tasks reduce duplicated work. (3) A population that follows the work and the budget wastes fewer calls than a fixed one. None is established; see [experiments.md](experiments.md).
+(1) Local perception plus individual thresholds can coordinate work with fewer coordination calls than an orchestrator. (2) Traces on tasks reduce duplicated work (today duplicate work on one task is prevented by admissibility rules, not by traces). (3) A population that follows the work and the budget wastes fewer calls than a fixed one. None is established; see [experiments.md](experiments.md).
 
 ### 2.3 Time: what an "epoch" is
 An **epoch** is an identifier, not a period: `${activations finished}.${⌊now / 30 s⌋}`. It changes when **either** an activation finishes **or** a 30-second boundary of the clock is crossed. Consequences, from the code:
@@ -113,7 +113,7 @@ The **residual risk** `exp(−Σ cost)` is the conditional probability, under th
 
 ### 2.6 Adaptations and gaps with the design
 - A deterministic rule decides first; a model is consulted for the choice only when the two best utilities are within 0.12, when an uncertainty signal is ≥ 0.7, or when configured (`cognition`, default `rules`). *Implemented.*
-- The design's redundancy term `−ν·redundancy` is **not in the code**; its status (simplification, unimplemented mechanism or open question) is classified in the [inventory](parametres-et-formalismes.md#2-bis-écarts-entre-la-conception-et-limplémentation) and an investigation issue is open. Signal diffusion and threshold adaptation are designed but **disabled**.
+- The design's redundancy term `−ν·redundancy` is **not in the code**: an unimplemented mechanism, for a reason the history does not record ([study](etude-redondance-hive.md), French). Hard filters (task states, write-set overlap, leases) prevent two agents from taking the same task; they are not that term, and nothing penalises repeated *content*. The `activity` signal (weight −0.9) is never non-zero on a candidate. Signal diffusion and threshold adaptation are designed but **disabled**.
 
 ## 3. Technical level
 [technical/hive.md](../technical/hive.md).

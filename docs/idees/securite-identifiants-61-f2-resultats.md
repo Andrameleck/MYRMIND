@@ -36,11 +36,22 @@ Un hôte, Linux 7.0, bubblewrap. Les résultats ne valent que pour ces versions.
 | `Read`, `Write` | **dans le processus client, en A** : le témoin a été lu, un fichier a été écrit dans le dossier personnel | visible |
 | **Options exactes du moteur en `native`** avec préfixe : `Bash` | **B** | absent |
 | Mêmes options : `Read` | **A** | **visible** |
-| `--tools Bash --safe-mode` : `Bash` | **B** | absent |
+| Options restreintes (ci-dessous) : `Bash` | **B** | absent |
 | Mêmes options : `Read` et `Write` demandés quand même | refusés par le client (« disabled for this session, in subagents as well as here ») | — |
-| Superviseur absent | la commande échoue (code 97), rien n'est exécuté | — |
+| Superviseur absent, **tous les outils déclarés** (pas les options restreintes) | `Bash` échoue (code 97), rien n'est exécuté | — |
 
-**Observé** : oui. **Imposé** : seulement, parmi les chemins essayés, lorsque les outils du modèle sont réduits à `Bash` (`--tools Bash`). Avec les options actuelles du moteur, le préfixe **ne suffit pas** : `Read` contourne l'enceinte B.
+**Combinaison restreinte réellement testée**, exactement :
+
+```
+claude -p <invite> --max-turns <n> --tools Bash --allowedTools Bash
+       --safe-mode --strict-mcp-config --setting-sources ''
+env : CLAUDE_CODE_SHELL_PREFIX=<relais>, ANTHROPIC_BASE_URL (locale), ANTHROPIC_API_KEY (factice),
+      CLAUDE_CONFIG_DIR (vide), télémétrie et mise à jour automatique désactivées
+```
+
+Mode de permission par défaut. **Ce ne sont pas les options du moteur** : `--permission-mode bypassPermissions`, `--disallowedTools Task,Agent` et `--output-format json` n'y figuraient pas. La combinaison « options du moteur + `--tools Bash` » n'a **pas** été testée, ni le refus en l'absence de superviseur avec ces options restreintes.
+
+**Observé** : oui. **Imposé** : seulement, parmi les chemins essayés, avec la combinaison restreinte ci-dessus. Avec les options actuelles du moteur, le préfixe **ne suffit pas** : `Read` contourne l'enceinte B.
 
 Non établi : les sous-agents (le moteur les désactive ; non essayés), l'outil `DeferredToolPlaceholder` que le client déclare encore avec `--tools Bash` (non exercé), les autres formes de hooks (la documentation indique que les hooks en forme « exec » et l'outil PowerShell ne passent pas par le préfixe), et la stabilité de la variable d'une version à l'autre. Le client continue de lancer ses propres processus en A (dont `bash` au démarrage et `git` sur un projet qui est un dépôt).
 
@@ -79,7 +90,7 @@ Le projet est partagé : un outil en B peut y laisser ce que le client lira en A
 | Codex | fournisseur personnalisé, `env_key` factice | oui |
 | Codex | fournisseur OpenAI intégré, `openai_base_url` réécrite, clé factice | oui |
 
-**Portée : compatibilité observée avec l'URL locale et le jeton factice, rien de plus.** Aucun relais n'a été écrit (pas de remplacement d'en-tête, pas de TLS vers un fournisseur).
+**Portée : compatibilité observée avec l'URL locale et le jeton factice, rien de plus.** Elle vaut pour les deux versions de binaire et les quatre configurations du tableau, dans une enceinte sans réseau externe, face au fournisseur scripté. Elle ne dit pas qu'un fournisseur réel accepterait ces appels, ni qu'un relais protégerait la clé, ni que les conditions d'utilisation l'autorisent. Aucun relais n'a été écrit (pas de remplacement d'en-tête, pas de TLS vers un fournisseur).
 
 **Abonnements : non couverts.** Aucun essai avec une connexion par abonnement (OAuth) ; une URL locale ne remplace pas à elle seule une connexion enregistrée.
 

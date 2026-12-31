@@ -53,7 +53,7 @@ Agent: *awake* ↔ *dormant* (`agent.sleep` only when it has no activation in fl
 - **Adapters / models**: an activation is executed by an adapter (sandbox and client or API); the choice of model comes from `route`.
 
 ## 6. Known gaps and limits
-Redundancy term of the utility absent; diffusion and threshold adaptation disabled; parameters uncalibrated; three competence estimators of different priors; patience assumes independence of draws; no comparative experiment. See the [inventory](../science/parametres-et-formalismes.md).
+Redundancy term of the utility absent ([study](../science/etude-redondance-hive.md)) and `activity` signal without effect on candidates; diffusion and threshold adaptation disabled; parameters uncalibrated; three competence estimators of different priors; patience assumes independence of draws; no comparative experiment. See the [inventory](../science/parametres-et-formalismes.md).
 
 ## 7. Reproducing the figures
 `node scripts/docs/diagrams-hive.mjs` regenerates [docs/diagrams/current/](../diagrams/README.md) from the implemented functions.

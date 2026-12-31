@@ -58,4 +58,16 @@ Changements : les missions d'une conversation sont lues en un seul processus (`c
 
 **Attente propre à HIVE, non modifiée.** Deux répétitions (une avant, une après, hors des tableaux) ont donné environ 20 s entre lancement et première requête, la requête partant juste après une frontière d'évaluation de 30 s : quand aucun agent ne tire d'action, le moteur attend l'évaluation suivante. C'est la politique stochastique de HIVE. Les 25,4 s observées dans VS Code sont compatibles avec cette attente, sans que cela soit démontré.
 
-Reste : chaque appel du panneau lance un processus (~0,4–0,7 s) ; aucune mesure dans VS Code réel depuis ce changement.
+Reste : chaque appel du panneau lance un processus (~0,4–0,7 s).
+
+### Mesure dans VS Code réel (0.6.12, 31/12/2026)
+Une reprise, hôte de développement sur poste distant, fournisseur factice, données jetables, HIVE. Instants relevés par des traces dans les processus du moteur ; le clic est approché par le démarrage du premier processus qu'il provoque.
+
+| Mesure | Durée |
+|---|---|
+| Clic → lancement du moteur | 1,2 s |
+| Lancement → première requête au fournisseur | 16,1 s |
+| **Clic → première requête** | **17,3 s** |
+
+**Reliquat expliqué.** HIVE découpe le temps en tranches fixes de 30 s de l'horloge (`Math.floor(now / 30000)`, `strategies/hive/index.mjs`) et les tirages dépendent de la tranche. La première requête est partie 0,1 s après une frontière : quand personne n'agit dans la tranche en cours, la mission attend la suivante, soit 0 à 30 s par tranche vide selon l'instant du clic. La partie préparation (1,2 s) concorde avec le harnais. Les 25,4 s observées auparavant entrent dans cet intervalle ; leur cause exacte n'a pas été tracée. La politique n'est pas modifiée. Une seule mesure : ce n'est pas une distribution.
+

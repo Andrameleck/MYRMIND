@@ -2,6 +2,9 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.13
+- Vue étroite (#82) : le menu des permissions, qui dépassait en haut de la vue et rendait « Managed access » et la limite connue inaccessibles, se limite à la place disponible et défile ; la barre du haut passe à la ligne au lieu de provoquer un défilement horizontal. Défauts trouvés à la recette manuelle.
+
 ## 0.6.12
 - Reprise et ouverture (#113) : **quatre états ont chacun leur texte** (ouverture, préparation d'une reprise, moteur lancé sans agent, exécution) ; la mission en cours de reprise n'est plus annoncée « Suspended » ; envoi désactivé pendant l'ouverture et la préparation ; bouton conservé, désactivé, à sa place. Les boutons de l'historique s'appellent **Open** (ils ouvrent, ils ne reprennent rien).
 - Latence (#113), mesurée au harnais : clic de reprise → première requête **3,1–3,2 s → 1,8 s** ; ouverture d'une conversation raccourcie de 0,3 à 0,4 s. En HIVE, une attente jusqu'à l'évaluation suivante (30 s) reste possible (politique inchangée).

@@ -295,6 +295,7 @@ input, select, textarea { border-radius: 8px; }
 .bar button.pill:hover { border-color: var(--gold); }
 .bar button.pill.danger { color: var(--vscode-editorWarning-foreground, #d9a343); border-color: currentColor; }
 #permMenu { position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; z-index: 5; padding: 8px; background: var(--vscode-dropdown-background, #252526); border: 1px solid var(--line, #8884); border-radius: 12px; box-shadow: 0 6px 20px #0006; }
+#permMenu { overflow-y: auto; }
 #permMenu[hidden] { display: none; }
 #modeMenu { position: absolute; bottom: calc(100% + 6px); left: 0; width: min(330px, 100%); box-sizing: border-box; z-index: 5; padding: 6px; background: var(--vscode-dropdown-background, #252526); border: 1px solid var(--line, #8884); border-radius: 12px; box-shadow: 0 6px 20px #0006; }
 #modeMenu[hidden] { display: none; }
@@ -502,7 +503,7 @@ nav button[hidden] { display: none; }
 nav button svg { width: 17px; height: 17px; display: block; }
 nav button:hover:enabled { color: var(--ink); background: var(--hover, #8882); }
 nav button.on { color: var(--gold); background: var(--gold-soft); }
-@media (max-width: 420px) { .brand .version { display: none; } #chatTitle { visibility: hidden; } .brand .word { letter-spacing: .16em; } }
+@media (max-width: 420px) { .brand { flex-wrap: wrap; row-gap: 2px; } .brand .version { display: none; } #chatTitle { visibility: hidden; } .brand .word { letter-spacing: .16em; } }
 /* A tick box sits before its label, not on a line of its own. */
 input[type="checkbox"] { width: auto; margin: 0 6px 0 0; vertical-align: middle; }
 /* Wiki of the conversation: the pages as small buttons, then the page. */

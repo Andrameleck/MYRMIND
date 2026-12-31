@@ -2,7 +2,7 @@
 // node scripts/acceptance/run.mjs <vsix> <report.json>
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -88,6 +88,10 @@ try {
       timedOut = true
       console.error(`acceptance: ${phase} phase timed out; collecting diagnostics and stopping VS Code`)
       await diagnose(port, diagnostics, phase).catch(console.error)
+      if (process.platform === 'darwin') {
+        const capture = spawnSync('/usr/sbin/screencapture', ['-x', join(diagnostics, `desktop-${phase}.png`)], { env, timeout: 5000 })
+        if (capture.status !== 0) console.error('acceptance: native screenshot unavailable', capture.stderr?.toString())
+      }
       process.emit('SIGINT') // test-electron owns graceful/forced process-tree shutdown
       forceTimer = setTimeout(() => process.emit('SIGINT'), 10000)
     }, 180000)
@@ -95,7 +99,8 @@ try {
       await runTests({ vscodeExecutablePath, extensionDevelopmentPath: d('harness'), extensionTestsPath: join(repo, 'scripts/acceptance/host.cjs'),
         extensionTestsEnv: { ...env, ACCEPTANCE_PHASE: phase, ACCEPTANCE_CDP_PORT: String(port), ACCEPTANCE_DIAGNOSTICS: diagnostics },
         launchArgs: [d('workspace'), ...profileArgs, '--new-window', '--disable-telemetry', '--disable-updates', '--skip-welcome', '--skip-release-notes',
-          '--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`, '--password-store=basic'] })
+          '--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`, '--password-store=basic', '--use-inmemory-secretstorage',
+          '--disable-extension=vscode.github-authentication', '--disable-extension=vscode.microsoft-authentication'] })
     } finally {
       clearTimeout(phaseTimer); clearTimeout(forceTimer)
       process.removeListener('SIGINT', preserveCleanup)

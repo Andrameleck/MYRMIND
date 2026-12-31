@@ -30,8 +30,8 @@ utilisateurs. La publication ne crée ni tag ni release.
 
 Les PR exécutent le typecheck et la suite déterministe, construisent **un seul VSIX** et distribuent cet artefact aux
 recettes Ubuntu, Windows et macOS. Chaque recette installe le paquet dans un vrai VS Code avec profil, projet et
-fournisseur factices. Elle contrôle activation, panneau, moteur embarqué, mission Managed, résultat et persistance
-après redémarrage. Linux exerce bubblewrap ; les deux autres systèmes doivent refuser clairement les opérations qui
+fournisseur factices. Elle contrôle activation, panneau, moteur embarqué, mission Managed, résultat, copie de
+l'original avant remplacement et persistance après redémarrage. Linux exerce bubblewrap ; les deux autres systèmes doivent refuser clairement les opérations qui
 l'exigent. Aucun fournisseur réel ni compte n'intervient.
 
 Le job `publication-dry-run` dépend du paquet, des trois recettes et du moteur. Il refuse tout résultat autre que
@@ -77,4 +77,4 @@ Texte proposé pour remplacer la règle de publication d'`AGENTS.md` **lors de c
 > release n'est créé par ce flux.
 
 L'issue #143 reste ouverte jusqu'à validation de l'activation. Cette phase modifie la recette et les contrôles de
-publication, sans changement fonctionnel de l'extension : sa version reste inchangée.
+publication ; la recette a aussi révélé un défaut de livraison sous Windows, corrigé en 0.6.14.

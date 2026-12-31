@@ -2,6 +2,11 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.14
+- Windows : une livraison `Managed` qui remplace un fichier existant ou crée un fichier dans un nouveau sous-dossier échouait (chemin Windows traité comme un chemin POSIX), avant toute modification du projet. La copie de l'original est de nouveau faite avant le remplacement. Défaut trouvé par la recette dans un vrai VS Code (#143).
+- Publication : les contrôles exigent désormais une recette du VSIX dans VS Code sur Linux, Windows et macOS. Publication toujours manuelle ; aucune publication automatique.
+- Aucun changement de schéma ni de formalisme ; aucune migration.
+
 ## 0.6.13
 - Vue étroite (#82) : le menu des permissions, qui dépassait en haut de la vue et rendait « Managed access » et la limite connue inaccessibles, se limite à la place disponible et défile ; la barre du haut passe à la ligne au lieu de provoquer un défilement horizontal. Défauts trouvés à la recette manuelle.
 

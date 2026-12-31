@@ -84,9 +84,17 @@ exports.run = async function () {
         const list = await ask({ op: 'list' })
         if (list.length !== 1) return false
         const shown = await ask({ op: 'show', mission: list[0].mission })
-        return shown.status === null && shown.tasks.some(t => t.id === 'goal' && t.state === 'review') ? [shown] : false
+        if (shown.status !== null) fs.writeFileSync(path.join(process.env.ACCEPTANCE_DIAGNOSTICS, 'mission-state.json'), JSON.stringify(shown, null, 2))
+        return shown.status !== null || shown.tasks.some(t => t.id === 'goal' && t.state === 'review') ? [shown] : false
       }, 'Managed mission goal awaits user review', 120000)
+      assert.equal(missions[0].status, null, `unexpected mission outcome: ${JSON.stringify(missions[0])}`)
+      assert.ok(missions[0].tasks.some(t => t.id === 'goal' && t.state === 'review'))
       assert.equal(fs.readFileSync(d('workspace/sum.sh'), 'utf8'), 'echo $(( $1 + $2 ))\n')
+      // The text replaced must have been copied first (found wherever this platform keeps the project's data).
+      const copies = ['workspace', 'data', 'home'].filter(n => fs.existsSync(d(n))).flatMap(n => fs.readdirSync(d(n), { recursive: true }).map(p => path.join(d(n), String(p))))
+        .filter(p => p.split(path.sep).join('/').match(new RegExp(`/backup/${missions[0].mission}/[^/]+/sum\\.sh$`)))
+      assert.equal(copies.length, 1, `one backup of sum.sh expected: ${copies.join(', ')}`)
+      assert.equal(fs.readFileSync(copies[0], 'utf8'), 'echo $(( $1 - $2 ))\n')
       await until(() => frame.evaluate(() => !state.busy && !!document.querySelector('#chat')?.innerText.includes('sum.sh')), 'delivery visible in webview')
       const history = await ask({ op: 'conversations.list' })
       assert.equal(history.length, 1)

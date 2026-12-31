@@ -33,10 +33,10 @@ Colonnes : **E** équation implémentée · **P** paramètres et valeurs par dé
 - **E** : `U = Σ w_k·signal_k + β·fit − α·cost − μ·risk + ξ·novelty` ; tirage softmax sur les candidats ouverts **et le repos** (utilité 0), température `profile.temperature` (`agent.mjs`).
 - **P** : `β = 0,5`, `α = 0,4`, `μ = 0,2`, `ξ = 0,1` ; poids de signaux `{urgency .4, opportunity .6, exploration .3, uncertainty .4, error .7, activity −.9, validation −.5, failure −.3, maintenance .3}` ; température `0,3`.
 - **Fonctions** : `utility` et `choose` (`strategies/hive/agent.mjs`) ; probabilité d'agir `activationProbability` (même fichier, dérivée des mêmes grandeurs : produit de Bernoulli sur les classes ouvertes, puis softmax avec le repos). Forme **exacte**, pas un résumé.
-- **Variables et signes** : `signal_k ∈ [0,1]` ; poids positifs pour urgence, opportunité, exploration, incertitude, erreur, maintenance (attirent) ; négatifs pour activité (−0,9, inhibe ce qui est déjà pris en charge), validation (−0,5), échec (−0,3). `fit` est un estimateur de compétence (§2.6, `[0,1]`), `cost`, `risk`, `novelty` sont fournis par les candidats ; signes dans `U` : `+β·fit − α·cost − μ·risk + ξ·novelty`. Le repos est un candidat d'utilité 0 ; `P(i) = exp((Uᵢ − U_max)/T) / Σ exp(·)` avec `T = 0,3` fixe (soustraction du maximum pour la stabilité numérique ; `T > 0` requis, constant dans le code).
-- **Écart avec la conception** : le document fondateur HIVE (p.10) comporte aussi un terme `−ν·redundancy` ; il est **absent du code**. Écart à documenter ou à traiter dans une issue séparée ; le moteur n'est pas modifié pour s'aligner sur la théorie.
+- **Variables et signes** : `signal_k ∈ [0,1]` ; poids positifs pour urgence, opportunité, exploration, incertitude, erreur, maintenance (attirent) ; négatifs pour activité (−0,9, prévue pour inhiber ce qui est déjà pris en charge, mais toujours nulle sur les candidates : [étude](etude-redondance-hive.md) §2), validation (−0,5), échec (−0,3). `fit` est un estimateur de compétence (§2.6, `[0,1]`), `cost`, `risk`, `novelty` sont fournis par les candidats ; signes dans `U` : `+β·fit − α·cost − μ·risk + ξ·novelty`. Le repos est un candidat d'utilité 0 ; `P(i) = exp((Uᵢ − U_max)/T) / Σ exp(·)` avec `T = 0,3` fixe (soustraction du maximum pour la stabilité numérique ; `T > 0` requis, constant dans le code).
+- **Écart avec la conception** : le document fondateur HIVE (p.10) comporte aussi un terme `−ν·redundancy` ; il est **absent du code**. Étudié dans [etude-redondance-hive.md](etude-redondance-hive.md) ; le moteur n'est pas modifié pour s'aligner sur la théorie.
 - **S** : choix softmax (concept général de sélection probabiliste) ; non rattaché ici à une source consultée.
-- **C** : coefficients = **choix d'ingénierie, valeurs initiales non calibrées** ; le poids `activity = −0,9` (inhibition de ce qui est déjà en cours) est une hypothèse de conception.
+- **C** : coefficients = **choix d'ingénierie, valeurs initiales non calibrées** ; le poids `activity = −0,9` (inhibition de ce qui est déjà en cours) est une hypothèse de conception, sans effet dans le code actuel.
 - **V** : simulations de l'équipe (`sim/`) et tests ; pas de calibration.
 
 ### 2.3 HIVE — signaux (stigmergie)
@@ -100,7 +100,7 @@ Un écart n'est pas un défaut par défaut. Classement : **S** simplification vo
 
 | Écart | Classe | Preuve | Suite |
 |---|---|---|---|
-| Terme `−ν·redundancy` du document fondateur HIVE (p.10) absent de l'utilité | N ou S (à établir) | `utility` de `agent.mjs` n'a que `β α μ ξ` | issue d'investigation à ouvrir : intention, effet attendu ; moteur non modifié |
+| Terme `−ν·redundancy` du document fondateur HIVE (p.10) absent de l'utilité | N, origine H | `utility` de `agent.mjs` n'a que `β α μ ξ` ; des filtres empêchent le double travail sur une même tâche, sans être ce terme | étudié (#92), [etude-redondance-hive.md](etude-redondance-hive.md) ; moteur non modifié |
 | Diffusion des signaux désactivée (`d = 0`) | S | commentaire de `signals.mjs` | à documenter comme choix |
 | Adaptation des seuils de profil désactivée | N | commentaire de `profiles.mjs` | état de la conception à relire |
 | Trois estimateurs de compétence de priors différents | H / I | §2.6 | issue d'investigation (rôles, cohérence) |
@@ -119,7 +119,7 @@ Un écart n'est pas un défaut par défaut. Classement : **S** simplification vo
 Un résultat d'hypothèse invalidée est un résultat utile : ces analyses seront décidées une à une, avec accord, sur le banc.
 
 ## 4. Issues d'investigation proposées (non ouvertes)
-1. Terme de redondance de l'utilité HIVE : intention, présence dans le modèle, effet attendu.
+1. Terme de redondance de l'utilité HIVE : étudié (#92), voir [etude-redondance-hive.md](etude-redondance-hive.md) ; la répétition de contenu reste à mesurer.
 2. Estimateurs de compétence : étudiés (#93), voir [etude-estimateurs-et-cout.md](etude-estimateurs-et-cout.md) ; les mesures restent à faire à la caractérisation.
 
 ## 5. Limites de cet inventaire

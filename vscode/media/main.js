@@ -469,7 +469,14 @@ const permissionLevels = () => state.levels?.levels ?? []
 function showPermissions(open) {
   $('permMenu').hidden = !open
   $('perm').setAttribute('aria-expanded', open)
+  fitPermissions()
 }
+// The menu opens above the field: in a narrow view it is taller than the room there, so it takes that room and scrolls.
+function fitPermissions() {
+  const menu = $('permMenu')
+  if (!menu.hidden) menu.style.maxHeight = `${Math.max(120, menu.parentElement.getBoundingClientRect().top - 14)}px`
+}
+window.addEventListener('resize', fitPermissions)
 function renderPermissions() {
   const level = state.permissions ?? 'project'
   $('permText').textContent = permissionLevels().find(p => p.id === level)?.name ?? level

@@ -1,0 +1,9 @@
+{
+  "name": "myrmind-vscode-acceptance",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Disposable real VS Code acceptance host; never shipped",
+  "dependencies": {
+    "@vscode/test-electron": "2.5.2"
+  }
+}

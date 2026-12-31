@@ -1,5 +1,5 @@
 // What must hold before a VSIX goes to the Marketplace (.github/workflows/publish.yml). Sends nothing.
-//   node scripts/publication.mjs <folder of the VSIX> <version> <commit>
+//   node scripts/publication.mjs <folder of the VSIX> <version> <commit> <acceptance reports>
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -14,6 +14,42 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const files = dir => readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => !e.isDirectory())
   .map(e => relative(dir, join(e.parentPath, e.name)).replaceAll('\\', '/')).sort()
 const digest = path => createHash('sha256').update(readFileSync(path)).digest('hex')
+
+export const ACCEPTANCE_PLATFORMS = Object.freeze(['linux', 'win32', 'darwin'])
+export const ACCEPTANCE_CHECKS = Object.freeze([
+  'installation', 'activation', 'panel', 'embeddedEngine', 'managedMission',
+  'result', 'historyAfterReload', 'settingsAfterReload', 'confinement'
+])
+
+/** Fail closed: only three complete recipes of this exact candidate authorize the next decision. */
+export function validateAcceptance(reports, { version, commit, sha256 }) {
+  if (!Array.isArray(reports) || reports.length !== ACCEPTANCE_PLATFORMS.length)
+    throw new Error('acceptance requires exactly three reports: linux, win32, darwin')
+  const seen = new Set()
+  for (const report of reports) {
+    if (!report || !ACCEPTANCE_PLATFORMS.includes(report.platform)) throw new Error('unknown acceptance platform')
+    const { platform } = report
+    if (seen.has(platform)) throw new Error(`duplicate acceptance report: ${platform}`)
+    seen.add(platform)
+    if (report.status !== 'passed') throw new Error(`acceptance did not pass: ${platform}`)
+    for (const [field, expected] of Object.entries({ version, commit, sha256 }))
+      if (typeof expected !== 'string' || !expected || report[field] !== expected)
+        throw new Error(`acceptance ${platform}: ${field} does not match the candidate`)
+    for (const check of ACCEPTANCE_CHECKS)
+      if (report.checks?.[check] !== true) throw new Error(`acceptance ${platform}: required check ${check} did not pass`)
+  }
+}
+
+/** Artifact directories may be nested by download-artifact; every file must be a report. */
+export function readAcceptance(folder, candidate) {
+  if (!folder) throw new Error('an acceptance reports directory is required')
+  const reports = files(folder).map(path => {
+    if (!path.endsWith('.json')) throw new Error(`unexpected acceptance file: ${path}`)
+    return JSON.parse(readFileSync(join(folder, path), 'utf8'))
+  })
+  validateAcceptance(reports, candidate)
+  return reports
+}
 
 /** Problems of an unzipped package, against what was asked for. */
 export function inspect(dir, { version, commit, skills, changelog }) {
@@ -81,8 +117,12 @@ async function download(version) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [folder, version, commit] = process.argv.slice(2)
+  const [folder, version, commit, reports] = process.argv.slice(2)
+  if (!folder || !version || !commit || !reports)
+    throw new Error('usage: node scripts/publication.mjs <VSIX folder> <version> <commit> <acceptance reports>')
   const vsix = join(folder, `curia-${version}.vsix`)
+  const sha256 = digest(vsix)
+  readAcceptance(reports, { version, commit, sha256 })
   const dir = unzip(vsix)
   const problems = inspect(dir, {
     version, commit, skills: readFileSync(join(root, 'scripts/skills.commit'), 'utf8').trim(),
@@ -92,7 +132,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const published = await publishedVersions()
   const before = published.includes(version) ? unzip(await download(version)) : null
   const state = decide(version, published, () => differences(dir, before))
-  const sha256 = digest(vsix)
   console.log(`${version} from ${commit}: ${state === 'new' ? 'may be published' : 'already published with the same content, nothing to do'} (sha256 ${sha256}; published: ${published.join(', ')})`)
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `state=${state}\nsha256=${sha256}\n`)
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+    '### Marketplace candidate verification', '',
+    `- Version: \`${version}\``, `- Tested commit: \`${commit}\``, `- VSIX SHA-256: \`${sha256}\``,
+    `- Mandatory VS Code recipes: ${ACCEPTANCE_PLATFORMS.join(', ')} — passed`,
+    `- Decision: \`${state}\` (verification sends nothing)`, ''
+  ].join('\n'))
 }

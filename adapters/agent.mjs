@@ -5,7 +5,7 @@ import { trivialCheck } from '../core/checks.mjs'
 import { OPERATIONS, describeFor } from '../core/operations.mjs'
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, posix } from 'node:path'
+import { basename, dirname, join, posix } from 'node:path'
 import { snapshot, changes, touched as paths } from '../core/perimeter.mjs'
 import { MODEL_KINDS } from '../core/state.mjs'
 import { testsArgs, run, confined } from './sandbox.mjs'
@@ -178,7 +178,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
     const riskDir = backupRisk?.dir
     const riskFile = riskDir ? join(riskDir, `${call.activation}.json`) : null
     // a replay of this activation continues the index already there (never finalised by the replay alone); one that cannot be read starts the new index as incomplete
-    let risk = backup && riskDir && riskFile ? seedIndex(existsSync(riskFile) ? (() => { try { return readFileSync(riskFile, 'utf8') } catch { return '' } })() : null, posix.basename(riskDir), call.activation) : null
+    let risk = backup && riskDir && riskFile ? seedIndex(existsSync(riskFile) ? (() => { try { return readFileSync(riskFile, 'utf8') } catch { return '' } })() : null, basename(riskDir), call.activation) : null
     let copied = 0
     const writeRisk = (/** @type {boolean} */ finalised) => {
       if (!risk || (finalised && copied === 0)) return
@@ -194,12 +194,12 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
       if (before?.toString('utf8') === content) continue
       // The text replaced is kept, so that a delivery can be undone.
       if (before !== null && backup) {
-        const to = join(backup, call.activation, path); mkdirSync(posix.dirname(to), { recursive: true, mode: 0o700 }); writeFileSync(to, before, { mode: 0o600 })
+        const to = join(backup, call.activation, path); mkdirSync(dirname(to), { recursive: true, mode: 0o700 }); writeFileSync(to, before, { mode: 0o600 })
         // analysed from the bytes already in memory, AFTER the faithful copy exists; whatever happens here, the copy stays as it is
         copied++
         if (risk) { try { risk = addToIndex(risk, analyseBackup(before)) } catch { risk = null }; writeRisk(false) }
       }
-      mkdirSync(posix.dirname(at), { recursive: true })
+      mkdirSync(dirname(at), { recursive: true })
       writeFileSync(at, content)
       changes[before === null ? 'created' : 'modified'].push(path)
     }

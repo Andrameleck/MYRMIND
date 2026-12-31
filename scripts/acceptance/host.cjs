@@ -1,5 +1,6 @@
 // Executed inside a REAL VS Code extension host by @vscode/test-electron.
 // The development extension is only a driver. The target must be an installed VSIX.
+console.log('acceptance: loading test host module')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -20,13 +21,17 @@ async function until(fn, label, timeout = 60000) {
   throw new Error(`${label}: timeout; last=${JSON.stringify(last)}`)
 }
 exports.run = async function () {
+  console.log(`acceptance: test host entered ${phase} phase`)
   const checks = {}
   let frame
   const watchdog = setTimeout(() => { console.error('acceptance host timed out'); process.exit(1) }, 240000)
   try {
     const ext = vscode.extensions.getExtension('andrameleck.curia')
     assert.ok(ext, 'installed target extension is discoverable')
-    assert.ok(ext.extensionPath.startsWith(d('extensions') + path.sep), `target came from ${ext.extensionPath}`)
+    const installedRoot = fs.realpathSync.native(d('extensions'))
+    const installedPath = fs.realpathSync.native(ext.extensionPath)
+    const relative = path.relative(installedRoot, installedPath)
+    assert.ok(relative && !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`), `target came from ${ext.extensionPath}`)
     assert.equal(ext.packageJSON.version, process.env.ACCEPTANCE_VERSION)
     const engine = path.join(ext.extensionPath, 'engine')
     const build = JSON.parse(fs.readFileSync(path.join(engine, 'build.json'), 'utf8'))
@@ -34,15 +39,30 @@ exports.run = async function () {
     assert.equal(build.commit, process.env.ACCEPTANCE_COMMIT)
     assert.equal(build.dirty, false)
     const door = require(path.join(ext.extensionPath, 'engine.js'))
+    console.log('acceptance: locating external Node')
     const node = door.findNode(process.env.ACCEPTANCE_NODE)
-    const ask = request => door.call(node, engine, { workspace: d('workspace'), ...request }).done
+    const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
+    assert.ok(workspace, 'disposable project is open')
+    assert.equal(path.relative(fs.realpathSync.native(d('workspace')), fs.realpathSync.native(workspace)), '', 'VS Code opened the disposable project')
+    const ask = async request => {
+      const call = door.call(node, engine, { workspace, ...request })
+      let timer
+      try {
+        return await Promise.race([call.done, new Promise((_, reject) => {
+          timer = setTimeout(() => { call.stop(); reject(new Error(`embedded engine timed out: ${request.op}`)) }, 30000)
+        })])
+      } finally { clearTimeout(timer) }
+    }
     if (phase === 'mission') {
+      console.log('acceptance: authorising disposable project storage')
       await ask({ op: 'storage', action: 'authorise', args: { choice: 'project' } })
+      console.log('acceptance: saving fake provider configuration')
       await ask({ op: 'config.save', config: { version: 1, permissions: 'project',
         orchestrator: { agent: 'fixture', mode: 'agent', modality: 'managed', routing: 'fixed', effort: 'low' },
         providers: [{ id: 'local', type: 'openai', baseURL: `http://127.0.0.1:${process.env.ACCEPTANCE_PROVIDER_PORT}/v1` }],
         models: [{ id: 'fixture', provider: 'local', model: 'fake-model', cost: 'free' }] } })
     }
+    console.log('acceptance: activating installed target')
     await ext.activate()
     assert.equal(ext.isActive, true)
     checks.activation = true
@@ -116,6 +136,11 @@ exports.run = async function () {
     }
     fs.writeFileSync(d(`${phase}.json`), JSON.stringify({ status: 'passed', checks, vscodeVersion: vscode.version }))
   } catch (error) {
+    if (frame) {
+      const observed = await frame.evaluate(() => ({ folder: state.folder, busy: state.busy, text: document.body.innerText })).catch(e => ({ error: e.message }))
+      fs.writeFileSync(path.join(process.env.ACCEPTANCE_DIAGNOSTICS, `observed-${phase}.json`), JSON.stringify(observed, null, 2))
+    }
+    await vscode.commands.executeCommand('notifications.showList').catch(() => {})
     await diagnose(process.env.ACCEPTANCE_CDP_PORT, process.env.ACCEPTANCE_DIAGNOSTICS, phase)
     throw error
   } finally {

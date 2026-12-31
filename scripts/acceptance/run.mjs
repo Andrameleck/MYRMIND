@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,16 +20,19 @@ mkdirSync(dirname(reportFile), { recursive: true })
 rmSync(reportFile, { force: true })
 const diagnostics = join(repo, 'dist', 'acceptance-diagnostics', process.platform)
 mkdirSync(diagnostics, { recursive: true })
-const root = mkdtempSync(join(tmpdir(), 'myrmind-vscode-'))
+// macOS IPC sockets have a 104-byte path limit; its default /var/folders
+// temp prefix plus our isolated runtime directory can exceed it.
+const root = mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'myrmind-vscode-'))
 const d = n => join(root, n)
 for (const name of ['home', 'data', 'config', 'workspace', 'profile/User', 'extensions', 'harness', 'tmp', 'runtime']) mkdirSync(d(name), { recursive: true })
 // A remote editor's hooks, preload scripts, credentials and state never enter the helper.
 const wantedCommit = process.env.GITHUB_SHA ?? ''
 const env = { ...acceptanceEnvironment(process.env, root), ACCEPTANCE_ROOT: root, ACCEPTANCE_NODE: process.execPath, ACCEPTANCE_REPO: repo,
-  ACCEPTANCE_COMMIT: wantedCommit, ACCEPTANCE_VERSION: JSON.parse(readFileSync(join(repo, 'vscode/package.json'))).version }
+  MYRMIND_DEBUG: '1', ACCEPTANCE_COMMIT: wantedCommit, ACCEPTANCE_VERSION: JSON.parse(readFileSync(join(repo, 'vscode/package.json'))).version }
 for (const name of Object.keys(process.env)) delete process.env[name]
 Object.assign(process.env, env)
 const { downloadAndUnzipVSCode, runTests, runVSCodeCommand } = require('@vscode/test-electron')
+const { diagnose } = require(join(repo, 'scripts/acceptance/cdp.cjs'))
 // runTests merges its parent environment; the parent is already allowlisted too.
 Object.assign(process.env, env)
 const logFile = join(diagnostics, 'vscode.log')
@@ -60,11 +63,13 @@ try {
     provider.on('exit', code => reject(new Error(`fake provider exited ${code}`)))
     provider.stdout.on('data', chunk => { buffer += chunk; const m = /127\.0\.0\.1:(\d+)/.exec(buffer); if (m) { clearTimeout(timer); resolvePort(m[1]) } })
   })
+  console.log('acceptance: downloading pinned VS Code')
   const vscodeExecutablePath = await downloadAndUnzipVSCode(options)
-  const installed = await runVSCodeCommand([...profileArgs, '--install-extension', vsix, '--force'], { ...options, spawn: { env } })
+  console.log('acceptance: download complete; installing VSIX in disposable profile')
+  const installed = await runVSCodeCommand([...profileArgs, '--install-extension', vsix, '--force'], { ...options, spawn: { env, timeout: 120000 } })
   console.log(installed.stdout, installed.stderr)
   assert.doesNotMatch(installed.stdout + installed.stderr, /Ignoring option.*(?:user-data-dir|extensions-dir)|Installing extensions on /i, 'VS Code CLI forwarded installation instead of using the disposable profile')
-  const listing = await runVSCodeCommand([...profileArgs, '--list-extensions', '--show-versions'], { ...options, spawn: { env } })
+  const listing = await runVSCodeCommand([...profileArgs, '--list-extensions', '--show-versions'], { ...options, spawn: { env, timeout: 120000 } })
   assert.ok(listing.stdout.toLowerCase().split(/\r?\n/).includes(`andrameleck.curia@${report.version}`), `installed version missing: ${listing.stdout}`)
   report.checks.installation = true
   // Restart the whole VS Code/extension host on the SAME profile, project and data.
@@ -75,10 +80,27 @@ try {
     await new Promise(r => server.listen(0, '127.0.0.1', r))
     const port = server.address().port
     await new Promise(r => server.close(r))
-    await runTests({ vscodeExecutablePath, extensionDevelopmentPath: d('harness'), extensionTestsPath: join(repo, 'scripts/acceptance/host.cjs'),
-      extensionTestsEnv: { ...env, ACCEPTANCE_PHASE: phase, ACCEPTANCE_CDP_PORT: String(port), ACCEPTANCE_DIAGNOSTICS: diagnostics },
-      launchArgs: [d('workspace'), ...profileArgs, '--new-window', '--disable-telemetry', '--disable-updates', '--skip-welcome', '--skip-release-notes',
-        '--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`, '--password-store=basic'] })
+    let timedOut = false, forceTimer
+    // Keep test-electron from process.exit() on forced SIGINT before our report/cleanup.
+    const preserveCleanup = () => {}
+    process.on('SIGINT', preserveCleanup)
+    const phaseTimer = setTimeout(async () => {
+      timedOut = true
+      console.error(`acceptance: ${phase} phase timed out; collecting diagnostics and stopping VS Code`)
+      await diagnose(port, diagnostics, phase).catch(console.error)
+      process.emit('SIGINT') // test-electron owns graceful/forced process-tree shutdown
+      forceTimer = setTimeout(() => process.emit('SIGINT'), 10000)
+    }, 180000)
+    try {
+      await runTests({ vscodeExecutablePath, extensionDevelopmentPath: d('harness'), extensionTestsPath: join(repo, 'scripts/acceptance/host.cjs'),
+        extensionTestsEnv: { ...env, ACCEPTANCE_PHASE: phase, ACCEPTANCE_CDP_PORT: String(port), ACCEPTANCE_DIAGNOSTICS: diagnostics },
+        launchArgs: [d('workspace'), ...profileArgs, '--new-window', '--disable-telemetry', '--disable-updates', '--skip-welcome', '--skip-release-notes',
+          '--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`, '--password-store=basic'] })
+    } finally {
+      clearTimeout(phaseTimer); clearTimeout(forceTimer)
+      process.removeListener('SIGINT', preserveCleanup)
+    }
+    assert.equal(timedOut, false, `${phase} phase exceeded its deadline`)
     const phaseReport = JSON.parse(readFileSync(d(`${phase}.json`), 'utf8'))
     assert.equal(phaseReport.status, 'passed')
     Object.assign(report.checks, phaseReport.checks)
@@ -92,6 +114,7 @@ try {
   process.exitCode = 1
 } finally {
   provider?.kill()
+  if (report.status !== 'passed' && existsSync(d('profile/logs'))) cpSync(d('profile/logs'), join(diagnostics, 'profile-logs'), { recursive: true })
   writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n')
   console.log(JSON.stringify(report))
   // Only a directory created by this invocation is removed. No VS Code/user data is touched.

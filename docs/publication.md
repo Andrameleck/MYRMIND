@@ -38,6 +38,11 @@ Le job `publication-dry-run` dépend du paquet, des trois recettes et du moteur.
 `success` et exige trois rapports concordants : système, version, commit et SHA-256 du VSIX. Puis il appelle le
 vérificateur existant jusqu'à la décision Marketplace, sans autorisation OIDC et sans envoi. Un contrôle absent,
 ignoré, annulé ou en échec ne vaut jamais validation. Les rapports et le VSIX sont conservés comme artefacts du run.
+Sur macOS, la racine jetable est créée sous `/tmp` afin de garder les chemins de sockets IPC de VS Code suffisamment
+courts. Les requêtes utilisent le chemin du workspace fourni par VS Code ; les contrôles d'emplacement résolvent les
+alias et la casse du lecteur sur Windows. Des délais bornés interrompent une recette bloquée, conservent les logs
+et les observations de la webview, puis la font échouer.
+
 Le SHA d'une PR est celui du commit de fusion synthétique testé par GitHub ; il ne valide pas à l'avance le futur
 commit fusionné. Les contrôles sont donc rejoués sur la tête de `dev` après fusion.
 

@@ -12,3 +12,5 @@ Ce qui n'est ni une issue ni du code : pistes, hypothèses, candidates écartée
 - [harnais-validation-fonctionnelle.md](harnais-validation-fonctionnelle.md) — harnais local de validation fonctionnelle de l’interface (Firefox headless, données factices) : prérequis, isolation, scénarios, limites
 - [anomalies-observees-harnais-0-6-2.md](anomalies-observees-harnais-0-6-2.md) — anomalies ergonomiques observées par le harnais et pendant la recette (historique, menu des permissions, bouton de reprise, latence, reprises tracées), non corrigées ; synthèse dans l'issue #113
 - [recette-residuelle-vscode-0-6-2.md](recette-residuelle-vscode-0-6-2.md) — recette minimale dans le vrai VS Code, limitée à ce que le harnais ne vérifie pas
+- [securite-identifiants-61-f2-resultats.md](securite-identifiants-61-f2-resultats.md) — #133 : point d'insertion de S2b et compatibilité S1 sur les clients réels, fournisseur factice local (exécuté)
+- [securite-identifiants-61-decision.md](securite-identifiants-61-decision.md) — #61 : note de décision sur la protection à mettre en œuvre (en attente d'arbitrage)

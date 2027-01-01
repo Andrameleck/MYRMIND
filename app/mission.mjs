@@ -45,6 +45,7 @@ import { openaiBackend } from '../adapters/backends/openai.mjs'
 import { codexBackend } from '../adapters/backends/codex.mjs'
 import { claudeBackend } from '../adapters/backends/claude.mjs'
 import { CLAUDE_SUBSCRIPTION_CLOSED } from '../adapters/claude-access.mjs'
+import { CODEX_TOOLS_OFFERED, CODEX_TOOLS_CLOSED } from '../adapters/codex-access.mjs'
 import { fakeBackend } from '../adapters/backends/fake.mjs'
 import { keepSessions, redact, scrub } from '../core/secrets.mjs'
 import { JOURNAL_FORMAT } from '../core/events.mjs'
@@ -210,10 +211,17 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     if (!accesses.length || (routing?.policy === 'fixed' && closed.some(a => a.id === routing.fixed))) throw new Error(CLAUDE_SUBSCRIPTION_CLOSED)
     onEvent({ type: 'warning', text: `${closed.map(a => a.id).join(', ')}: ${CLAUDE_SUBSCRIPTION_CLOSED}` })
   }
+  // A Codex access declared with tools runs in Managed, which is narrower than what was asked, never wider (#61, provisional).
+  const codex = accesses.filter(a => a.backend === 'codex')
+  if (!CODEX_TOOLS_OFFERED && codex.length) {
+    const narrowed = codex.filter(a => a.modalities?.some(m => m !== 'managed'))
+    accesses = accesses.map(a => narrowed.includes(a) ? { ...a, modalities: ['managed'] } : a)
+    if (narrowed.length) onEvent({ type: 'warning', text: `${narrowed.map(a => a.id).join(', ')}: ${CODEX_TOOLS_CLOSED}` })
+  }
   // A modality chosen by hand keeps only the accesses that offer it; 'auto' leaves the router to choose among them.
   if (modality !== 'auto') {
     accesses = accesses.filter(a => (a.modalities ?? ['managed']).includes(modality)).map(a => ({ ...a, modalities: [modality] }))
-    if (!accesses.length) throw new Error(`no declared access offers the ${modality} modality`)
+    if (!accesses.length) throw new Error(!CODEX_TOOLS_OFFERED && codex.length ? CODEX_TOOLS_CLOSED : `no declared access offers the ${modality} modality`)
   }
   const backends = Object.fromEntries(accesses.map(a => {
     const make = BACKENDS[a.backend]
@@ -256,6 +264,10 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     const gone = (view().params.resources ?? []).filter(r => r.adapter === 'claude' && !backends[r.group ?? r.id])
     for (const r of gone) adapter.state.exhausted.add(r.group ?? r.id)
     if (gone.length) onEvent({ type: 'warning', text: `this mission was started with ${[...new Set(gone.map(r => r.group ?? r.id))].join(', ')}: ${CLAUDE_SUBSCRIPTION_CLOSED} If it can not go on, start a new mission.` })
+    // Nor is a Codex variant with tools that a mission recorded: its Managed variant goes on.
+    const armed = CODEX_TOOLS_OFFERED ? [] : (view().params.resources ?? []).filter(r => r.adapter === 'codex' && r.modality !== 'managed')
+    for (const r of armed) adapter.state.exhausted.add(r.id)
+    if (armed.length) onEvent({ type: 'warning', text: `this mission was started with Hybrid or Native: ${CODEX_TOOLS_CLOSED}` })
     // Calls left in flight by a previous run have no process any more.
     for (const a of view().inFlight()) must('engine', 'activation.finish', { activation: a.id, outcome: 'ended', usage: null })
 

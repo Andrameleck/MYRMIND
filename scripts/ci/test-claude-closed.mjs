@@ -1,6 +1,6 @@
 import './core/isolate.mjs'
 // Claude through a subscription is refused everywhere (#61): configured, declared by hand, recorded in a mission, signed in,
-// asked for its quota. What the person has is left as it is; Claude through an API key stays offered. Fake data only, and a
+// asked for its quota. And, provisionally, a Codex subscription runs in Managed only. What the person has is left as it is; Claude through an API key stays offered. Fake data only, and a
 // stand-in `claude` on the PATH that records any start: no real client, no model.
 // Run: node --test scripts/ci/test-claude-closed.mjs
 import test from 'node:test'
@@ -9,6 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CLAUDE_SUBSCRIPTION_CLOSED as CLOSED } from '../../adapters/claude-access.mjs'
+import { assertCodexModality, CODEX_TOOLS_CLOSED } from '../../adapters/codex-access.mjs'
 import { operate } from '../../app/ops.mjs'
 import { accessesOf, configFile, load, save } from '../../app/userconfig.mjs'
 import { open, registryOf } from '../../app/mission.mjs'
@@ -114,4 +115,36 @@ test('the interface offers no sign-in, and says the API needs a key billed separ
   const page = read('vscode/media/main.js')
   assert.match(page, /API key[^\n]*billed separately from a Claude subscription/)
   assert.doesNotMatch(page, /v === 'claude'/)
+})
+
+test('provisionally, a Codex subscription is offered in Managed only, whatever the level, and the level is kept', () => {
+  const codex = { ...config, providers: [{ id: 'cx', type: 'codex', configDir: login }], models: [{ id: 'cx-model', provider: 'cx', model: 'm' }] }
+  for (const permissions of ['project', 'auto', 'full']) assert.deepEqual(accessesOf({ ...codex, permissions }).accesses[0].modalities, ['managed'])
+  assert.equal(codex.permissions, 'full')
+  assertCodexModality('managed')
+  for (const modality of ['hybrid', 'native']) assert.throws(() => assertCodexModality(modality), { message: CODEX_TOOLS_CLOSED })
+  assert.match(readFileSync(new URL('../../adapters/backends/codex.mjs', import.meta.url), 'utf8'), /async ask\([^\n]*\n\s*assertCodexModality\(modality\)/)
+})
+
+test('a modality with tools chosen for a Codex access is refused with the reason', async () => {
+  const access = { id: 'cx', backend: 'codex', model: 'm', loginDir: login, modalities: ['managed', 'hybrid', 'native'] }
+  for (const modality of ['hybrid', 'native']) await assert.rejects(runMission({ workspace: workspace(), mode: 'agent', objective: 'x', accesses: [access], modality }), { message: CODEX_TOOLS_CLOSED })
+})
+
+test('a mission recorded with Codex tools goes on in Managed, and keeps what it recorded', async () => {
+  const ws = workspace(), mission = 'armed'
+  const engine = open(ws)
+  const resources = expand(registryOf([{ id: 'cx', backend: 'codex', model: 'm', modalities: ['native', 'managed'] }]))
+  assert.deepEqual(resources.map(r => r.modality), ['native', 'managed'], 'native comes first: it would be chosen if not closed')
+  assert.ok(engine.execute({ key: 'armed:create', type: 'mission.create', mission, author: 'user', payload: { mode: 'agent', objective: 'x', criteria: [{ id: 'goal' }], budget: { tokens: 200000, maxActivations: 10, maxConcurrent: 1, maxModelCalls: 5 }, params: { resources, workspace: true, sessions: 'stateless' } } }).ok)
+  engine.close()
+  const asked = [], modalities = [], warnings = []
+  const stand = { id: 'cx', backend: 'fake', model: 'm', modalities: ['managed'], answer: o => { asked.push(o.prompt); modalities.push(o.modality); return { files: [], note: 'done' } } }
+  await runMission({ workspace: ws, mission, accesses: [stand], onEvent: e => { if (e.type === 'warning') warnings.push(e.text) } })
+  assert.ok(asked.length, 'the Managed variant is asked')
+  assert.deepEqual([...new Set(modalities)], ['managed'])
+  assert.ok(warnings.some(w => w.includes(CODEX_TOOLS_CLOSED)))
+  const after = open(ws)
+  assert.deepEqual(after.view(mission).params.resources, resources)
+  after.close()
 })

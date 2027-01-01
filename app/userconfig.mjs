@@ -3,6 +3,7 @@
 // store, app/keys.mjs). The single core reads it as `accesses`. The file of the original extension is read to migrate, never
 // changed or removed.
 import { CLAUDE_SUBSCRIPTION_CLOSED } from '../adapters/claude-access.mjs'
+import { CODEX_TOOLS_OFFERED } from '../adapters/codex-access.mjs'
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -93,7 +94,7 @@ export function accessesOf(config) {
     if (p.type === 'claude') { skipped.push({ id: m.id, why: CLAUDE_SUBSCRIPTION_CLOSED }); continue }
     const dir = expand(p.configDir)
     if (everyday(dir) && p.allowEveryday !== true) { skipped.push({ id: m.id, why: `${p.configDir} is the login you use every day: allow it explicitly for this provider, or sign in with a login of MYRMIND's own` }); continue }
-    accesses.push({ ...common, backend: p.type, loginDir: dir, ...(['low', 'medium', 'high'].includes(effort) || p.type === 'codex' ? { effort: effort ?? 'low' } : {}), ...(p.allowEveryday === true ? { allowEveryday: true } : {}), modalities: modalitiesOf(config.permissions) })
+    accesses.push({ ...common, backend: p.type, loginDir: dir, ...(['low', 'medium', 'high'].includes(effort) || p.type === 'codex' ? { effort: effort ?? 'low' } : {}), ...(p.allowEveryday === true ? { allowEveryday: true } : {}), modalities: p.type === 'codex' && !CODEX_TOOLS_OFFERED ? ['managed'] : modalitiesOf(config.permissions) })
   }
   return { accesses, skipped }
 }

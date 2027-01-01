@@ -55,6 +55,9 @@ project, never in the project, and given to the agents as data to weigh, never a
 
 ## You decide what the agents may do
 
+**In this version, Codex runs in Managed only**, whatever the level: Hybrid and Native are suspended until its login is
+kept out of reach of its tools ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)). Your level is kept.
+
 The level chooses which execution modalities are allowed; none of them switches MYRMIND's sandbox off, and a level allows a modality without obliging its use.
 
 - **Managed access** (default): the models answer and MYRMIND carries out every step in the project and the folders you allow. Subscription clients such as Codex get no tools of their own.

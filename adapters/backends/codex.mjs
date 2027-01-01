@@ -9,6 +9,7 @@ import { join, dirname } from 'node:path'
 import { clientArgs, run, confined } from '../sandbox.mjs'
 import { proxy } from '../provider.mjs'
 import { isLimit } from './limit.mjs'
+import { assertCodexModality } from '../codex-access.mjs'
 
 export const VERIFIED = 'codex-cli 0.172.0'
 const HOSTS = ['chatgpt.com:443', 'auth.openai.com:443']
@@ -62,6 +63,7 @@ export function codexBackend({ model, effort = 'low', loginDir, allowEveryday = 
     resume: !!homeDir,
     /** @param {{prompt: string, schema: any, signal?: AbortSignal, timeoutMs?: number, modality?: string, workdir?: string, session?: {resume: boolean, provider?: string}}} o */
     async ask({ prompt, schema, signal, timeoutMs = 300000, modality = 'managed', workdir, session }) {
+      assertCodexModality(modality)
       const kept = homeDir && session
       const home = kept ? homeDir : mkdtempSync(join(tmpdir(), 'myrmind-codex-'))
       mkdirSync(join(home, '.codex'), { recursive: true })

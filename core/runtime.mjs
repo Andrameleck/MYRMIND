@@ -22,7 +22,7 @@ const IDLE_SLICE_MS = 1000
 /**
  * @param {{engine: any, adapter: any, policy: any, mission: string, capabilities?: any,
  *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean, patience?: boolean, interrupted?: () => string | null, fingerprint?: ((path: string) => string | null) | null, unavailable?: () => Set<string>}} options
- * unavailable: accesses that have used up their quota during this run; routing treats them as exhausted (never under a fixed policy, which has no fallback).
+ * unavailable: accesses (or single configurations) that have used up their quota during this run, or are closed; routing treats them as exhausted (never under a fixed policy, which has no fallback).
  * patience: use the wait a policy sizes for itself (issue #37). false keeps the historical wait of 40 turns, which the experimental references (scripts/ci/core/references.mjs) were recorded with.
  * interrupted: says why the caller wants the run to stop now (a pause, a stop), or null. drive then returns SUSPENDED (cause interrupted) at once and closes nothing: what to do with the mission is the caller's.
  * interactive: a person is there. A mission waiting for them is left open instead of being closed.
@@ -194,7 +194,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
         busy[access] = (busy[access] ?? 0) + 1
       }
       const out = unavailable()
-      const seen = out.size ? { ...view(), params: { ...view().params, resources: view().params.resources.map(r => out.has(r.group ?? r.id) ? { ...r, quotaUsed: 1 } : r) } } : view()
+      const seen = out.size ? { ...view(), params: { ...view().params, resources: view().params.resources.map(r => out.has(r.group ?? r.id) || out.has(r.id) ? { ...r, quotaUsed: 1 } : r) } } : view()
       routing = decide(engine.db, /** @type {any} */ (seen), { task: request.task, agent: request.agent, estimate: request.estimate, busy })
       if (!routing.resource) {
         if (token !== null) run('task.release', 'engine', { task: request.task, token })

@@ -66,7 +66,7 @@ test('permission levels never widen: managed only when in doubt, and a level onl
   const config = base()
   assert.deepEqual(uc.accessesOf(config).accesses[1].modalities, ['managed'])
   config.permissions = 'full'
-  assert.deepEqual(uc.accessesOf(config).accesses[1].modalities, ['managed', 'hybrid', 'native'])
+  assert.deepEqual(uc.accessesOf(config).accesses[1].modalities, ['managed'], 'provisionally, a Codex subscription stays managed (test-claude-closed.mjs)')
   delete config.permissions
   assert.deepEqual(uc.accessesOf(config).accesses[1].modalities, ['managed'], 'no level: the strictest')
   assert.throws(() => uc.validate({ ...base(), permissions: 'root' }), /permissions/)

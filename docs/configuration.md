@@ -23,6 +23,8 @@ kept in the configuration but refused, and its quota is not asked (since 0.6.15,
 
 ## Permissions
 
+Provisional (0.6.15, #61): a Codex subscription runs in Managed only, whatever the level; the stored level is kept.
+
 `project` (default), `auto`, `full`: stored values, unchanged. They select the **execution modalities allowed**; they do not switch the sandbox off, and a level allows a modality without obliging its use. MYRMIND never goes beyond the level you choose nor raises it by itself:
 
 | Level (stored) | Name shown | Modalities offered |

@@ -57,7 +57,7 @@ exports.run = async function () {
       console.log('acceptance: authorising disposable project storage')
       await ask({ op: 'storage', action: 'authorise', args: { choice: 'project' } })
       console.log('acceptance: saving fake provider configuration')
-      await ask({ op: 'config.save', config: { version: 1, permissions: 'project',
+      await ask({ op: 'config.save', config: { version: 1, permissions: 'project', profile: 'autonomous',
         orchestrator: { agent: 'fixture', mode: 'agent', modality: 'managed', routing: 'fixed', effort: 'low' },
         providers: [{ id: 'local', type: 'openai', baseURL: `http://127.0.0.1:${process.env.ACCEPTANCE_PROVIDER_PORT}/v1` },
           // A Claude subscription configured by an earlier version (closed, #61), and an Anthropic API access: fake, never called.

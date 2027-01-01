@@ -50,7 +50,7 @@
         <select id="effort" title="Reasoning effort"><option>low</option><option>medium</option><option>high</option></select>
       </span>
       <span class="end">
-      <button id="perm" class="tool" title="What the orchestrator and the agents may do" aria-haspopup="menu" aria-expanded="false"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l5 1.9v3.6c0 3.2-2.1 5.6-5 6.9c-2.9-1.3-5-3.7-5-6.9V3.7z"/></svg><span id="permText"></span></button>
+      <button id="perm" class="tool" title="Permissions: what MYRMIND may do without asking" aria-haspopup="menu" aria-expanded="false"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l5 1.9v3.6c0 3.2-2.1 5.6-5 6.9c-2.9-1.3-5-3.7-5-6.9V3.7z"/></svg><span id="permText"></span></button>
       <button id="stop" class="round" title="Stop" aria-label="Stop"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5h7v7h-7z"/></svg></button>
       <button id="send" class="round" title="Send (Enter)" aria-label="Send"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button>
       </span>
@@ -97,7 +97,7 @@
   <div class="row"><button id="policySave">Save</button><button id="policyDefault" class="alt">Clear</button></div>
   <p id="orchestrator" class="dim"></p>
   <h3>Execution</h3>
-  <p class="dim">How the engine picks a model for each step, and what kind of access it may use. Never wider than the permission level of the chat.</p>
+  <p class="dim">How the engine picks a model for each step. What MYRMIND may do without asking is chosen in the chat, under Permissions.</p>
   <div id="execution"></div>
   <h3>Providers</h3>
   <p class="dim">Accounts and servers that give access to models.</p>

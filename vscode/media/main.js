@@ -464,8 +464,8 @@ function renderPicker() {
   renderPermissions()
 }
 
-// The levels come from the extension (vscode/permission-levels.json): the same texts for the menu and the consent dialog.
-const permissionLevels = () => state.levels?.levels ?? []
+// The profiles come from the extension (vscode/permission-levels.json): the same texts for the menu and the consent dialog.
+const permissionLevels = () => state.levels?.profiles ?? []
 function showPermissions(open) {
   $('permMenu').hidden = !open
   $('perm').setAttribute('aria-expanded', open)
@@ -478,16 +478,14 @@ function fitPermissions() {
 }
 window.addEventListener('resize', fitPermissions)
 function renderPermissions() {
-  const level = state.permissions ?? 'project'
+  const level = state.profile ?? 'confirm'
   $('permText').textContent = permissionLevels().find(p => p.id === level)?.name ?? level
-  $('perm').classList.toggle('danger', level === 'full')
   $('perm').disabled = state.busy
   if (state.busy) showPermissions(false)
-  if (!changed('permissions', `${level}|${permissionLevels().length}`)) return
-  $('permMenu').replaceChildren(el('div', { className: 'dim', textContent: 'What may the orchestrator and the agents do?' }),
-    // What holds for the two wider levels is said once, above them, where it is seen before choosing.
-    ...(state.levels ? [el('div', { className: 'dim note', textContent: `For Hybrid and Native access. ${state.levels.platform} ${state.levels.limit}` })] : []),
-    ...permissionLevels().map(({ id, name, description }) => el('button', { className: `choice${id === 'full' ? ' danger' : ''}`, role: 'menuitemradio', ariaChecked: String(id === level), onclick: () => {
+  if (!changed('permissions', `${level}|${!!state.derived}|${permissionLevels().length}`)) return
+  $('permMenu').replaceChildren(el('div', { className: 'dim', textContent: state.levels?.question ?? '' }),
+    ...(state.derived && state.levels ? [el('div', { className: 'dim note', textContent: state.levels.derived })] : []),
+    ...permissionLevels().map(({ id, name, description }) => el('button', { className: 'choice', role: 'menuitemradio', ariaChecked: String(id === level), onclick: () => {
       showPermissions(false)
       if (id !== level) vscode.postMessage({ type: 'permissions', level: id })
     } }, el('b', { textContent: `${name}${id === level ? '  ✓' : ''}` }), el('span', { className: 'dim', textContent: description }))))
@@ -998,17 +996,11 @@ function providerCard(p) {
 }
 
 const POLICIES = [['', 'Adaptive (the router weighs each step)'], ['first', 'First declared access'], ['multi', 'Spread over several accesses'], ['fixed', 'Only the model chosen in the chat']]
-const MODALITIES = [['', 'Automatic (within the permission level)'], ['managed', 'Managed: MYRMIND carries out every step'], ['hybrid', 'Hybrid: a client uses its own tools in a read-only copy'], ['native', 'Native: a client uses its own tools in a writable copy']]
 function renderExecution() {
   const o = state.config?.orchestrator ?? {}
   const pick = (list, value, key) => { const s = el('select', {}, ...list.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === (value ?? '') }))); s.onchange = () => vscode.postMessage({ type: 'execution', [key]: s.value }); return s }
-  $('execution').replaceChildren(el('label', { className: 'dim', textContent: 'Choice of model' }), pick(POLICIES, o.routing, 'routing'),
-    el('label', { className: 'dim', textContent: 'Kind of access' }), pick(MODALITIES, o.modality, 'modality'),
-    ...(toolsMayRun(o.modality) && state.levels?.limit ? [el('p', { className: 'dim', id: 'toolsRisk', textContent: state.levels.limit })] : []))
+  $('execution').replaceChildren(el('label', { className: 'dim', textContent: 'Choice of model' }), pick(POLICIES, o.routing, 'routing'))
 }
-/** True when a client may run its own tools with its login on this machine: Hybrid or Native chosen, or Automatic under a level that allows them. */
-const toolsMayRun = modality => modality === 'hybrid' || modality === 'native' || (!modality && (state.permissions ?? 'project') !== 'project')
-
 function renderMemory() {
   const box = $('memory')
   const st = state.storage

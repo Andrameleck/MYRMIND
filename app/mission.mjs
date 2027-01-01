@@ -1,6 +1,6 @@
 // A real mission on a project of the user: the one entry point of the new core for the command line and the extension.
 // Everything is in <project>/.myrmind: one journal for all missions, so that established knowledge carries over.
-import { mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
+import { renameSync, mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { createEngine } from '../core/engine.mjs'
 import { createRuntime } from '../core/runtime.mjs'
@@ -41,7 +41,8 @@ import { MODES } from '../strategies/rules.mjs'
 import { POLICIES } from '../strategies/index.mjs'
 import { createAgentAdapter } from '../adapters/agent.mjs'
 import { confined } from '../adapters/sandbox.mjs'
-import { missingOperations } from '../core/operations.mjs'
+import { missingOperations, operationsFor } from '../core/operations.mjs'
+import { judge, narrowest } from '../core/autonomy.mjs'
 import { openaiBackend } from '../adapters/backends/openai.mjs'
 import { codexBackend } from '../adapters/backends/codex.mjs'
 import { claudeBackend } from '../adapters/backends/claude.mjs'
@@ -110,13 +111,53 @@ function suspension(events, status) {
   return { cause, epochs, elapsedMs, residualRisk, reason }
 }
 
+/** A recorded access as it is used now: with MYRMIND's tools, whatever modality the mission recorded. */
+const commonTools = r => r.modality && r.modality !== 'managed' ? { ...r, modality: 'managed', operations: operationsFor('managed'), capabilities: r.capabilities.filter(c => c !== 'tools') } : r
+
+const permissionsDir = (workspace, mission) => join(stateDir(workspace), 'runs', mission, 'permissions')
+
+/** Asked when a write or a command is about to happen: null to go on, else why not. The profile is read at that moment, and
+ *  again after the person's answer. No answer, a stop or a pause is a refusal. */
+async function permit({ workspace, mission, action, ceiling, onEvent, answerIn, signal }) {
+  const first = judge(ceiling(), action)
+  if (first.verdict !== 'ask') return first.verdict === 'allow' ? null : first.why
+  if (!answerIn) return 'nobody can be asked here'
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+  const dir = permissionsDir(workspace, mission)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  onEvent({ type: 'permission', mission, id, why: first.why, ...redact(action) })
+  const answer = join(dir, `${id}.json`)
+  for (const end = Date.now() + answerIn; Date.now() < end && !signal?.aborted;) {
+    if (existsSync(answer)) {
+      let allow = false
+      try { allow = JSON.parse(readFileSync(answer, 'utf8')).allow === true } catch { await new Promise(r => setTimeout(r, 100)); continue }
+      if (!allow) return 'you refused it'
+      const now = judge(ceiling(), action)
+      return now.verdict === 'deny' ? now.why : null
+    }
+    await new Promise(r => setTimeout(r, 200))
+  }
+  return 'it was not approved in time'
+}
+
+/** The person's answer to a question of `permit`. */
+export function answerPermission(workspace, mission, id, allow) {
+  if (!/^[a-z0-9-]{1,40}$/i.test(String(id)) || !/^[a-z0-9-]{1,60}$/i.test(String(mission))) throw new Error('permission: invalid identifier')
+  const dir = permissionsDir(workspace, mission)
+  if (!existsSync(dir)) throw new Error('permission: nothing waits for an answer')
+  const tmp = join(dir, `${id}.tmp`)
+  writeFileSync(tmp, JSON.stringify({ allow: allow === true }), { mode: 0o600 })
+  renameSync(tmp, join(dir, `${id}.json`))
+  return { answered: id }
+}
+
 const ASKED = { shell: 'run commands', search: 'search the project' }
 
 /** Why no access this mission recorded can take this task on, in words for the person, or null. Nothing is guessed: it is read from the task and the accesses. */
 function blockedBy(resources, task) {
   if (!['ready', 'waiting'].includes(task.state) || !resources.length) return null
   const need = task.requirements ?? {}
-  const usable = resources.filter(r => r.adapter !== 'claude' && (CODEX_TOOLS_OFFERED || r.adapter !== 'codex' || r.modality === 'managed'))
+  const usable = resources.filter(r => r.adapter !== 'claude').map(commonTools)
   const why = !CODEX_TOOLS_OFFERED && resources.some(r => r.adapter === 'codex') ? ` ${CODEX_TOOLS_CLOSED}` : ''
   if (!usable.length) return `No access this mission was started with can be used in this version. Your history and files are kept: send the request again in this conversation to start a new mission.${why}`
   if (usable.some(r => (need.capabilities ?? []).every(c => r.capabilities.includes(c)) && !missingOperations(need.operations ?? [], r).length)) return null
@@ -202,9 +243,9 @@ export const missions = (workspace, engine = null) => locate(workspace) || engin
 /**
  * Starts a mission, or takes an existing one up again. Returns when it ends or needs the user.
  * @param {{workspace: string, mission?: string, mode?: string, approval?: string, objective?: string, accesses: Access[], test?: string|null,
- *          clock?: {now(): number}, routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, adaptive?: Record<string, 'off' | 'observe' | 'on'>, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
+ *          clock?: {now(): number}, routing?: {policy?: string, fixed?: string}, sessions?: string, modality?: string, profile?: string, current?: () => string | null | undefined, answerIn?: number, unified?: boolean, adaptive?: Record<string, 'off' | 'observe' | 'on'>, cognition?: {team?: string, hive?: string, delegation?: string, maxSteers?: number, maxDecisions?: number}, delegation?: {timeValue?: number, setup?: number, direct?: boolean}, budget?: Partial<typeof DEFAULT_BUDGET>, onEvent?: (e: any) => void, signal?: AbortSignal}} options
  */
-export async function runMissionUnguarded({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, adaptive, modality = 'auto', approval, budget = {}, onEvent: show = () => {}, signal, clock }) {
+export async function runMissionUnguarded({ workspace, mission = `m${Date.now().toString(36)}`, mode, objective, accesses, test = null, routing, sessions, cognition, delegation, adaptive, modality = 'auto', approval, budget = {}, onEvent: show = () => {}, signal, clock, profile = 'autonomous', current = () => null, answerIn = 600000, unified = true }) {
   // What is shown while the mission runs and what it returns never carries a secret either.
   const onEvent = e => show(redact(e))
   if (!accesses?.length) throw new Error('no access to a model is declared')
@@ -234,8 +275,13 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     accesses = accesses.map(a => narrowed.includes(a) ? { ...a, modalities: ['managed'] } : a)
     if (narrowed.length) onEvent({ type: 'warning', text: `${narrowed.map(a => a.id).join(', ')}: ${CODEX_TOOLS_CLOSED}` })
   }
-  // A modality chosen by hand keeps only the accesses that offer it; 'auto' leaves the router to choose among them.
-  if (modality !== 'auto') {
+  // One way of executing (#149): MYRMIND acts, the model asks. What was chosen or declared before is read and said, never used.
+  // `unified: false` is for the engine's own tests of the client-tool paths, kept until their removal is decided.
+  if (unified) {
+    const asked = modality !== 'auto' && modality !== 'managed' ? modality : null
+    if (asked) onEvent({ type: 'warning', text: `the ${asked} modality is no longer offered: MYRMIND carries out every step` })
+    accesses = accesses.map(a => ({ ...a, modalities: ['managed'] }))
+  } else if (modality !== 'auto') {
     accesses = accesses.filter(a => (a.modalities ?? ['managed']).includes(modality)).map(a => ({ ...a, modalities: [modality] }))
     if (!accesses.length) throw new Error(!CODEX_TOOLS_OFFERED && codex.length ? `${CODEX_TOOLS_CLOSED} To go on, set the kind of access to Automatic or Managed.` : `no declared access offers the ${modality} modality`)
   }
@@ -245,6 +291,7 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     // The clients that keep sessions keep them in the project, with the mission's other traces.
     return [a.id, make(/** @type {any} */ ({ homeDir: join(clientsDir(projectId(workspace)), a.id), ...a }))]
   }))
+  if (narrowest(profile, current()) === 'plan') test = null   // nothing runs under Plan
   if (test && !confined()) throw new Error('tests run only inside the Linux sandbox (bubblewrap): remove the test command to validate yourself')
   const engine = open(workspace, clock)
   try {
@@ -257,11 +304,13 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
       if (!MODES.includes(String(mode))) throw new Error(`unknown mode: ${mode}`)
       // Without a test, the user judges a solo delivery: an agent reading its own work proves nothing.
       must('user', 'mission.create', { mode, objective, criteria: [{ id: 'goal' }], budget: { ...DEFAULT_BUDGET, ...budget },
-        params: { resources, workspace: true, journalFormat: JOURNAL_FORMAT, sessions, wiki: true, ...(routing ? { routing } : {}), cognition: { team: 'adaptive', hive: 'adaptive', delegation: 'adaptive', ...cognition }, ...(delegation ? { delegation } : {}), ...(Object.keys(adaptiveModes).length ? { adaptive: adaptiveModes } : {}), weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
+        params: { resources, workspace: true, profile: narrowest(profile, current()), journalFormat: JOURNAL_FORMAT, sessions, wiki: true, ...(routing ? { routing } : {}), cognition: { team: 'adaptive', hive: 'adaptive', delegation: 'adaptive', ...cognition }, ...(delegation ? { delegation } : {}), ...(Object.keys(adaptiveModes).length ? { adaptive: adaptiveModes } : {}), weights: { input: 1, cacheRead: 0.1, cacheWrite: 1, output: 5 }, test } })
     }
     const view = () => /** @type {NonNullable<ReturnType<typeof engine.view>>} */ (engine.view(mission))
     if (view().status) return { ...describe(workspace, mission, engine), halted: null }
-    test = view().params.test ?? test
+    // The ceiling of the mission: what it was started with, narrowed by what the conversation allows now. Never widened by a resumption.
+    const ceiling = () => narrowest(view().params.profile, profile, current())
+    test = ceiling() === 'plan' ? null : view().params.test ?? test
 
     const record = (name, value) => { const dir = join(stateDir(workspace), 'runs', mission); mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, name), scrub(String(value))) }
     const sessionFile = join(stateDir(workspace), 'sessions.json')
@@ -269,7 +318,7 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     const loaded = new Map(existsSync(sessionFile) ? Object.entries(JSON.parse(readFileSync(sessionFile, 'utf8'))) : [])
     // A session that holds a secret is not usable in this run either: it is left out as it is read.
     const sessions_ = new Map(Object.entries(keepSessions(loaded).kept))
-    const adapter = createAgentAdapter({ workspace, backends, test, backup: join(stateDir(workspace), 'backup', mission), backupRisk: { dir: join(stateDir(workspace), 'backup-risk', mission) }, record, onEvent,
+    const adapter = createAgentAdapter({ workspace, backends, test, permit: action => permit({ workspace, mission, action, ceiling, onEvent, answerIn, signal }), backup: join(stateDir(workspace), 'backup', mission), backupRisk: { dir: join(stateDir(workspace), 'backup-risk', mission) }, record, onEvent,
       skills, profiles, fallback: accesses.length > 1 && (routing?.policy ?? 'first') !== 'fixed', sessions: sessions_, saveSessions: () => {
         const { kept, dropped } = keepSessions(sessions_)
         if (dropped) onEvent({ type: 'warning', text: 'a session holds a secret: it is not saved and will not resume' })
@@ -281,13 +330,13 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     for (const r of gone) adapter.state.exhausted.add(r.group ?? r.id)
     if (gone.length) onEvent({ type: 'warning', text: `this mission was started with ${[...new Set(gone.map(r => r.group ?? r.id))].join(', ')}: ${CLAUDE_SUBSCRIPTION_CLOSED} If it can not go on, start a new mission.` })
     // Nor is a Codex variant with tools that a mission recorded: its Managed variant goes on.
-    const armed = CODEX_TOOLS_OFFERED ? [] : (view().params.resources ?? []).filter(r => r.adapter === 'codex' && r.modality !== 'managed')
+    const armed = CODEX_TOOLS_OFFERED || unified ? [] : (view().params.resources ?? []).filter(r => r.adapter === 'codex' && r.modality !== 'managed')
     for (const r of armed) adapter.state.exhausted.add(r.id)
     if (armed.length) onEvent({ type: 'warning', text: `this mission was started with Hybrid or Native: ${CODEX_TOOLS_CLOSED}` })
     // Calls left in flight by a previous run have no process any more.
     for (const a of view().inFlight()) must('engine', 'activation.finish', { activation: a.id, outcome: 'ended', usage: null })
 
-    const checks = { verifiability: test ? 'test' : view().mode === 'agent' ? 'none' : 'review' }
+    const checks = { verifiability: test ? 'test' : view().mode === 'agent' || ceiling() === 'plan' ? 'none' : 'review' }
     const base = POLICIES[view().mode]({ model: resources[0].id, estimate: ESTIMATE })
     const withChecks = c => c.type === 'task.propose' ? { ...c, payload: { ...c.payload, requirements: { ...checks, ...c.payload.requirements } } } : c
     const policy = { ...base, propose: (v, e) => {
@@ -303,7 +352,7 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
       if (r.ok) for (const e of r.events ?? []) onEvent({ type: 'journal', event: e.type, payload: e.payload })
       return r
     } }
-    const runtime = createRuntime({ engine: watched, adapter, mission, policy, capabilities: adapter.capabilities(), unavailable: () => adapter.state.exhausted, interrupted: () => signal?.aborted ? signal.reason === 'pause' ? 'paused' : 'stopped' : null, interactive: true, deadlineMs: 900000, fingerprint: path => { try { return snapshot(workspace).get(path) ?? null } catch { return null } } })
+    const runtime = createRuntime({ engine: watched, adapter, mission, policy, shape: unified ? commonTools : undefined, capabilities: adapter.capabilities(), unavailable: () => adapter.state.exhausted, interrupted: () => signal?.aborted ? signal.reason === 'pause' ? 'paused' : 'stopped' : null, interactive: true, deadlineMs: 900000, fingerprint: path => { try { return snapshot(workspace).get(path) ?? null } catch { return null } } })
     const halt = () => { adapter.state.halted = signal?.reason === 'pause' ? 'paused' : 'stopped by the user'; adapter.cancelAll() }
     signal?.addEventListener('abort', halt)
     // A signal that was triggered before the mission started is not an event the listener will see: nothing is called.

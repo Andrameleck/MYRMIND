@@ -11,7 +11,7 @@ const { suspensionText, resumeAction, resumable, createResumer, terminalLabel, s
 const { wikiexport } = { wikiexport: () => require('./wikiexport.js') }
 
 const TYPES = { INFORM: 'INFO', ASK: 'QUESTION', REQUEST: 'TASK', WARN: 'BLOCKED', PROPOSE: 'PROPOSAL', CHALLENGE: 'OBJECTION', REFUTE: 'OBJECTION', CONCLUDE: 'DECISION' }
-const LEVELS = { project: 0, auto: 1, full: 2 }
+const LEVELS = { plan: 0, confirm: 1, autonomous: 2 }
 const LEVEL_TEXTS = require('./permission-levels.json')
 const LIVE = ['running', 'unknown']
 
@@ -126,11 +126,20 @@ function create(context, { engine, memory }) {
     return value
   }
   const forget = (...keys) => { for (const k of keys.length ? keys : [...kept.keys()]) kept.delete(k) }
+  /** The profile of the conversation on screen, else the configured one, else the narrower of the usual two. */
+  let onScreen = null
+  const profileShown = cfg => (onScreen && onScreen.id === selected && onScreen.profile) || cfg?.profile?.profile || 'confirm'
+  /** Asks the person before a change or a command; closing the window is a refusal. */
+  async function askPermission(event) {
+    const what = event.kind === 'write' ? `change ${event.files.join(', ')}` : `run: ${event.command}`
+    const say = await vscode.window.showWarningMessage(`MYRMIND asks to ${what}`, { modal: true, detail: `Because ${event.why}.` }, 'Allow')
+    await ask({ op: 'permit', mission: event.mission, id: event.id, allow: say === 'Allow' }).catch(fail)
+  }
   /** The page state with only what the configuration decides rebuilt from `cfg` (the engine's answer to config.get, or that answer with a configuration about to be saved); the rest is the last state. */
   function lightFrom(cfg) {
     const c = cfg.config
     const agents = (c.models ?? []).map(m => { const p = (c.providers ?? []).find(x => x.id === m.provider) ?? {}; return { id: m.id, model: m.model, provider: m.provider, type: p.type, cost: m.cost, api: p.api, reasoning: p.reasoning, disabled: m.disabled === true || m.worker === false } })
-    lastStatus = { ...lastStatus, version: context.extension.packageJSON.version, busy: !!running || resumer.busy(), wiki, quotas, loadingQuotas, permissions: c.permissions ?? 'project', clients: cfg.clients, savedKeys: cfg.keys ?? [], skillCount: cfg.skills ?? null, skipped: cfg.skipped ?? [], policy: c.orchestrator?.policy ?? '',
+    lastStatus = { ...lastStatus, version: context.extension.packageJSON.version, busy: !!running || resumer.busy(), wiki, quotas, loadingQuotas, profile: profileShown(cfg), derived: cfg.profile?.derived !== false, clients: cfg.clients, savedKeys: cfg.keys ?? [], skillCount: cfg.skills ?? null, skipped: cfg.skipped ?? [], policy: c.orchestrator?.policy ?? '',
       config: { ...c, agents, orchestrator: { agent: '', effort: 'low', mode: 'agent', ...c.orchestrator } }, efforts: efforts(agents) }
     return lastStatus
   }
@@ -152,7 +161,7 @@ function create(context, { engine, memory }) {
     const cfg = await cfgP
     if (lighter && cfg) return lightFrom(cfg)
     const out = { type: 'state', version, folder: dir ?? null, folders: roots(), busy: !!running || resumer.busy(), config: null, session: null, history: [], wiki, quotas, loadingQuotas, threads: [], hives: {}, pending: [],
-      permissions: cfg?.config?.permissions ?? 'project', levels: LEVEL_TEXTS, clients: cfg?.clients, savedKeys: cfg?.keys ?? [], skillCount: cfg?.skills ?? null, skipped: cfg?.skipped ?? [], policy: cfg?.config?.orchestrator?.policy ?? '' }
+      profile: profileShown(cfg), derived: cfg?.profile?.derived !== false, levels: LEVEL_TEXTS, clients: cfg?.clients, savedKeys: cfg?.keys ?? [], skillCount: cfg?.skills ?? null, skipped: cfg?.skipped ?? [], policy: cfg?.config?.orchestrator?.policy ?? '' }
     if (cfg) {
       const c = cfg.config
       const agents = (c.models ?? []).map(m => { const p = (c.providers ?? []).find(x => x.id === m.provider) ?? {}; return { id: m.id, model: m.model, provider: m.provider, type: p.type, cost: m.cost, api: p.api, reasoning: p.reasoning, disabled: m.disabled === true || m.worker === false } })
@@ -167,6 +176,8 @@ function create(context, { engine, memory }) {
       const list = await listP
       const current = list.find(c => c.id === selected)
       const shown = current?.legacy ? null : current
+      onScreen = shown ? { id: shown.id, profile: shown.profile ?? null } : null
+      if (onScreen?.profile) out.profile = onScreen.profile
       const together = shown && shown.id === asked ? (await shownP)?.missions : null
       const missions = together ?? (shown?.missions?.length ? (await Promise.all(shown.missions.map(m => ask({ op: 'show', mission: m }).catch(() => null)))).filter(Boolean) : [])
       out.session = current?.legacy ? { id: current.id, messages: current.legacy.messages.map(m => ({ who: m.who === 'user' ? 'user' : 'orchestrator', text: m.text })), requests: [], pending: [] } : sessionOf(shown, missions, { complete: missions.length === (shown?.missions?.length ?? 0) })
@@ -233,10 +244,11 @@ function create(context, { engine, memory }) {
     const policy = o.routing ?? (preferred ? 'first' : undefined)
     const routing = policy === 'fixed' && preferred ? { policy, fixed: preferred.id } : policy ? { policy } : undefined
     const given = { budget: setting(vscode, 'budget'), sessions: setting(vscode, 'sessions'), cognition: setting(vscode, 'cognition'), approval: setting(vscode, 'approval'), delegation: setting(vscode, 'delegation') }
-    const body = { op: 'run', workspace: folder(), mode: o.mode ?? 'agent', ...(overrides.length ? { accesses: overrides } : {}), ...(preferred ? { preferred: preferred.id } : {}), ...(routing ? { routing } : {}), modality: o.modality ?? setting(vscode, 'modality') ?? 'auto',
+    const body = { op: 'run', canAsk: true, workspace: folder(), mode: o.mode ?? 'agent', ...(overrides.length ? { accesses: overrides } : {}), ...(preferred ? { preferred: preferred.id } : {}), ...(routing ? { routing } : {}),
       ...Object.fromEntries(Object.entries(given).filter(([, v]) => v && (typeof v !== 'object' || Object.keys(v).length))), ...request }
     running = call(node(), engine(), body, event => {
       if (event.type === 'started') { selected = event.conversation; runningMission = event.mission; refresh() }
+      if (event.type === 'permission') askPermission(event)
       if (event.type === 'fallback') vscode.window.showWarningMessage(`MYRMIND: ${event.from} reached its limit; another access you declared takes over.`)
       if (event.type === 'warning') { log.appendLine(event.text); vscode.window.showWarningMessage(`MYRMIND: ${event.text}`) }
       // The first agent has started: the page is told at once, without reading anything (a read here would compete with the engine just before its first request).
@@ -275,16 +287,15 @@ function create(context, { engine, memory }) {
     const got = await ask({ op: 'config.get' })
     const cfg = got.config
     const next = change(structuredClone(cfg))
-    const before = cfg.permissions ?? 'project'
-    const after = next.permissions ?? before
+    const before = got.profile.profile
+    const after = next.profile ?? before
     if ((LEVELS[after] ?? 0) > (LEVELS[before] ?? 0)) {
-      const level = LEVEL_TEXTS.levels.find(l => l.id === after)
-      const what = `${level.consent} ${LEVEL_TEXTS.platform} ${LEVEL_TEXTS.limit}`
-      if (await sure(`${what} You can lower this level at any time.`, 'Allow') !== 'Allow') { await refresh(); return false }
+      const level = LEVEL_TEXTS.profiles.find(l => l.id === after)
+      if (level.consent && await sure(`${level.consent} You can lower this at any time.`, 'Allow') !== 'Allow') { await refresh(); return false }
     }
     // The page shows the new option at once (what is about to be saved); the engine's own answer replaces it, or a failure puts the real state back.
     // Never for the permission level: a level shown is a level in force, so it is shown once it is saved.
-    if (after === before && !running && lastStatus?.config) post(lightFrom({ ...got, config: next }))
+    if (next.profile === cfg.profile && !running && lastStatus?.config) post(lightFrom({ ...got, config: next }))
     try { await ask({ op: 'config.save', config: next }) } catch (e) { fail(e); await refresh(); return false }
     post({ type: 'saved', light: true })   // an option, not the providers form: the page keeps its model catalogues
     try { post(running ? await snapshot() : await snapshot({ light: true })) } catch (e) { fail(e) }
@@ -323,8 +334,22 @@ function create(context, { engine, memory }) {
     stop: () => running?.stop(),
     pause: () => running?.pause(),
     orchestrator: m => changeConfig(c => { c.orchestrator = { ...c.orchestrator, agent: m.agent, effort: m.effort, mode: m.mode }; return c }),
-    execution: m => changeConfig(c => { c.orchestrator = { ...c.orchestrator, ...(m.routing !== undefined ? { routing: m.routing || undefined } : {}), ...(m.modality !== undefined ? { modality: m.modality || undefined } : {}) }; return c }),
-    permissions: m => changeConfig(c => { c.permissions = m.level; return c }),
+    execution: m => changeConfig(c => { c.orchestrator = { ...c.orchestrator, ...(m.routing !== undefined ? { routing: m.routing || undefined } : {}) }; return c }),
+    // The choice holds for the conversation on screen and for the next new ones. A level shown is a level in force: shown once saved.
+    permissions: async m => {
+      const on = onScreen && onScreen.id === selected ? onScreen.id : null
+      if (on) {
+        const level = LEVEL_TEXTS.profiles.find(l => l.id === m.level)
+        if (!level) return
+        if (LEVELS[m.level] > LEVELS[onScreen.profile ?? 'confirm'] && level.consent && await sure(`${level.consent} You can lower this at any time.`, 'Allow') !== 'Allow') return refresh()
+        try { await ask({ op: 'conversations.profile', id: on, profile: m.level }) } catch (e) { fail(e); return refresh() }
+        onScreen = { id: on, profile: m.level }
+        const got = await ask({ op: 'config.get' })
+        await ask({ op: 'config.save', config: { ...got.config, profile: m.level } }).catch(fail)
+        return refresh()
+      }
+      await changeConfig(c => { c.profile = m.level; return c })
+    },
     save: async m => { const { agents, ...rest } = m.config; await changeConfig(() => rest) },
     workers: m => changeConfig(c => { for (const x of c.models) if (m.workers[x.id] !== undefined) { if (m.workers[x.id]) delete x.worker; else x.worker = false } return c }),
     lean: m => changeConfig(c => { c.orchestrator = { ...c.orchestrator, lean: m.on || undefined }; return c }),

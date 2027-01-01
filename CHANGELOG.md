@@ -2,6 +2,13 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.16
+- **Une seule voie d'exécution** (#149) : le modèle demande, MYRMIND agit. Le choix Managed / Hybrid / Native disparaît de l'interface ; les anciennes valeurs sont lues, conservées et ne donnent plus d'outils à un client.
+- **Autorisations** dans le chat : *Plan*, *Ask for confirmation*, *Autonomous in the project*, appliquées par le moteur au moment d'écrire ou de lancer une commande. Une mission garde comme plafond son profil de départ.
+- **Changement de vos habitudes** : seuls les niveaux que vous aviez élargis (`auto`, `full`) restent autonomes. Les autres demandent désormais confirmation.
+- Changement de modèle dans une conversation : le message suivant reçoit le compte rendu, les décisions et leçons enregistrées, les fichiers modifiés et les vérifications.
+- Perte connue : ni recherche dans le projet ni shell pendant un appel. Aucun changement de schéma ; deux champs facultatifs ajoutés (`profile`).
+
 ## 0.6.15
 - **Claude par abonnement n'est plus proposé** (#61) : ni appel, ni connexion, ni quotas, y compris pour un fournisseur déjà configuré, un accès déclaré à la main ou une mission commencée avec lui. Claude reste disponible par **clé d'API Anthropic**, facturée séparément de l'abonnement, sans les outils du client.
 - **Codex par abonnement : Managed seul**, à titre provisoire (#61). Hybrid et Native reviendront quand son identifiant sera hors de portée de ses outils. Le niveau de permission choisi est conservé ; une mission existante continue en Managed.

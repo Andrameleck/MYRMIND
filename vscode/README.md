@@ -55,16 +55,15 @@ project, never in the project, and given to the agents as data to weigh, never a
 
 ## You decide what the agents may do
 
-**In this version, Codex runs in Managed only**, whatever the level: Hybrid and Native are suspended until its login is
-kept out of reach of its tools ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)). Your level is kept.
+MYRMIND carries out every step itself: the model asks for a file, a change or a check, the engine does it after checking your rights. This is the same for every provider and every organisation, and a conversation keeps its profile when you change model. Choose under **Permissions** in the chat:
 
-The level chooses which execution modalities are allowed; none of them switches MYRMIND's sandbox off, and a level allows a modality without obliging its use.
+- **Plan**: models read the files they name and propose. No file is changed and no command is run.
+- **Ask for confirmation**: MYRMIND asks before every change and every command. No answer is a refusal.
+- **Autonomous in the project**: changes within each task's limits and checks on a copy of the project, without network. It still asks before changing a file that runs by itself (`.github`, `.vscode`, `.husky`, `.devcontainer`, `.envrc`).
 
-- **Managed access** (default): the models answer and MYRMIND carries out every step in the project and the folders you allow. Subscription clients such as Codex get no tools of their own.
-- **Hybrid access allowed**: also lets a client read, search and run commands with its own tools in a private, read-only copy of the project. MYRMIND applies any change through its own application checks.
-- **Native access allowed**: also lets a client change files with its own tools in a private, writable copy; MYRMIND compares the changes with the original and applies them within its write limits (not a check that they are correct or safe).
+An agent created on the way has the profile of the mission at most. Settings you had: only a level you had widened stays autonomous; the others become **Ask for confirmation**.
 
-Clients stay inside MYRMIND's sandbox with their own approvals off and have no direct access to the external network, but data can still travel through the authorised channel to their provider. Which capabilities a modality gives depends on the access method: API accesses have no tools. The hybrid and native modalities need Linux with bubblewrap; without it MYRMIND does not run a client of your subscriptions with tools (Windows, macOS: follows from the code, not tested; remote environments: not established). Known limit: in tests with a stand-in client, tools running in the client's sandbox could reach the login the client uses; how this plays out in a real signed-in session has not been evaluated, and the separation prototypes are not part of MYRMIND (see issue #61). No leak of real credentials has been observed, but the tests used no real credential, so this is not evidence that there is no risk. MYRMIND asks you each time you raise the level.
+There is no Hybrid or Native choice any more: client tools are not used ([#149](https://github.com/Andrameleck/MYRMIND/issues/149)). In particular there is no project search and no shell during a call. A Codex subscription still keeps its login inside the client's sandbox; see [issue #61](https://github.com/Andrameleck/MYRMIND/issues/61).
 
 ## Skills, profiles, quotas
 

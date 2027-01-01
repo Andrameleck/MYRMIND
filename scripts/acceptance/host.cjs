@@ -59,8 +59,11 @@ exports.run = async function () {
       console.log('acceptance: saving fake provider configuration')
       await ask({ op: 'config.save', config: { version: 1, permissions: 'project',
         orchestrator: { agent: 'fixture', mode: 'agent', modality: 'managed', routing: 'fixed', effort: 'low' },
-        providers: [{ id: 'local', type: 'openai', baseURL: `http://127.0.0.1:${process.env.ACCEPTANCE_PROVIDER_PORT}/v1` }],
-        models: [{ id: 'fixture', provider: 'local', model: 'fake-model', cost: 'free' }] } })
+        providers: [{ id: 'local', type: 'openai', baseURL: `http://127.0.0.1:${process.env.ACCEPTANCE_PROVIDER_PORT}/v1` },
+          // A Claude subscription configured by an earlier version (closed, #61), and an Anthropic API access: fake, never called.
+          { id: 'old-sub', type: 'claude', configDir: d('fake-claude-login') },
+          { id: 'claude-api', type: 'openai', api: 'anthropic-messages', baseURL: 'http://127.0.0.1:9', apiKeyEnv: 'ACCEPTANCE_NO_KEY' }],
+        models: [{ id: 'fixture', provider: 'local', model: 'fake-model', cost: 'free' }, { id: 'old-sub-model', provider: 'old-sub', model: 'fake-claude' }] } })
     }
     console.log('acceptance: activating installed target')
     await ext.activate()
@@ -139,6 +142,16 @@ exports.run = async function () {
       assert.equal(vscode.workspace.getConfiguration('myrmind').get('node'), process.env.ACCEPTANCE_NODE)
       await frame.evaluate(() => document.querySelector('[data-tab=settings]').click())
       await until(() => frame.evaluate(() => document.querySelector('#settings')?.innerText.includes('fixture') && document.querySelector('#settings')?.innerText.includes('local')), 'saved provider and model readable in settings')
+      // The closed subscription is kept, refused and said so; the API access says it needs a key billed separately.
+      const kept = await ask({ op: 'config.get' })
+      assert.deepEqual(kept.skipped.map(s => s.id), ['old-sub-model'])
+      assert.ok(!kept.accesses.some(a => a.backend === 'claude'))
+      assert.equal((await ask({ op: 'quotas' })).find(q => q.id === 'old-sub').closed, true)
+      await until(() => frame.evaluate(() => {
+        for (const card of document.querySelectorAll('#providers details')) card.open = true
+        const text = document.querySelector('#providers').innerText
+        return text.includes('Claude through a subscription is not available') && text.includes('billed separately from a Claude subscription. This configuration') && text.includes('Claude through the API needs an Anthropic API key')
+      }), 'the closed subscription and the API billing are said in settings')
       checks.settingsAfterReload = true
       console.log('acceptance: result, history and settings readable after complete VS Code restart')
     }

@@ -4,6 +4,12 @@ MYRMIND is an experimental project maintained by one person. This page says how 
 
 ## Known limit on credentials (issue #61)
 
+**From 0.6.15**, access through a Claude subscription is not offered: MYRMIND no longer starts Claude Code, nor lends it a
+login. Also from 0.6.15, and provisionally,
+Codex runs in Managed only. Its login file is still mounted in the client's sandbox, and Managed has not been checked
+with a real call. What follows applies to earlier versions. Claude through an API key runs no client
+and no tool.
+
 **Versions and levels concerned.** MYRMIND can run Claude Code or Codex with their own tools. In version **0.6.0** (the one distributed through the Marketplace at the time of writing) the permission levels are named *Project only*, *Approve for me* and *Full access*; from **0.6.1** (not yet published) they are named *Managed access*, *Hybrid access allowed* and *Native access allowed*. The stored identifiers are the same. The levels that let a client use its own tools are *Approve for me* / *Full access* (0.6.0) and *Hybrid access allowed* / *Native access allowed* (0.6.1). Only version 0.6.0 was used in the experiments; nothing is said about other versions.
 
 **What was observed.** In tests with a stand-in client and **synthetic** secrets, a tool started by the client could read and modify the client's login file and read its environment. Real, **unauthenticated** Claude Code and Codex clients were also seen trying to reach the network and reading their login file when asked for their status.

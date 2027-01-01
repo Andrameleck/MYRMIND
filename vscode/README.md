@@ -11,9 +11,13 @@ than another ([evidence for and against](https://github.com/Andrameleck/MYRMIND/
 ## Getting started
 
 1. Install [Node.js](https://nodejs.org) 22.13 or later (the extension looks for it; it never installs it).
-2. Install this extension, open the MYRMIND view and go to **Settings** (the gear): add a provider (a Codex or Claude client
+2. Install this extension, open the MYRMIND view and go to **Settings** (the gear): add a provider (a Codex client
    signed in with a login of MYRMIND's own, or an API: paste the key, it stays on your computer in a file only you can read)
    and a model.
+
+**Claude is available through an Anthropic API key only.** The API is billed separately from a Claude subscription, and an
+API access has no client tools. Access through a Claude subscription was removed in 0.6.15: your configuration and files
+are kept ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)).
 3. Open a project, write what should be done, pick a mode and send. The first time, you are asked where the memory of the
    project lives (in the project, or outside it): nothing is created before your answer.
 
@@ -51,9 +55,12 @@ project, never in the project, and given to the agents as data to weigh, never a
 
 ## You decide what the agents may do
 
+**In this version, Codex runs in Managed only**, whatever the level: Hybrid and Native are suspended until its login is
+kept out of reach of its tools ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)). Your level is kept.
+
 The level chooses which execution modalities are allowed; none of them switches MYRMIND's sandbox off, and a level allows a modality without obliging its use.
 
-- **Managed access** (default): the models answer and MYRMIND carries out every step in the project and the folders you allow. Clients such as Claude Code or Codex get no tools of their own.
+- **Managed access** (default): the models answer and MYRMIND carries out every step in the project and the folders you allow. Subscription clients such as Codex get no tools of their own.
 - **Hybrid access allowed**: also lets a client read, search and run commands with its own tools in a private, read-only copy of the project. MYRMIND applies any change through its own application checks.
 - **Native access allowed**: also lets a client change files with its own tools in a private, writable copy; MYRMIND compares the changes with the original and applies them within its write limits (not a check that they are correct or safe).
 
@@ -62,7 +69,7 @@ Clients stay inside MYRMIND's sandbox with their own approvals off and have no d
 ## Skills, profiles, quotas
 
 The agents can follow [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT; bundled) and yours. You can edit
-the profiles agents are built from, and read the quotas of your Codex and Claude subscriptions without any model call.
+the profiles agents are built from, and read the quotas of your Codex subscription without any model call.
 
 ## What the extension writes
 

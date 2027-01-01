@@ -8,7 +8,7 @@
       "modalities": [
         "managed"
       ],
-      "description": "Models answer and MYRMIND carries out every step, changing only the open project and the folders you allow. Clients such as Claude Code or Codex get no tools of their own. This is the most restrictive choice of execution modality, not a general guarantee of safety.",
+      "description": "Models answer and MYRMIND carries out every step, changing only the open project and the folders you allow. Subscription clients such as Codex get no tools of their own. This is the most restrictive choice of execution modality, not a general guarantee of safety.",
       "consent": null
     },
     {
@@ -18,8 +18,8 @@
         "managed",
         "hybrid"
       ],
-      "description": "Also allows the hybrid execution modality: a Claude or Codex client may read, search and run commands with its own tools in a private, read-only copy of the project. It cannot change your project; MYRMIND applies changes through its own application checks. The client's own approval prompts are off inside MYRMIND's sandbox (MYRMIND's approval setting is separate). The copy is not a full isolation: the client keeps its authorised channel to its provider.",
-      "consent": "Allow the hybrid execution modality? Clients of your subscriptions could then read, search and run commands with their own tools in a private, read-only copy of the project. Changes still go through MYRMIND's application checks. The copy is not a full isolation: the client keeps its authorised channel to its provider."
+      "description": "Also allows the hybrid execution modality: a Codex client may read, search and run commands with its own tools in a private, read-only copy of the project. It cannot change your project; MYRMIND applies changes through its own application checks. The client's own approval prompts are off inside MYRMIND's sandbox (MYRMIND's approval setting is separate). The copy is not a full isolation: the client keeps its authorised channel to its provider. Suspended in this version for subscription clients: Codex runs in Managed only until its login is kept out of reach of its tools (issue #61).",
+      "consent": "Allow the hybrid execution modality? Clients of your subscriptions could then read, search and run commands with their own tools in a private, read-only copy of the project. Changes still go through MYRMIND's application checks. The copy is not a full isolation: the client keeps its authorised channel to its provider. Suspended in this version for subscription clients: Codex runs in Managed only until its login is kept out of reach of its tools (issue #61)."
     },
     {
       "id": "full",
@@ -29,8 +29,8 @@
         "hybrid",
         "native"
       ],
-      "description": "Also allows the native execution modality: a client may change files, with its own tools, in a private, writable copy of the project. MYRMIND compares the changes with the original and applies them within its write limits; this is not a check that they are correct or safe, which your project's tests may or may not cover. Clients stay inside MYRMIND's sandbox, with their own approvals off; they have no direct access to the external network, but data can still travel through the authorised channel to the provider. A level allows modalities; it does not oblige their use.",
-      "consent": "Allow the native execution modality? Clients of your subscriptions could then change files with their own tools in a private, writable copy of the project. MYRMIND compares and applies the changes within its write limits (this is not a check of their quality or safety). Clients stay in MYRMIND's sandbox with their own approvals off, and keep their authorised channel to the provider. A level allows modalities; it does not oblige their use."
+      "description": "Also allows the native execution modality: a client may change files, with its own tools, in a private, writable copy of the project. MYRMIND compares the changes with the original and applies them within its write limits; this is not a check that they are correct or safe, which your project's tests may or may not cover. Clients stay inside MYRMIND's sandbox, with their own approvals off; they have no direct access to the external network, but data can still travel through the authorised channel to the provider. A level allows modalities; it does not oblige their use. Suspended in this version for subscription clients: Codex runs in Managed only until its login is kept out of reach of its tools (issue #61).",
+      "consent": "Allow the native execution modality? Clients of your subscriptions could then change files with their own tools in a private, writable copy of the project. MYRMIND compares and applies the changes within its write limits (this is not a check of their quality or safety). Clients stay in MYRMIND's sandbox with their own approvals off, and keep their authorised channel to the provider. A level allows modalities; it does not oblige their use. Suspended in this version for subscription clients: Codex runs in Managed only until its login is kept out of reach of its tools (issue #61)."
     }
   ],
   "modalities": {

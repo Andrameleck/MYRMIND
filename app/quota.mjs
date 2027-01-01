@@ -1,12 +1,12 @@
 // Plan limits of the subscription accounts, asked to the official clients: no model call, no token read, no value of a login.
 // What comes back is a list of windows (label, percent used, reset time), or the reason there is none.
+import { CLAUDE_SUBSCRIPTION_CLOSED } from '../adapters/claude-access.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
 const CLIENTS = {
-  claude: { name: 'Claude Code', command: 'claude', install: 'npm install -g @anthropic-ai/claude-code' },
   codex: { name: 'Codex', command: 'codex', install: 'npm install -g @openai/codex' },
 }
 const runnable = file => { try { accessSync(file, constants.X_OK); return statSync(file).isFile() } catch { return false } }
@@ -14,27 +14,6 @@ const runnable = file => { try { accessSync(file, constants.X_OK); return statSy
 export const findClient = type => { const c = CLIENTS[type]; return c ? (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(d => join(d, c.command)).find(runnable) ?? null : null }
 export const clientStatus = () => Object.fromEntries(Object.entries(CLIENTS).map(([type, c]) => [type, { name: c.name, install: c.install, found: !!findClient(type) }]))
 const expand = p => String(p).replace(/^~(?=[\\/]|$)/, homedir())
-
-function claude(file, dir) {
-  return new Promise(resolve => {
-    const child = execFile(file, ['-p', '/usage', '--output-format', 'json', '--safe-mode', '--no-session-persistence'], { env: { ...process.env, CLAUDE_CONFIG_DIR: dir }, timeout: 60000, cwd: tmpdir() }, (error, out) => {
-      try {
-        const parsed = JSON.parse(out)
-        const text = (Array.isArray(parsed) ? parsed.filter(e => e.type === 'result').at(-1) : parsed).result
-        const windows = [...text.matchAll(/^Current (.+?): (\d+)% used(?: · (?!resets )[^·\n]+)*(?: · resets (.+))?$/gm)]
-          .map(m => ({ label: m[1] === 'session' ? '5 h' : m[1] === 'week (all models)' ? 'week' : m[1], used: Number(m[2]), resets: m[3] || '' }))
-        if (windows.length) return resolve({ windows })
-      } catch {}
-      // No figure to read (just after a reset): only the account itself says whether it is signed in.
-      execFile(file, ['auth', 'status'], { env: { ...process.env, CLAUDE_CONFIG_DIR: dir }, timeout: 30000, cwd: tmpdir() }, (failed, status) => {
-        let loggedIn
-        try { loggedIn = JSON.parse(status).loggedIn } catch {}
-        resolve(loggedIn === false ? { error: 'not signed in', signedOut: true } : loggedIn === true ? { windows: [] } : { error: error ? 'the client failed' : 'unreadable answer' })
-      })
-    })
-    child.stdin?.end()
-  })
-}
 
 /** One request to the app server of the Codex client: { result } or { error }. */
 export function codexCall(file, dir, method, params = {}) {
@@ -77,10 +56,11 @@ async function codex(file, dir) {
 export async function quotas(providers) {
   return Promise.all(providers.map(async p => {
     if (p.type === 'openai') return { id: p.id, api: true, local: p.baseURL }
+    if (p.type === 'claude') return { id: p.id, closed: true, error: CLAUDE_SUBSCRIPTION_CLOSED }   // its client is not even started
     const file = findClient(p.type)
     if (!file) return { id: p.id, error: `${CLIENTS[p.type]?.name ?? p.type} client not installed: ${CLIENTS[p.type]?.install ?? ''}` }
     const dir = expand(p.configDir ?? '')
     if (!existsSync(dir)) return { id: p.id, error: 'not signed in', signedOut: true }
-    return { id: p.id, ...(await (p.type === 'claude' ? claude(file, dir) : codex(file, dir))) }
+    return { id: p.id, ...(await codex(file, dir)) }
   }))
 }

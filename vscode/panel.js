@@ -70,9 +70,9 @@ function create(context, { engine, memory }) {
           done: ['review', 'parked', 'done', 'accepted'].includes(t.state), error: ['failed', 'cancelled'].includes(t.state) })
       }
       for (const x of m.messages) messages.push({ who: 'agent', type: TYPES[x.intent] ?? 'INFO', author: name(x.from), to: x.to === 'user' ? 'you' : name(x.to), text: x.content, time: '', thread: x.thread, mission: m.mission })
-      const lines = m.tasks.map(t => `- **${t.id}** — ${t.state}${t.report ? `: ${String(t.report).split('\n')[0].slice(0, 300)}` : ''}`)
+      const lines = m.tasks.map(t => `- **${t.id}** — ${t.state}${t.blocked ? `: ${t.blocked}` : t.report ? `: ${String(t.report).split('\n')[0].slice(0, 300)}` : ''}`)
       if (m.approval?.state === 'waiting' && !m.status) messages.push({ who: 'orchestrator', text: planText(m.approval) })
-      if (m.status || m.tasks.some(t => t.report)) messages.push({ who: 'orchestrator', text: `${m.status ? `**${terminalLabel(m.status)}**\n\n` : ''}${lines.join('\n')}` })
+      if (m.status || m.tasks.some(t => t.report || t.blocked)) messages.push({ who: 'orchestrator', text: `${m.status ? `**${terminalLabel(m.status)}**\n\n` : ''}${lines.join('\n')}` })
       // Left open by the engine for inactivity: not finished, not running, resumable. Shown for every such mission; the action is offered for the latest one only, and never during a run.
       if (m.suspended && !m.status && m.mission !== runningMission) messages.push({ who: 'orchestrator', suspendedMission: m.mission, text: suspensionText(m.suspended), ...(complete && !running && !resumer.busy() && resumable(missions, { running: false }) === m.mission ? { action: resumeAction(c?.id, m.mission) } : {}) })
       if (!m.status) for (const t of m.tasks) {

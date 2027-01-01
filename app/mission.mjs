@@ -41,6 +41,7 @@ import { MODES } from '../strategies/rules.mjs'
 import { POLICIES } from '../strategies/index.mjs'
 import { createAgentAdapter } from '../adapters/agent.mjs'
 import { confined } from '../adapters/sandbox.mjs'
+import { missingOperations } from '../core/operations.mjs'
 import { openaiBackend } from '../adapters/backends/openai.mjs'
 import { codexBackend } from '../adapters/backends/codex.mjs'
 import { claudeBackend } from '../adapters/backends/claude.mjs'
@@ -109,6 +110,21 @@ function suspension(events, status) {
   return { cause, epochs, elapsedMs, residualRisk, reason }
 }
 
+const ASKED = { shell: 'run commands', search: 'search the project' }
+
+/** Why no access this mission recorded can take this task on, in words for the person, or null. Nothing is guessed: it is read from the task and the accesses. */
+function blockedBy(resources, task) {
+  if (!['ready', 'waiting'].includes(task.state) || !resources.length) return null
+  const need = task.requirements ?? {}
+  const usable = resources.filter(r => r.adapter !== 'claude' && (CODEX_TOOLS_OFFERED || r.adapter !== 'codex' || r.modality === 'managed'))
+  const why = !CODEX_TOOLS_OFFERED && resources.some(r => r.adapter === 'codex') ? ` ${CODEX_TOOLS_CLOSED}` : ''
+  if (!usable.length) return `No access this mission was started with can be used in this version. Your history and files are kept: send the request again in this conversation to start a new mission.${why}`
+  if (usable.some(r => (need.capabilities ?? []).every(c => r.capabilities.includes(c)) && !missingOperations(need.operations ?? [], r).length)) return null
+  const missing = [...new Set(usable.flatMap(r => missingOperations(need.operations ?? [], r)))]
+  if (!missing.length && !(need.capabilities ?? []).includes('tools')) return null
+  return `Blocked: this task needs to ${missing.map(o => ASKED[o] ?? o).join(' and ') || "use a client's own tools"}, which Managed does not offer. There MYRMIND reads the files the model names, writes within the task's limits and runs one check. Send a request that does not need it.${why}`
+}
+
 /** What a person needs to see of a mission, from the engine alone. */
 export function describe(workspace, mission, engine = open(workspace)) {
   const view = engine.view(mission)
@@ -124,7 +140,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
     // the person is not unfinished work.
     tasks: view.tasks.map(t => ({ id: t.id, title: t.title, state: t.state, revision: t.revision, producer: t.producer, writeSet: t.writeSet,
       delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: checksOf(t.result), internalValidation: validationOf(t), proof: proofOf(t, events), accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
-      report: t.result?.report ?? null, artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
+      report: t.result?.report ?? null, blocked: ['SUCCESS', 'CANCELLED'].includes(view.status) ? null : blockedBy(view.params.resources ?? [], t), artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),
     claims: engine.db.prepare('SELECT id, revision, kind, scope, status, text, conditions FROM claims WHERE mission = ? OR scope = ? ORDER BY seq').all(mission, 'project').map(c => ({
@@ -221,7 +237,7 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
   // A modality chosen by hand keeps only the accesses that offer it; 'auto' leaves the router to choose among them.
   if (modality !== 'auto') {
     accesses = accesses.filter(a => (a.modalities ?? ['managed']).includes(modality)).map(a => ({ ...a, modalities: [modality] }))
-    if (!accesses.length) throw new Error(!CODEX_TOOLS_OFFERED && codex.length ? CODEX_TOOLS_CLOSED : `no declared access offers the ${modality} modality`)
+    if (!accesses.length) throw new Error(!CODEX_TOOLS_OFFERED && codex.length ? `${CODEX_TOOLS_CLOSED} To go on, set the kind of access to Automatic or Managed.` : `no declared access offers the ${modality} modality`)
   }
   const backends = Object.fromEntries(accesses.map(a => {
     const make = BACKENDS[a.backend]

@@ -127,7 +127,7 @@ test('provisionally, a Codex subscription is offered in Managed only, whatever t
 
 test('a modality with tools chosen for a Codex access is refused with the reason', async () => {
   const access = { id: 'cx', backend: 'codex', model: 'm', loginDir: login, modalities: ['managed', 'hybrid', 'native'] }
-  for (const modality of ['hybrid', 'native']) await assert.rejects(runMission({ workspace: workspace(), mode: 'agent', objective: 'x', accesses: [access], modality }), { message: CODEX_TOOLS_CLOSED })
+  for (const modality of ['hybrid', 'native']) await assert.rejects(runMission({ workspace: workspace(), mode: 'agent', objective: 'x', accesses: [access], modality }), { message: `${CODEX_TOOLS_CLOSED} To go on, set the kind of access to Automatic or Managed.` })
 })
 
 test('a mission recorded with Codex tools goes on in Managed, and keeps what it recorded', async () => {
@@ -143,6 +143,36 @@ test('a mission recorded with Codex tools goes on in Managed, and keeps what it 
   assert.ok(asked.length, 'the Managed variant is asked')
   assert.deepEqual([...new Set(modalities)], ['managed'])
   assert.ok(warnings.some(w => w.includes(CODEX_TOOLS_CLOSED)))
+  const after = open(ws)
+  assert.deepEqual(after.view(mission).params.resources, resources)
+  after.close()
+})
+
+test('a mission that asks for a client tool says what blocks it, and nothing is said when it is not blocked', async () => {
+  let planned = false
+  const answer = () => {
+    const task = planned ? [] : [{ task: 't1', title: 'run a shell', writeSet: ['./'], deps: [], needs: ['shell'] }]
+    planned = true
+    return { files: [], tasks: task, directives: [], summary: 'done', note: 'done', verdict: 'pass', reasons: 'ok' }
+  }
+  const done = await runMission({ workspace: workspace(), mode: 'squad', objective: 'x', approval: 'never', accesses: [{ id: 'fk', backend: 'fake', model: 'm', modalities: ['managed'], answer }] })
+  assert.equal(done.status, 'BLOCKED')
+  const task = done.tasks.find(t => t.id === 't1')
+  assert.match(task.blocked, /needs to run commands, which Managed does not offer/)
+  assert.ok(!task.blocked.includes('Codex'), 'Codex is named only when the mission used it')
+})
+
+test('a mission recorded with Codex tools only says why it can not go on, and what to do', async () => {
+  const ws = workspace(), mission = 'armed-only'
+  const engine = open(ws)
+  const resources = expand(registryOf([{ id: 'cx', backend: 'codex', model: 'm', modalities: ['native'] }]))
+  assert.ok(engine.execute({ key: 'only:create', type: 'mission.create', mission, author: 'user', payload: { mode: 'agent', objective: 'x', criteria: [{ id: 'goal' }], budget: { tokens: 200000, maxActivations: 10, maxConcurrent: 1, maxModelCalls: 5 }, params: { resources, workspace: true, sessions: 'stateless' } } }).ok)
+  engine.close()
+  const asked = []
+  const done = await runMission({ workspace: ws, mission, accesses: [{ id: 'cx', backend: 'fake', model: 'm', modalities: ['managed'], answer: o => { asked.push(o); return { files: [] } } }] })
+  assert.equal(asked.length, 0, 'nothing is asked through an access with tools')
+  const blocked = done.tasks[0].blocked
+  assert.ok(blocked.includes('start a new mission') && blocked.includes(CODEX_TOOLS_CLOSED), blocked)
   const after = open(ws)
   assert.deepEqual(after.view(mission).params.resources, resources)
   after.close()

@@ -1,11 +1,10 @@
 # Publier sur le Marketplace
 
-**La publication est désactivée** (`.github/publication.json` : `"enabled": false`) : aucun envoi, ni automatique ni à la
-main. Aucun jeton n'est stocké : GitHub prouve son identité au Marketplace (Trusted Publishing, OIDC).
+**La publication est activée** (`.github/publication.json` : `"enabled": true`, `firstVersion: "0.6.16"`). Aucun jeton n'est stocké : GitHub prouve son identité au Marketplace (Trusted Publishing, OIDC).
 
 ## Ce qui déclenche quoi
 
-| Événement | Contrôles | Publication, une fois activée |
+| Événement | Contrôles | Publication |
 |---|---|---|
 | PR | oui (`test.yml`) | jamais |
 | Fusion dans `dev` ou `main`, version inchangée ou abaissée | oui (`publish.yml`) | jamais |
@@ -14,27 +13,22 @@ main. Aucun jeton n'est stocké : GitHub prouve son identité au Marketplace (Tr
 | Lancement à la main (`dev` ou `main`, version et commit nommés) | oui | seulement si demandée (`publish=true`) |
 
 `.github/publication.json` porte les deux réglages : `enabled` et `firstVersion`, la **première version éligible**,
-choisie explicitement (`null` : aucune publication automatique). Installer le workflow ne publie rien : la publication
-est désactivée, aucune version n'est choisie, et une version déjà présente n'est pas une nouvelle version.
+choisie explicitement (`null` : aucune publication automatique). L'activation ne publie rien à elle seule : une version
+déjà présente n'est pas une nouvelle version. Pour suspendre : `enabled: false`.
 
 La comparaison se fait avec l'état de la branche avant le push (un push peut porter plusieurs commits) ; si cet état est
 illisible, l'exécution échoue sans rien décider. La règle est dans `scripts/publication-plan.mjs`.
 
-## À régler une fois (par le propriétaire)
+## À régler avant le premier envoi (par le propriétaire)
 
 1. Sur <https://marketplace.visualstudio.com/manage>, éditeur `Andrameleck` → *Trusted Publishing* → *Create* :
    propriétaire `Andrameleck`, dépôt `MYRMIND`, workflow `publish.yml`, environnement `marketplace`.
-2. Sur GitHub, *Settings → Environments → New environment* `marketplace`, limité aux branches `dev` et `main`. Avec
-   *Required reviewers*, chaque publication attend en plus une approbation ; sans eux, la fusion suffit.
+2. Sur GitHub, *Settings → Environments → New environment* `marketplace`, **avant la première version éligible** :
+   *Required reviewers* (le propriétaire), *Prevent self-review* décoché, contournement par les administrateurs
+   décoché, déploiement limité aux branches `dev` et `main`. Chaque publication attend alors une approbation. Un
+   environnement absent est créé par GitHub **sans aucune protection**.
 3. `publish.yml` doit exister sur `main`, la branche par défaut, pour que GitHub propose son lancement à la main. Le
    déclenchement par push, lui, vaut sur toute branche qui porte le fichier.
-
-## Activer
-
-Après autorisation explicite, dans une PR : `enabled: true`, `firstVersion` (une version fonctionnelle nouvelle, non
-publiée, supérieure à celles déjà livrées), et le test qui vérifie la désactivation
-(`scripts/ci/test-publication.mjs`). La version qui porte l'activation n'est publiée que si elle est nouvelle et au
-moins égale à `firstVersion`.
 
 ## Publier à la main
 

@@ -45,10 +45,14 @@ assert.match(env.ACCEPTANCE_COMMIT, /^[0-9a-f]{40}$/, 'GITHUB_SHA must identify 
 writeFileSync(d('workspace/sum.sh'), 'echo $(( $1 - $2 ))\n')
 writeFileSync(d('profile/User/settings.json'), JSON.stringify({ 'telemetry.telemetryLevel': 'off', 'update.mode': 'none', 'extensions.autoUpdate': false,
   'extensions.autoCheckUpdates': false, 'workbench.enableExperiments': false, 'security.workspace.trust.enabled': false,
-  'myrmind.node': process.execPath, 'myrmind.approval': 'never' }))
+  'myrmind.node': process.execPath, 'myrmind.approval': 'never', 'window.dialogStyle': 'custom' }))
+writeFileSync(d('profile/User/keybindings.json'), JSON.stringify([{ key: 'ctrl+alt+m', command: 'myrmind.open' }]))
 writeFileSync(d('harness/package.json'), JSON.stringify({ name: 'myrmind-acceptance-driver', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.100.0' } }))
 const options = { version: '1.108.2', cachePath: d('vscode-download') }
 const profileArgs = [`--user-data-dir=${d('profile')}`, `--extensions-dir=${d('extensions')}`]
+// Without a display (a developer's headless Linux) the window is drawn nowhere.
+const screen = process.platform === 'linux' && !env.DISPLAY ? ['--ozone-platform=headless'] : []
+const freePort = async () => { const server = createServer(); await new Promise(r => server.listen(0, '127.0.0.1', r)); const { port } = server.address(); await new Promise(r => server.close(r)); return port }
 let provider
 const report = { platform: process.platform, version: env.ACCEPTANCE_VERSION, commit: env.ACCEPTANCE_COMMIT,
   sha256: createHash('sha256').update(readFileSync(vsix)).digest('hex'), status: 'failed', checks: {},
@@ -76,10 +80,7 @@ try {
   // This includes reloading the extension and webview, and leaves no in-memory state to pass the persistence checks.
   for (const phase of ['mission', 'reload']) {
     console.log(`acceptance phase: ${phase} (${process.platform}, VS Code ${options.version})`)
-    const server = createServer()
-    await new Promise(r => server.listen(0, '127.0.0.1', r))
-    const port = server.address().port
-    await new Promise(r => server.close(r))
+    const port = await freePort()
     let timedOut = false, forceTimer
     // Keep test-electron from process.exit() on forced SIGINT before our report/cleanup.
     const preserveCleanup = () => {}
@@ -98,7 +99,7 @@ try {
     try {
       await runTests({ vscodeExecutablePath, extensionDevelopmentPath: d('harness'), extensionTestsPath: join(repo, 'scripts/acceptance/host.cjs'),
         extensionTestsEnv: { ...env, ACCEPTANCE_PHASE: phase, ACCEPTANCE_CDP_PORT: String(port), ACCEPTANCE_DIAGNOSTICS: diagnostics },
-        launchArgs: [d('workspace'), ...profileArgs, '--new-window', '--disable-telemetry', '--disable-updates', '--skip-welcome', '--skip-release-notes',
+        launchArgs: [d('workspace'), ...profileArgs, ...screen, '--new-window', '--disable-telemetry', '--disable-updates', '--skip-welcome', '--skip-release-notes',
           '--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`, '--password-store=basic', '--use-inmemory-secretstorage',
           '--disable-extension=vscode.github-authentication', '--disable-extension=vscode.microsoft-authentication'] })
     } finally {
@@ -111,7 +112,18 @@ try {
     Object.assign(report.checks, phaseReport.checks)
     report.vscodeVersion = phaseReport.vscodeVersion
   }
-  for (const check of ['installation', 'activation', 'panel', 'embeddedEngine', 'managedMission', 'result', 'historyAfterReload', 'settingsAfterReload', 'confinement']) assert.equal(report.checks[check], true, `missing ${check}`)
+  // The permission dialog, in an ordinary window: the same profile, project and installed VSIX, the configuration set to "ask".
+  console.log('acceptance phase: confirm')
+  const config = JSON.parse(readFileSync(join(d('config'), 'config.json'), 'utf8'))
+  writeFileSync(join(d('config'), 'config.json'), JSON.stringify({ ...config, profile: 'confirm' }))
+  writeFileSync(d('workspace/sum.sh'), 'echo $(( $1 - $2 ))\n')
+  const port = await freePort()
+  await require(join(repo, 'scripts/acceptance/confirm.cjs')).confirm({ executable: vscodeExecutablePath, env, port, diagnostics, file: d('workspace/sum.sh'),
+    args: [d('workspace'), ...profileArgs, ...screen, '--new-window', '--no-sandbox', '--disable-gpu-sandbox', '--disable-telemetry', '--disable-updates', '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust',
+      '--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${port}`, '--password-store=basic', '--use-inmemory-secretstorage',
+      '--disable-extension=vscode.github-authentication', '--disable-extension=vscode.microsoft-authentication'] })
+  report.checks.confirmationDialog = true
+  for (const check of ['confirmationDialog', 'installation', 'activation', 'panel', 'embeddedEngine', 'managedMission', 'result', 'historyAfterReload', 'settingsAfterReload', 'confinement']) assert.equal(report.checks[check], true, `missing ${check}`)
   report.status = 'passed'
 } catch (error) {
   report.error = error.stack ?? String(error)

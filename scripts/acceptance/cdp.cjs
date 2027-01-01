@@ -33,6 +33,7 @@ async function connect(url) {
   await send('Runtime.enable')
   return { contexts, send, close: () => ws.close() }
 }
+exports.connect = connect
 exports.openWebview = async function (port) {
   const deadline = Date.now() + 60000
   let session, last

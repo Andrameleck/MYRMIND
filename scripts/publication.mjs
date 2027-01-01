@@ -18,7 +18,7 @@ const digest = path => createHash('sha256').update(readFileSync(path)).digest('h
 
 export const ACCEPTANCE_PLATFORMS = Object.freeze(['linux', 'win32', 'darwin'])
 export const ACCEPTANCE_CHECKS = Object.freeze([
-  'installation', 'activation', 'panel', 'embeddedEngine', 'managedMission',
+  'installation', 'activation', 'panel', 'embeddedEngine', 'managedMission', 'confirmationDialog',
   'result', 'historyAfterReload', 'settingsAfterReload', 'confinement'
 ])
 

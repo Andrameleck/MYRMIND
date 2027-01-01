@@ -12,12 +12,18 @@ in Git:
 
 ## Providers and models
 
-A **provider** is an account or a server: `codex` or `claude` (a subscription, through its client; give the account
+A **provider** is an account or a server: `codex` (a subscription, through its client; give the account
 folder, a login of MYRMIND's own), or `openai` (any server that speaks chat/completions: OpenAI, a compatible API, a local
 server). A **model** belongs to a provider; each declared model becomes an access the agents can use. A key typed in the
 form goes to `keys.env`; the configuration and the view only ever show its name. Four protocols are implemented for an API provider (`openai-completions`, `openai-responses`, `anthropic-messages`, `google-generative-ai`; the form of a provider offers the choice); an API call is text only, with no tool and no session resume. They are checked against stand-in servers, not against a real provider (see [capacites.md](capacites.md)).
 
+**Claude** is used through an API provider (`anthropic-messages`) with an Anthropic API key, billed separately from a
+Claude subscription; such an access has no client tools. A `claude` (subscription) provider from an earlier version is
+kept in the configuration but refused, and its quota is not asked (since 0.6.15, [#61](https://github.com/Andrameleck/MYRMIND/issues/61)).
+
 ## Permissions
+
+Provisional (0.6.15, #61): a Codex subscription runs in Managed only, whatever the level; the stored level is kept.
 
 `project` (default), `auto`, `full`: stored values, unchanged. They select the **execution modalities allowed**; they do not switch the sandbox off, and a level allows a modality without obliging its use. MYRMIND never goes beyond the level you choose nor raises it by itself:
 
@@ -46,7 +52,7 @@ included one with the same name. Every agent of every mode sees the list and can
 
 ## Quotas
 
-**Read the quotas** asks your Codex and Claude clients for the usage of the 5-hour and weekly windows, with no model call.
+**Read the quotas** asks your Codex client for the usage of the 5-hour and weekly windows, with no model call.
 An API is billed by use and has no gauge.
 
 ## Mission settings (VS Code settings, "MYRMIND")

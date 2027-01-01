@@ -1,8 +1,10 @@
+// NOT OFFERED: claudeBackend refuses (../claude-access.mjs, #61). The rest is kept for the day Anthropic approves it.
 // The Claude client on a subscription, inside its sandbox. Built from its documented options and tested with a stand-in
 // only: no real call has verified it yet.
 //   managed: no tool at all. native / hybrid: its tools, in a private copy of the project, inside our sandbox.
 import { existsSync, mkdirSync, mkdtempSync, rmSync, realpathSync } from 'node:fs'
 import { lend, giveBack } from '../login-loan.mjs'
+import { CLAUDE_SUBSCRIPTION_OFFERED, CLAUDE_SUBSCRIPTION_CLOSED } from '../claude-access.mjs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -25,6 +27,7 @@ export function claudeArgs({ model, effort, modality, schema, session }) {
 /** @param {{model: string, effort?: string, loginDir: string, binary?: string, homeDir?: string, test?: {upstream: (socket: string) => Promise<{close(): void}>}}} config
  *  loginDir: a CLAUDE_CONFIG_DIR. homeDir: where sessions are kept to be resumed. */
 export function claudeBackend({ model, effort, loginDir, binary, homeDir, test }) {
+  if (!CLAUDE_SUBSCRIPTION_OFFERED) throw new Error(CLAUDE_SUBSCRIPTION_CLOSED)
   if (!confined()) throw new Error('claude: this access needs the Linux sandbox (bubblewrap)')
   if (!test && !existsSync(join(loginDir, '.credentials.json'))) throw new Error(`claude: no login in ${loginDir}. Run: CLAUDE_CONFIG_DIR=${loginDir} claude auth login`)
   const found = binary ?? (process.env.PATH ?? '').split(':').map(d => join(d, 'claude')).find(existsSync)

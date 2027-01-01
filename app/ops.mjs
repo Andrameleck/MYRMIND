@@ -35,7 +35,7 @@ export async function operate(op, a = {}) {
     case 'models.list': return listModels(a.address, a.apiKeyEnv, a.api)
     case 'logins.legacy': return { copies: logins.legacyCopies() }
     case 'logins.setAside': return logins.setAside(String(a.id))
-    case 'logins.recover': return logins.recoverLoans(userconfig.accessesOf(userconfig.load() ?? EMPTY).accesses)
+    case 'logins.recover': return logins.recoverLoans(userconfig.claudeLogins(userconfig.load() ?? EMPTY))
     case 'backups.marked': return { backups: backups.marked(workspace) }
     case 'backups.delete': return backups.remove(workspace, String(a.mission), String(a.activation))
     case 'keys.save': keys.saveKey(String(a.name), String(a.value)); return { keys: keys.listKeys().map(k => k.name) }

@@ -70,9 +70,9 @@ function create(context, { engine, memory }) {
           done: ['review', 'parked', 'done', 'accepted'].includes(t.state), error: ['failed', 'cancelled'].includes(t.state) })
       }
       for (const x of m.messages) messages.push({ who: 'agent', type: TYPES[x.intent] ?? 'INFO', author: name(x.from), to: x.to === 'user' ? 'you' : name(x.to), text: x.content, time: '', thread: x.thread, mission: m.mission })
-      const lines = m.tasks.map(t => `- **${t.id}** — ${t.state}${t.report ? `: ${String(t.report).split('\n')[0].slice(0, 300)}` : ''}`)
+      const lines = m.tasks.map(t => `- **${t.id}** — ${t.state}${t.blocked ? `: ${t.blocked}` : t.report ? `: ${String(t.report).split('\n')[0].slice(0, 300)}` : ''}`)
       if (m.approval?.state === 'waiting' && !m.status) messages.push({ who: 'orchestrator', text: planText(m.approval) })
-      if (m.status || m.tasks.some(t => t.report)) messages.push({ who: 'orchestrator', text: `${m.status ? `**${terminalLabel(m.status)}**\n\n` : ''}${lines.join('\n')}` })
+      if (m.status || m.tasks.some(t => t.report || t.blocked)) messages.push({ who: 'orchestrator', text: `${m.status ? `**${terminalLabel(m.status)}**\n\n` : ''}${lines.join('\n')}` })
       // Left open by the engine for inactivity: not finished, not running, resumable. Shown for every such mission; the action is offered for the latest one only, and never during a run.
       if (m.suspended && !m.status && m.mission !== runningMission) messages.push({ who: 'orchestrator', suspendedMission: m.mission, text: suspensionText(m.suspended), ...(complete && !running && !resumer.busy() && resumable(missions, { running: false }) === m.mission ? { action: resumeAction(c?.id, m.mission) } : {}) })
       if (!m.status) for (const t of m.tasks) {
@@ -336,12 +336,12 @@ function create(context, { engine, memory }) {
     login: async m => {
       const cfg = (await ask({ op: 'config.get' })).config
       const p = (cfg.providers ?? []).find(x => x.id === m.id)
-      if (!p || !['codex', 'claude'].includes(p.type) || !p.configDir) return
+      if (!p || p.type !== 'codex' || !p.configDir) return   // no Claude sign-in: see adapters/claude-access.mjs
       const dir = p.configDir.replace(/^~(?=\/|$)/, require('os').homedir())
       const terminal = vscode.window.createTerminal(`MYRMIND: sign in ${p.id}`)
       terminal.show()
       // A login of MYRMIND's own: the folder is named for the client, never the everyday one unless it is the one you gave.
-      terminal.sendText(p.type === 'codex' ? `CODEX_HOME='${dir}' codex -c cli_auth_credentials_store='"file"' login` : `CLAUDE_CONFIG_DIR='${dir}' claude auth login`)
+      terminal.sendText(`CODEX_HOME='${dir}' codex -c cli_auth_credentials_store='"file"' login`)
     },
     quotas: async () => {
       loadingQuotas = true; await refresh()

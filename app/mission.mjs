@@ -41,9 +41,12 @@ import { MODES } from '../strategies/rules.mjs'
 import { POLICIES } from '../strategies/index.mjs'
 import { createAgentAdapter } from '../adapters/agent.mjs'
 import { confined } from '../adapters/sandbox.mjs'
+import { missingOperations } from '../core/operations.mjs'
 import { openaiBackend } from '../adapters/backends/openai.mjs'
 import { codexBackend } from '../adapters/backends/codex.mjs'
 import { claudeBackend } from '../adapters/backends/claude.mjs'
+import { CLAUDE_SUBSCRIPTION_CLOSED } from '../adapters/claude-access.mjs'
+import { CODEX_TOOLS_OFFERED, CODEX_TOOLS_CLOSED } from '../adapters/codex-access.mjs'
 import { fakeBackend } from '../adapters/backends/fake.mjs'
 import { keepSessions, redact, scrub } from '../core/secrets.mjs'
 import { JOURNAL_FORMAT } from '../core/events.mjs'
@@ -107,6 +110,21 @@ function suspension(events, status) {
   return { cause, epochs, elapsedMs, residualRisk, reason }
 }
 
+const ASKED = { shell: 'run commands', search: 'search the project' }
+
+/** Why no access this mission recorded can take this task on, in words for the person, or null. Nothing is guessed: it is read from the task and the accesses. */
+function blockedBy(resources, task) {
+  if (!['ready', 'waiting'].includes(task.state) || !resources.length) return null
+  const need = task.requirements ?? {}
+  const usable = resources.filter(r => r.adapter !== 'claude' && (CODEX_TOOLS_OFFERED || r.adapter !== 'codex' || r.modality === 'managed'))
+  const why = !CODEX_TOOLS_OFFERED && resources.some(r => r.adapter === 'codex') ? ` ${CODEX_TOOLS_CLOSED}` : ''
+  if (!usable.length) return `No access this mission was started with can be used in this version. Your history and files are kept: send the request again in this conversation to start a new mission.${why}`
+  if (usable.some(r => (need.capabilities ?? []).every(c => r.capabilities.includes(c)) && !missingOperations(need.operations ?? [], r).length)) return null
+  const missing = [...new Set(usable.flatMap(r => missingOperations(need.operations ?? [], r)))]
+  if (!missing.length && !(need.capabilities ?? []).includes('tools')) return null
+  return `Blocked: this task needs to ${missing.map(o => ASKED[o] ?? o).join(' and ') || "use a client's own tools"}, which Managed does not offer. There MYRMIND reads the files the model names, writes within the task's limits and runs one check. Send a request that does not need it.${why}`
+}
+
 /** What a person needs to see of a mission, from the engine alone. */
 export function describe(workspace, mission, engine = open(workspace)) {
   const view = engine.view(mission)
@@ -122,7 +140,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
     // the person is not unfinished work.
     tasks: view.tasks.map(t => ({ id: t.id, title: t.title, state: t.state, revision: t.revision, producer: t.producer, writeSet: t.writeSet,
       delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: checksOf(t.result), internalValidation: validationOf(t), proof: proofOf(t, events), accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
-      report: t.result?.report ?? null, artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
+      report: t.result?.report ?? null, blocked: ['SUCCESS', 'CANCELLED'].includes(view.status) ? null : blockedBy(view.params.resources ?? [], t), artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),
     claims: engine.db.prepare('SELECT id, revision, kind, scope, status, text, conditions FROM claims WHERE mission = ? OR scope = ? ORDER BY seq').all(mission, 'project').map(c => ({
@@ -202,10 +220,24 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
   approval = String(approval ?? /** @type {any} */ (project).approval ?? 'costly')
   if (!['costly', 'always', 'never'].includes(approval)) throw new Error('approval: costly, always or never')
   if (modality === 'auto' && project.modality) modality = project.modality
+  // A Claude subscription access is refused, however it was declared; the others go on without it (#61).
+  const closed = accesses.filter(a => a.backend === 'claude')
+  if (closed.length) {
+    accesses = accesses.filter(a => a.backend !== 'claude')
+    if (!accesses.length || (routing?.policy === 'fixed' && closed.some(a => a.id === routing.fixed))) throw new Error(CLAUDE_SUBSCRIPTION_CLOSED)
+    onEvent({ type: 'warning', text: `${closed.map(a => a.id).join(', ')}: ${CLAUDE_SUBSCRIPTION_CLOSED}` })
+  }
+  // A Codex access declared with tools runs in Managed, which is narrower than what was asked, never wider (#61, provisional).
+  const codex = accesses.filter(a => a.backend === 'codex')
+  if (!CODEX_TOOLS_OFFERED && codex.length) {
+    const narrowed = codex.filter(a => a.modalities?.some(m => m !== 'managed'))
+    accesses = accesses.map(a => narrowed.includes(a) ? { ...a, modalities: ['managed'] } : a)
+    if (narrowed.length) onEvent({ type: 'warning', text: `${narrowed.map(a => a.id).join(', ')}: ${CODEX_TOOLS_CLOSED}` })
+  }
   // A modality chosen by hand keeps only the accesses that offer it; 'auto' leaves the router to choose among them.
   if (modality !== 'auto') {
     accesses = accesses.filter(a => (a.modalities ?? ['managed']).includes(modality)).map(a => ({ ...a, modalities: [modality] }))
-    if (!accesses.length) throw new Error(`no declared access offers the ${modality} modality`)
+    if (!accesses.length) throw new Error(!CODEX_TOOLS_OFFERED && codex.length ? `${CODEX_TOOLS_CLOSED} To go on, set the kind of access to Automatic or Managed.` : `no declared access offers the ${modality} modality`)
   }
   const backends = Object.fromEntries(accesses.map(a => {
     const make = BACKENDS[a.backend]
@@ -244,6 +276,14 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
         writeFileSync(sessionFile, JSON.stringify(kept), { mode: 0o600 })
         chmodSync(sessionFile, 0o600) // the mode of writeFileSync does not change a file that already exists
       } })
+    // A mission begun with a Claude subscription still lists it: it is never chosen again, unless the same name is now another access.
+    const gone = (view().params.resources ?? []).filter(r => r.adapter === 'claude' && !backends[r.group ?? r.id])
+    for (const r of gone) adapter.state.exhausted.add(r.group ?? r.id)
+    if (gone.length) onEvent({ type: 'warning', text: `this mission was started with ${[...new Set(gone.map(r => r.group ?? r.id))].join(', ')}: ${CLAUDE_SUBSCRIPTION_CLOSED} If it can not go on, start a new mission.` })
+    // Nor is a Codex variant with tools that a mission recorded: its Managed variant goes on.
+    const armed = CODEX_TOOLS_OFFERED ? [] : (view().params.resources ?? []).filter(r => r.adapter === 'codex' && r.modality !== 'managed')
+    for (const r of armed) adapter.state.exhausted.add(r.id)
+    if (armed.length) onEvent({ type: 'warning', text: `this mission was started with Hybrid or Native: ${CODEX_TOOLS_CLOSED}` })
     // Calls left in flight by a previous run have no process any more.
     for (const a of view().inFlight()) must('engine', 'activation.finish', { activation: a.id, outcome: 'ended', usage: null })
 

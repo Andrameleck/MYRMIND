@@ -2,6 +2,14 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.15
+- **Claude par abonnement n'est plus proposé** (#61) : ni appel, ni connexion, ni quotas, y compris pour un fournisseur déjà configuré, un accès déclaré à la main ou une mission commencée avec lui. Claude reste disponible par **clé d'API Anthropic**, facturée séparément de l'abonnement, sans les outils du client.
+- **Codex par abonnement : Managed seul**, à titre provisoire (#61). Hybrid et Native reviendront quand son identifiant sera hors de portée de ses outils. Le niveau de permission choisi est conservé ; une mission existante continue en Managed.
+- Une mission qui demande un outil indisponible en Managed, ou dont aucun accès ne reste utilisable, le dit dans la conversation.
+- Rien n'est supprimé : configuration, dossier de connexion, sessions, historique et anciennes copies restent en place ; la copie laissée par un appel interrompu est toujours reprise.
+- Une mission commencée avec l'abonnement ne le choisit plus ; si elle ne peut pas continuer, en lancer une nouvelle.
+- Publication : flux automatique préparé et **désactivé** (#143). Aucun changement de schéma ; aucune migration.
+
 ## 0.6.14
 - Windows : une livraison `Managed` qui remplace un fichier existant ou crée un fichier dans un nouveau sous-dossier échouait (chemin Windows traité comme un chemin POSIX), avant toute modification du projet. La copie de l'original est de nouveau faite avant le remplacement. Défaut trouvé par la recette dans un vrai VS Code (#143).
 - Publication : les contrôles exigent désormais une recette du VSIX dans VS Code sur Linux, Windows et macOS. Publication toujours manuelle ; aucune publication automatique.

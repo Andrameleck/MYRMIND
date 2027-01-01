@@ -12,6 +12,7 @@ import { createAgentAdapter } from '../../adapters/agent.mjs'
 import { fakeBackend } from '../../adapters/backends/fake.mjs'
 import { codexBackend, codexArgs, VERIFIED } from '../../adapters/backends/codex.mjs'
 import { claudeArgs } from '../../adapters/backends/claude.mjs'
+import { CODEX_TOOLS_CLOSED } from '../../adapters/codex-access.mjs'
 import { clientArgs, run, confined } from '../../adapters/sandbox.mjs'
 import { fake } from '../../adapters/provider.mjs'
 import { expand } from '../../core/registry.mjs'
@@ -124,6 +125,13 @@ test('the workspace of a client is its copy: writable for a native client, read-
   assert.equal((await out(false)).trim(), 'DONE')
   assert.doesNotMatch(await out(true), /SEES_HOST/)
   listener.close()
+})
+
+test('provisionally, the Codex backend refuses a call with tools before it starts anything', { skip: !confined() }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'codex-closed-'))
+  const backend = codexBackend({ model: 'gpt-6.1-sol', loginDir: home, homeDir: join(home, 'client'), test: { upstream: 'http://127.0.0.1:9' } })
+  for (const modality of ['hybrid', 'native']) await assert.rejects(backend.ask({ prompt: 'p', schema: {}, modality }), { message: CODEX_TOOLS_CLOSED })
+  assert.equal(existsSync(join(home, 'client')), false)
 })
 
 test('the Codex client against a local provider: managed, no tool offered, session kept and resumed', { skip: !confined() || (() => { try { return execFileSync('codex', ['--version'], { encoding: 'utf8' }).trim() !== VERIFIED } catch { return true } })() }, async () => {

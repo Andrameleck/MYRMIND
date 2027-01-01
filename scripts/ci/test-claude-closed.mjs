@@ -123,7 +123,6 @@ test('provisionally, a Codex subscription is offered in Managed only, whatever t
   assert.equal(codex.permissions, 'full')
   assertCodexModality('managed')
   for (const modality of ['hybrid', 'native']) assert.throws(() => assertCodexModality(modality), { message: CODEX_TOOLS_CLOSED })
-  assert.match(readFileSync(new URL('../../adapters/backends/codex.mjs', import.meta.url), 'utf8'), /async ask\([^\n]*\n\s*assertCodexModality\(modality\)/)
 })
 
 test('a modality with tools chosen for a Codex access is refused with the reason', async () => {

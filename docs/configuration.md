@@ -23,20 +23,19 @@ kept in the configuration but refused, and its quota is not asked (since 0.6.15,
 
 ## Permissions
 
-Provisional (0.6.15, #61): a Codex subscription runs in Managed only, whatever the level; the stored level is kept.
+MYRMIND carries out every step (the model asks, the engine acts). What it may do without asking is the **permission profile** of the conversation (#149), enforced by the engine at the moment it writes or runs:
 
-`project` (default), `auto`, `full`: stored values, unchanged. They select the **execution modalities allowed**; they do not switch the sandbox off, and a level allows a modality without obliging its use. MYRMIND never goes beyond the level you choose nor raises it by itself:
-
-| Level (stored) | Name shown | Modalities offered |
+| Profile (stored) | Name shown | What the engine allows |
 |---|---|---|
-| `project` | Managed access | managed: the model answers, MYRMIND carries out every step |
-| `auto` | Hybrid access allowed | managed, hybrid: a client uses its own tools in a private, read-only copy of the project |
-| `full` | Native access allowed | managed, hybrid, native: a client uses its own tools in a private, writable copy; the changes are compared with the original before they are applied |
+| `plan` | Plan | reading the named files and proposing; no write, no command |
+| `confirm` | Ask for confirmation | each write and each command after your agreement; no answer within ten minutes is a refusal |
+| `autonomous` | Autonomous in the project | writes within each task's limits and checks on a copy without network; asks for `.github`, `.vscode`, `.husky`, `.devcontainer`, `.envrc` |
 
-The names shown and their descriptions come from `vscode/permission-levels.json`. Hybrid and native need Linux with bubblewrap (`/usr/bin/bwrap`): elsewhere the clients of subscriptions are not run (by reading the code; not tested on Windows or macOS, not established for remote environments). The limit on credentials (#61) applies as soon as client tools are allowed (`auto` and `full`).
+A mission keeps as its ceiling the profile it started with; a resumption or a conversation made narrower only narrows it. A task's write set narrows it further, never widens it.
 
-An unknown level is treated as `project`. The earlier engine's levels were wider (`full` let a client act in the project
-itself); the equivalence here is deliberately stricter.
+The texts come from `vscode/permission-levels.json`. Without a `profile` in the configuration, it is read from the former level: `auto` and `full` give `autonomous`; `project`, no level, or `myrmind.approval: always` give `confirm`.
+
+The former level (`permissions`) and modality (`orchestrator.modality`, `myrmind.modality`, `modalities` of an access) are still read without error and kept, and no longer give a client any tool. A mission recorded in Hybrid or Native is taken up with the common tools; a task that needs a search or a shell says so and stays blocked.
 
 ## Instructions, minimal code, profiles
 

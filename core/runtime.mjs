@@ -21,13 +21,13 @@ const IDLE_SLICE_MS = 1000
 
 /**
  * @param {{engine: any, adapter: any, policy: any, mission: string, capabilities?: any,
- *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean, patience?: boolean, interrupted?: () => string | null, fingerprint?: ((path: string) => string | null) | null, unavailable?: () => Set<string>}} options
+ *          faults?: {afterRecord?(a: any): void, afterCall?(a: any): void}, maxSteps?: number, deadlineMs?: number, interactive?: boolean, patience?: boolean, interrupted?: () => string | null, fingerprint?: ((path: string) => string | null) | null, unavailable?: () => Set<string>, shape?: (r: any) => any}} options
  * unavailable: accesses (or single configurations) that have used up their quota during this run, or are closed; routing treats them as exhausted (never under a fixed policy, which has no fallback).
  * patience: use the wait a policy sizes for itself (issue #37). false keeps the historical wait of 40 turns, which the experimental references (scripts/ci/core/references.mjs) were recorded with.
  * interrupted: says why the caller wants the run to stop now (a pause, a stop), or null. drive then returns SUSPENDED (cause interrupted) at once and closes nothing: what to do with the mission is the caller's.
  * interactive: a person is there. A mission waiting for them is left open instead of being closed.
  */
-export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000, interactive = false, fingerprint = null, unavailable = () => new Set(), patience = true, interrupted = () => null }) {
+export function createRuntime({ engine, adapter, policy, mission, capabilities, faults = {}, maxSteps = 100000, deadlineMs = 3600000, interactive = false, fingerprint = null, unavailable = () => new Set(), shape = r => r, patience = true, interrupted = () => null }) {
   const run = (type, author, payload, key) => engine.execute({ key: key ?? `${mission}:${type}:${engine.lastSeq()}`, type, mission, author, payload })
   const view = () => engine.view(mission)
   /** The fingerprint of a cited file is what the engine reads, not what a model writes: a file it cannot read is not cited. */
@@ -194,7 +194,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
         busy[access] = (busy[access] ?? 0) + 1
       }
       const out = unavailable()
-      const seen = out.size ? { ...view(), params: { ...view().params, resources: view().params.resources.map(r => out.has(r.group ?? r.id) || out.has(r.id) ? { ...r, quotaUsed: 1 } : r) } } : view()
+      const seen = { ...view(), params: { ...view().params, resources: view().params.resources.map(shape).map(r => out.has(r.group ?? r.id) || out.has(r.id) ? { ...r, quotaUsed: 1 } : r) } }
       routing = decide(engine.db, /** @type {any} */ (seen), { task: request.task, agent: request.agent, estimate: request.estimate, busy })
       if (!routing.resource) {
         if (token !== null) run('task.release', 'engine', { task: request.task, token })
@@ -213,7 +213,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     }
     if (routing) run('routing.record', 'engine', { activation, ...routing }, `routing:${mission}:${activation}`)
     // The adapter receives the whole configuration: model, access and effort, not a name to guess from.
-    const call = { activation, ...request, configuration: view().params.resources?.find(r => r.id === request.model) ?? null, revision: task?.revision ?? null, scope: task?.requirements?.scope ?? 'task', producer: task?.producer ?? null, result: task?.result ?? null, domain: task?.domain, difficulty: task?.difficulty, deadlineMs: request.deadlineMs ?? deadlineMs }
+    const call = { activation, ...request, configuration: view().params.resources?.map(shape).find(r => r.id === request.model) ?? null, revision: task?.revision ?? null, scope: task?.requirements?.scope ?? 'task', producer: task?.producer ?? null, result: task?.result ?? null, domain: task?.domain, difficulty: task?.difficulty, deadlineMs: request.deadlineMs ?? deadlineMs }
     // Knowledge is looked up for every call to a model, in every mode, whether the model asks or not.
     if (MODEL_KINDS.includes(request.kind ?? 'cognitive') && view().params.wiki !== false) {
       const context = buildContext(engine.db, view(), { agent: request.agent, task: request.task })
@@ -282,7 +282,7 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
       // A ready task that no declared configuration can do is said so once, with every reason, instead of being asked for again and again.
       for (const task of view().tasks) {
         if (task.state !== 'ready' || !MODEL_KINDS.includes(task.kind) || !view().params.resources) continue
-        const placed = route(task.requirements ?? {}, view().params.resources, view().params.constraints)
+        const placed = route(task.requirements ?? {}, view().params.resources.map(shape), view().params.constraints)
         if (!placed.resource && placed.rejected.length) run('task.unplace', 'engine', { task: task.id, rejected: placed.rejected }, `unplace:${mission}:${task.id}:${task.revision}`)
       }
       {

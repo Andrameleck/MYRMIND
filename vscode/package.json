@@ -7,7 +7,7 @@
     "AI",
     "Other"
   ],
-  "version": "0.6.15",
+  "version": "0.6.16",
   "publisher": "Andrameleck",
   "preview": true,
   "license": "AGPL-3.0-only",
@@ -121,18 +121,6 @@
             }
           },
           "markdownDescription": "Optional: model accesses declared by hand, which take the place of those of the configuration (MYRMIND view → Settings). Leave empty to use the providers and models you configured there. A `claude` (subscription) access is refused: use an Anthropic API access, billed separately."
-        },
-        "myrmind.modality": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "managed",
-            "native",
-            "hybrid"
-          ],
-          "default": "auto",
-          "scope": "machine",
-          "markdownDescription": "How a model acts. `managed`: it only proposes, MYRMIND executes. `native`: the client's own tools, in a private, writable copy of the project inside MYRMIND's sandbox (changes compared with the original before they are applied). `hybrid`: the client's own tools in a private, read-only copy; MYRMIND applies any change. `auto`: the router chooses among what each access offers (`modalities` of an access)."
         },
         "myrmind.routing": {
           "type": "object",

@@ -41,6 +41,7 @@ test('a mission runs in its own process, waits for the decision and ends on it',
   assert.ok(!existsSync(join(workspace, '.myrmind')))
   assert.deepEqual(await ask({ op: 'list' }), [])
   assert.equal((await ask({ op: 'storage', action: 'authorise', args: { choice: 'project' } })).location.mode, 'project')
+  await ask({ op: 'config.save', config: { version: 1, orchestrator: {}, permissions: 'project', profile: 'autonomous', providers: [], models: [] } })
   const first = await ask({ op: 'run', mode: 'agent', objective: 'write note.txt', accesses })
   assert.equal(first.status, 'WAITING_USER', first.halted)
   assert.equal(readFileSync(join(workspace, 'note.txt'), 'utf8'), 'done\n')
@@ -100,7 +101,7 @@ test('the view: the extension activates, the page asks, and the engine answers (
     const state1 = last('state')
     assert.ok(state1, 'a state is sent')
     assert.equal(state1.folder, project)
-    assert.equal(state1.permissions, 'project')
+    assert.equal(state1.profile, 'confirm')
     assert.ok(state1.config.agents && state1.config.orchestrator, 'the page gets the configuration in the form it has always read')
     // nothing is created in the project, and nothing is imported, before the person answered about the memory
     assert.ok(!existsSync(join(project, '.myrmind')))
@@ -108,46 +109,27 @@ test('the view: the extension activates, the page asks, and the engine answers (
     const model1 = { id: 'm1', provider: 'local', model: 'tiny', cost: 'medium' }
     await send({ type: 'save', config: { version: 1, orchestrator: {}, permissions: 'project', providers: [provider1], models: [model1] } })
     assert.deepEqual(last('state').config.agents.map(a => a.id), ['m1'], 'the page sends its agents, the engine keeps the models')
-    // a wider level is not taken without the confirmation
+    // autonomy is not taken without the confirmation
     warnings.push(undefined)
-    await send({ type: 'permissions', level: 'auto' })
-    assert.equal(last('state').permissions, 'project')
-    assert.equal(shown.length, 1, 'raising to auto asked once')
-    assert.match(shown[0], /hybrid execution modality/); assert.match(shown[0], /read-only copy/); assert.match(shown[0], /issue #61/, 'the limit on credentials is told for auto')
-    assert.match(shown[0], /lower this level at any time/); assert.match(shown[0], /Linux with bubblewrap/); assert.match(shown[0], /no real credential/)
-    assert.deepEqual(last('state').levels.levels.map(l => l.id), ['project', 'auto', 'full'], 'the page receives the three levels with their texts')
-    assert.deepEqual(last('state').levels.levels.map(l => l.name), ['Managed access', 'Hybrid access allowed', 'Native access allowed'])
+    await send({ type: 'permissions', level: 'autonomous' })
+    assert.equal(last('state').profile, 'confirm', 'a refusal keeps the profile')
+    assert.equal(shown.length, 1)
+    assert.match(shown[0], /without asking/); assert.match(shown[0], /not a check/); assert.match(shown[0], /lower this at any time/)
+    assert.deepEqual(last('state').levels.profiles.map(l => l.id), ['plan', 'confirm', 'autonomous'], 'the page receives the three profiles with their texts')
     warnings.push('Allow')
-    await send({ type: 'permissions', level: 'auto' })
-    assert.equal(last('state').permissions, 'auto')
-    // from auto to full: asked again, with the native modality and the same limit
-    warnings.push(undefined)
-    await send({ type: 'permissions', level: 'full' })
-    assert.equal(last('state').permissions, 'auto', 'a refusal keeps the level')
-    assert.match(shown.at(-1), /native execution modality/); assert.match(shown.at(-1), /writable copy/); assert.match(shown.at(-1), /issue #61/); assert.match(shown.at(-1), /authorised channel/)
-    warnings.push('Allow')
-    await send({ type: 'permissions', level: 'full' })
-    assert.equal(last('state').permissions, 'full', 'the stored value is the unchanged identifier')
-    assert.equal(JSON.parse(readFileSync(join(home, 'cfg', 'config.json'), 'utf8')).permissions, 'full')
-    // full to auto: a narrower level, no dialog; auto to project likewise; then project straight to full asks, and a refusal keeps project
-    let asked = shown.length
-    await send({ type: 'permissions', level: 'auto' })
-    assert.equal(last('state').permissions, 'auto'); assert.equal(shown.length, asked, 'full to auto shows no dialog')
-    await send({ type: 'permissions', level: 'project' })
-    assert.equal(shown.length, asked)
-    warnings.push(undefined)
-    await send({ type: 'permissions', level: 'full' })
-    assert.equal(last('state').permissions, 'project', 'a refusal keeps the level'); assert.equal(shown.length, asked + 1, 'project to full asks')
-    assert.match(shown.at(-1), /native execution modality/)
-    asked = shown.length
-    await send({ type: 'permissions', level: 'project' })
-    assert.equal(last('state').permissions, 'project', 'a narrower level needs no confirmation')
-    assert.equal(shown.length, asked, 'lowering the level shows no dialog')
+    await send({ type: 'permissions', level: 'autonomous' })
+    assert.equal(last('state').profile, 'autonomous')
+    assert.equal(JSON.parse(readFileSync(join(home, 'cfg', 'config.json'), 'utf8')).profile, 'autonomous')
+    assert.equal(JSON.parse(readFileSync(join(home, 'cfg', 'config.json'), 'utf8')).permissions, 'project', 'the former level is kept')
+    const asked = shown.length
+    await send({ type: 'permissions', level: 'plan' })
+    assert.equal(last('state').profile, 'plan'); assert.equal(shown.length, asked, 'a narrower profile needs no confirmation')
+    warnings.push('Allow'); await send({ type: 'permissions', level: 'autonomous' })
     // the choice of the model, the routing and the kind of access are kept as the person chose them
     await send({ type: 'orchestrator', agent: 'm1', effort: 'low', mode: 'squad' })
-    await send({ type: 'execution', routing: 'fixed', modality: 'managed' })
+    await send({ type: 'execution', routing: 'fixed' })
     const o = last('state').config.orchestrator
-    assert.deepEqual([o.agent, o.mode, o.routing, o.modality], ['m1', 'squad', 'fixed', 'managed'])
+    assert.deepEqual([o.agent, o.mode, o.routing], ['m1', 'squad', 'fixed'])
     await send({ type: 'workers', workers: { m1: false } })
     assert.equal(last('state').config.agents[0].disabled, true)
     // #113: an option is shown at once (before it is saved), confirmed by the state that follows the save; the whole page is not rebuilt for it
@@ -161,15 +143,14 @@ test('the view: the extension activates, the page asks, and the engine answers (
       assert.equal(seen.find(m => m.type === 'saved').light, true, 'an option does not clear the page\'s model catalogues')
       assert.equal(last('state').config.orchestrator.lean, true)
       assert.equal(JSON.parse(readFileSync(join(home, 'cfg', 'config.json'), 'utf8')).orchestrator.lean, true, 'and it is stored')
-      // a permission level is never shown before it is saved (raised with consent, then lowered: no state shows the new level ahead of the save)
-      warnings.push('Allow'); await send({ type: 'permissions', level: 'auto' })
-      assert.equal(last('state').permissions, 'auto')
+      // a profile is never shown before it is saved
       const m2 = posted.length
-      await send({ type: 'permissions', level: 'project' })
+      await send({ type: 'permissions', level: 'confirm' })
       const after = posted.slice(m2)
       const saved2 = after.findIndex(m => m.type === 'saved')
-      const shownLow = after.findIndex(m => m.type === 'state' && m.permissions === 'project')
-      assert.ok(saved2 >= 0 && shownLow > saved2, `the level appears once saved: ${JSON.stringify(after.map(m => m.type + (m.permissions ? ':' + m.permissions : '')))}`)
+      const shownLow = after.findIndex(m => m.type === 'state' && m.profile === 'confirm')
+      assert.ok(saved2 >= 0 && shownLow > saved2, `the profile appears once saved: ${JSON.stringify(after.map(m => m.type + (m.profile ? ':' + m.profile : '')))}`)
+      warnings.push('Allow'); await send({ type: 'permissions', level: 'autonomous' })
     }
     await send({ type: 'storage', action: 'authorise', args: { choice: 'project' } })
     // a conversation, as the page reads it: what was asked, what came back, the request with its agents and consumption
@@ -181,7 +162,7 @@ test('the view: the extension activates, the page asks, and the engine answers (
     })
     await new Promise(done => srv.listen(0, '127.0.0.1', done))
     try {
-      await send({ type: 'save', config: { version: 1, orchestrator: {}, permissions: 'project', providers: [{ id: 'local', type: 'openai', baseURL: `http://127.0.0.1:${srv.address().port}/v1` }], models: [model1] } })
+      await send({ type: 'save', config: { version: 1, orchestrator: {}, permissions: 'project', profile: 'autonomous', providers: [{ id: 'local', type: 'openai', baseURL: `http://127.0.0.1:${srv.address().port}/v1` }], models: [model1] } })
       await send({ type: 'orchestrator', agent: '', effort: 'low', mode: 'agent' })
       await send({ type: 'send', text: 'write note.txt' })
       await running(() => !last('state').busy && last('state').session?.messages.length > 1)
@@ -239,6 +220,7 @@ test('a follow-up carries a reminder of the conversation, an attachment reaches 
   const ask = request => engineDoor.call(node, root, { workspace, ...request }).done
   const accesses = [{ id: 'local', backend: 'openai', model: 'tiny', baseURL: `http://127.0.0.1:${srv.address().port}/v1` }]
   await ask({ op: 'storage', action: 'authorise', args: { choice: 'project' } })
+  await ask({ op: 'config.save', config: { version: 1, orchestrator: {}, permissions: 'project', profile: 'autonomous', providers: [], models: [] } })
   const [att] = await ask({ op: 'attachments.save', files: [{ name: 'spec.txt', data: Buffer.from('The note must say done.').toString('base64') }] })
   const one = await ask({ op: 'run', mode: 'agent', objective: 'write note.txt', accesses, attach: [att.name] })
   assert.ok(prompts.some(p => p.includes('Attached by the user') && p.includes('The note must say done.')), 'the attachment is in the prompt, as data')

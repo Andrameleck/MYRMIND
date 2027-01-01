@@ -26,7 +26,7 @@ export async function operate(op, a = {}) {
     case 'config.get': {
       const config = userconfig.load() ?? EMPTY
       const { accesses, skipped } = userconfig.accessesOf(config)
-      return { config, exists: !!userconfig.load(), accesses: accesses.map(x => ({ id: x.id, backend: x.backend, model: x.model, modalities: x.modalities ?? ['managed'] })), skipped,
+      return { config, profile: userconfig.profileOf(config, a.approval), exists: !!userconfig.load(), accesses: accesses.map(x => ({ id: x.id, backend: x.backend, model: x.model, modalities: x.modalities ?? ['managed'] })), skipped,
         keys: keys.listKeys().map(k => k.name), clients: quota.clientStatus(), skills: skills.count(), permissions: userconfig.PERMISSIONS, modalities: userconfig.MODALITIES }
     }
     case 'config.save': userconfig.save(a.config); return operate('config.get')
@@ -69,6 +69,7 @@ export async function operate(op, a = {}) {
       const engine = open(workspace)
       try { return { ids, missions: ids.map(m => { try { return describe(workspace, m, engine) } catch { return null } }).filter(Boolean) } } finally { engine.close() }
     }
+    case 'conversations.profile': conversations.setProfile(workspace, String(a.id), String(a.profile)); return conversations.list(workspace)
     case 'conversations.rename': conversations.rename(workspace, String(a.id), a.title); return conversations.list(workspace)
     case 'conversations.archive': conversations.archive(workspace, String(a.id), a.value !== false); return conversations.list(workspace)
     case 'conversations.forget': conversations.forget(workspace, String(a.id)); return conversations.list(workspace)

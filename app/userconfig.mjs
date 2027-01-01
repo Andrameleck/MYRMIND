@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFil
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { storeTyped, userDir } from './keys.mjs'
+import { PROFILES } from '../core/autonomy.mjs'
 
 export const VERSION = 1
 export const TYPES = ['claude', 'codex', 'openai']
@@ -16,6 +17,14 @@ export const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ult
 export const MODES = ['agent', 'subagents', 'squad', 'hive']
 export const PERMISSIONS = ['project', 'auto', 'full']
 export const COSTS = ['free', 'low', 'medium', 'high']
+/** What MYRMIND may do without asking (#149). Chosen by the person; else read from what they had, never wider than it was:
+ *  `auto` and `full` were asked for with consent and MYRMIND already wrote and checked without asking; `project`, the default, and
+ *  a plan always to approve become "ask". */
+export function profileOf(config, approval) {
+  if (PROFILES.includes(config?.profile)) return { profile: /** @type {import('../core/autonomy.mjs').Profile} */ (config.profile), derived: false }
+  const wide = ['auto', 'full'].includes(config?.permissions) && approval !== 'always'
+  return { profile: /** @type {import('../core/autonomy.mjs').Profile} */ (wide ? 'autonomous' : 'confirm'), derived: true }
+}
 /** What each old permission level allows now: never wider than before (see docs/matrice-parite.md). Unknown: managed only. */
 export const MODALITIES = { project: ['managed'], auto: ['managed', 'hybrid'], full: ['managed', 'hybrid', 'native'] }
 export const modalitiesOf = level => MODALITIES[/** @type {keyof typeof MODALITIES} */ (level)] ?? ['managed']
@@ -37,6 +46,7 @@ export function validate(config) {
   if (o.modality !== undefined && !['auto', 'managed', 'hybrid', 'native'].includes(o.modality)) throw new Error('modality: auto, managed, hybrid or native')
   if (o.lean !== undefined && typeof o.lean !== 'boolean') throw new Error('lean: true or false')
   if (o.policy !== undefined && (typeof o.policy !== 'string' || o.policy.length > 6000)) throw new Error('policy: a text of at most 6000 characters')
+  if (config.profile !== undefined && !PROFILES.includes(config.profile)) throw new Error(`profile: ${PROFILES.join(', ')}`)
   if (config.permissions !== undefined && !PERMISSIONS.includes(config.permissions)) throw new Error(`permissions: ${PERMISSIONS.join(', ')}`)
   const unique = (id, seen) => {
     if (!/^[a-z][a-z0-9-]{1,30}$/.test(String(id))) throw new Error(`invalid identifier: "${id}" (lowercase, digits, dashes)`)

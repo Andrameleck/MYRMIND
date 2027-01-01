@@ -84,7 +84,7 @@ test('the router offers tools only to what asks for them, and a mission can run 
   assert.deepEqual(route({ kind: 'cognitive', capabilities: ['tools'], rights: ['write_paths'] }, expand({ ...registry, accesses: [registry.accesses[1]] })).resource, 'rich.native')
   if (!confined()) return
   const dir = project()
-  const done = await runMission({ workspace: dir, mode: 'agent', objective: 'make sum.sh add', test: '[ "$(sh sum.sh 2 3)" = 5 ]',
+  const done = await runMission({ unified: false, workspace: dir, mode: 'agent', objective: 'make sum.sh add', test: '[ "$(sh sum.sh 2 3)" = 5 ]',
     accesses: [{ id: 'rich', backend: 'fake', model: 'm', modalities: ['native'], answer: o => { writeFileSync(join(o.workdir, 'sum.sh'), 'echo $(( $1 + $2 ))\n'); return empty } }] })
   assert.equal(done.status, 'SUCCESS', `${done.halted} ${JSON.stringify(done.tasks)}`)
 })

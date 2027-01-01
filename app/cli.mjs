@@ -3,15 +3,16 @@
 //   {"op":"run","workspace":…,"mode":…,"objective":…,"accesses":[…],"test":…,"budget":…}     (or "mission" to take one up again)
 //   {"op":"decide","workspace":…,"mission":…,"decision":{"action":"accept","task":…,"note":…}}
 //   {"op":"list"|"show","workspace":…,"mission":…}
-import { runMission, decide, describe, missions } from './mission.mjs'
+import { runMission, answerPermission, decide, describe, missions } from './mission.mjs'
 import { storageAction } from './service.mjs'
 import { operate } from './ops.mjs'
 import { loadKeys } from './keys.mjs'
-import { load as loadConfig, accessesOf } from './userconfig.mjs'
+import { load as loadConfig, accessesOf, profileOf } from './userconfig.mjs'
 import * as conversations from './conversations.mjs'
 import * as attachments from './attachments.mjs'
 import { hold } from './activity.mjs'
 import { locate } from './storage.mjs'
+import { narrowest } from '../core/autonomy.mjs'
 
 const say = value => process.stdout.write(`${JSON.stringify(value)}\n`)
 
@@ -45,8 +46,12 @@ async function run(request) {
   }
   const mission = request.mission ?? `m${Date.now().toString(36)}`
   const onEvent = e => { const t = told(e); if (t) say(t) }
-  if (request.mission === undefined) say({ type: 'started', mission, conversation: conversations.record(workspace, { conversation, mission, title: request.objective }) })
-  return runMission({ ...request, accesses, mission, objective, signal: abort.signal, onEvent })
+  // The permission profile is the conversation's, whatever model answers; the caller may only narrow it (#149).
+  const known = conversation ?? conversations.list(workspace).find(c => c.missions.includes(mission))?.id ?? null
+  const mine = profileOf(loadConfig(), request.approval).profile
+  const current = () => narrowest((known && conversations.get(workspace, known)?.profile) || profileOf(loadConfig(), request.approval).profile, request.profile)
+  if (request.mission === undefined) say({ type: 'started', mission, conversation: conversations.record(workspace, { conversation, mission, title: request.objective, profile: mine }) })
+  return runMission({ ...request, accesses, mission, objective, profile: current(), current, unified: true, answerIn: request.canAsk === true ? 600000 : 0, signal: abort.signal, onEvent })
 }
 
 let input = ''
@@ -67,6 +72,7 @@ try {
   if (data) hold(data.dir)
   const result = op === 'run' ? await run(request)
     : op === 'decide' ? decide(workspace, request.mission, request.decision)
+      : op === 'permit' ? answerPermission(workspace, request.mission, request.id, request.allow)
       : op === 'show' ? describe(workspace, request.mission)
         : op === 'list' ? missions(workspace).map(r => ({ ...r }))
           : op === 'storage' ? storageAction(workspace, request.action ?? 'status', request.args)

@@ -111,11 +111,12 @@ const LOST = /no conversation found|no rollout found|session .*(not found|expire
 
 /**
  * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string, backupRisk?: {dir: string}|null,
- *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, exec?: typeof run, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(query?: string): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null, fallback?: boolean}} options
+ *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, exec?: typeof run, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(query?: string): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null, fallback?: boolean, permit?: (action: {kind: 'write', files: string[]} | {kind: 'command', command: string}) => Promise<string | null>}} options
  *  fallback: when an access has used up its quota, the others (the ones the user declared and the routing policy allows) may take over; else the mission stops.
  *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
+ *  permit: asked at the moment of writing or of running a command (#149): null to go on, else why not.
  */
-export function createAgentAdapter({ workspace, backends, test = null, backup, backupRisk = null, record = () => {}, onEvent = () => {}, exec = run, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null, fallback = false }) {
+export function createAgentAdapter({ workspace, backends, test = null, backup, backupRisk = null, record = () => {}, onEvent = () => {}, exec = run, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null, fallback = false, permit = async () => null }) {
   const running = new Map()
   const ended = new Set()
   const finished = []
@@ -156,6 +157,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
 
   async function tests(label, command = String(test)) {
     if (holdsSecret(command)) throw Object.assign(new Error('refused: a secret in the command; it was not run'), { refused: true })
+    const denied = await permit({ kind: 'command', command })
+    if (denied) throw Object.assign(new Error(`not run: ${denied}`), { refused: true, denied })
     const copy = mkdtempSync(join(tmpdir(), 'myrmind-tests-'))
     const startedAt = Date.now()
     try {
@@ -472,6 +475,21 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
       }
     }
     if (copy) rmSync(copy, { recursive: true, force: true })
+    // Asked when the write is about to happen, whatever was agreed or proposed before; what is not allowed stays a proposal.
+    const onDisk = f => existsSync(join(workspace, f.path)) ? readFileSync(join(workspace, f.path), 'utf8') : null
+    const changed = proposal.filter(f => onDisk(f) !== f.content)
+    const inside = changed.length && !changed.some(f => refused(workspace, f.path, call.writeSet))
+    const asked = inside ? changed.map(onDisk) : []
+    let denied = inside ? await permit({ kind: 'write', files: changed.map(f => f.path) }) : null
+    // What was agreed to is a change of the files as they were: one edited while the question waited is not written over.
+    if (inside && !denied && changed.some((f, i) => onDisk(f) !== asked[i])) denied = 'the files changed while the question was waiting'
+    if (denied) {
+      record(`${call.activation}-proposal.json`, JSON.stringify(changed, null, 1))
+      onEvent({ type: 'warning', text: `not applied (${changed.map(f => f.path).join(', ')}): ${denied}` })
+      const report = `Proposed, not applied (${denied}): ${changed.map(f => f.path).join(', ')}.\n${String(answer.summary ?? '')}`.slice(0, 2000)
+      return { status: 'ok', usage, output: { artifacts: [`report:${call.activation}`], fingerprint: JSON.stringify(changed), report, claims: [], discovered: planned } }
+    }
+    if (abort.signal.aborted) return { status: 'error', usage, why: 'cancelled' }
     const done = apply(call, proposal)
     if (!done.changes) return { status: 'error', usage, why: `refused to write: ${done.bad}` }
     const delivery = [...new Set([...touched.get(call.task) ?? [], ...done.changes.created, ...done.changes.modified])]
@@ -495,7 +513,10 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
           // A technical failure of the check (the sandbox, the copy): no result of any test, and it is not hidden. The reason is scrubbed by the engine.
           operations.push({ operation: 'check', outcome: 'failed', source: 'author', reason: `the check could not be carried out: ${String(error?.message ?? error).slice(0, 200)}` })
         }
-        if (/** @type {any} */ (error)?.refused) {
+        if (/** @type {any} */ (error)?.denied) {
+          onEvent({ type: 'warning', text: `the check was not run: ${/** @type {any} */ (error).denied}` })
+          operations.push({ operation: 'check', outcome: 'refused', source: 'author', reason: `not run: ${/** @type {any} */ (error).denied}` })
+        } else if (/** @type {any} */ (error)?.refused) {
           onEvent({ type: 'warning', text: 'the check proposed holds a secret: it was refused and not run' })
           // Said in the journal too (operation.result): that a check was refused, never what it said, and no result of any kind.
           operations.push({ operation: 'check', outcome: 'refused', source: 'author', reason: 'the command holds a secret: it was not run' })
@@ -543,7 +564,12 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
     if (!confined()) return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: 'no sandbox to run the check in' } }
     const ran = []
     for (const command of commands) {
-      const done = await tests(`${call.activation}-${ran.length}`, command)
+      let done
+      try { done = await tests(`${call.activation}-${ran.length}`, command) } catch (error) {
+        const denied = /** @type {any} */ (error)?.denied
+        if (!denied) throw error
+        return { status: 'ok', usage: { ...usage, durationMs: Date.now() - started }, output: { unavailable: `the check was not run: ${denied}`, operations: [{ operation: 'check', outcome: 'refused', source: test ? 'person' : 'author', reason: `not run: ${denied}` }] } }
+      }
       ran.push({ command, pass: !!done.pass, code: done.code ?? null, output: done.output, told: done.told, origin: done.origin ?? null, certainty: done.certainty ?? null, signals: done.signals ?? [], signature: done.signature ?? null, measure: done.measure ?? null, ms: done.ms ?? null, trivial: false })
       onEvent({ type: 'tests', activation: call.activation, task: call.task ?? null, pass: done.pass, output: done.output.slice(-800), command })
     }

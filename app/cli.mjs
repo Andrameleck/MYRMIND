@@ -10,6 +10,7 @@ import { loadKeys } from './keys.mjs'
 import { load as loadConfig, accessesOf, profileOf } from './userconfig.mjs'
 import * as conversations from './conversations.mjs'
 import * as attachments from './attachments.mjs'
+import { intake } from './intake.mjs'
 import { hold } from './activity.mjs'
 import { locate } from './storage.mjs'
 import { narrowest } from '../core/autonomy.mjs'
@@ -50,6 +51,19 @@ async function run(request) {
   const known = conversation ?? conversations.list(workspace).find(c => c.missions.includes(mission))?.id ?? null
   const mine = profileOf(loadConfig(), request.approval).profile
   const current = () => narrowest((known && conversations.get(workspace, known)?.profile) || profileOf(loadConfig(), request.approval).profile, request.profile)
+  // A discussion is answered by the orchestrator alone, whatever the mode; only work calls an organisation.
+  if (request.chat === true && request.mission === undefined) {
+    let answered = null
+    try { answered = await intake({ accesses, objective, signal: abort.signal }) } catch (e) {
+      if (abort.signal.aborted) throw e
+      onEvent({ type: 'warning', text: `the orchestrator could not be asked first (${String(/** @type {any} */ (e).message ?? e).slice(0, 200)}): the request is handled as work` })
+    }
+    if (answered) {
+      const id = conversations.record(workspace, { conversation, title: request.objective, profile: mine, chat: { ask: request.objective, ...answered } })
+      say({ type: 'started', conversation: id })
+      return { chat: true, conversation: id, reply: answered.reply }
+    }
+  }
   if (request.mission === undefined) say({ type: 'started', mission, conversation: conversations.record(workspace, { conversation, mission, title: request.objective, profile: mine }) })
   return runMission({ ...request, accesses, mission, objective, profile: current(), current, unified: true, answerIn: request.canAsk === true ? 600000 : 0, signal: abort.signal, onEvent })
 }

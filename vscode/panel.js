@@ -46,7 +46,7 @@ function create(context, { engine, memory }) {
   const sure = (text, ...buttons) => vscode.window.showWarningMessage(text, { modal: true }, ...buttons)
 
   // ---- what the page is shown ----
-  const clean = text => String(text ?? '').split('\n\nEarlier in this conversation:')[0].split('\n\nAttached by the user.')[0].trim()
+  const clean = text => String(text ?? '').split('\n\nDiscussed in this conversation:')[0].split('\n\nEarlier in this conversation:')[0].split('\n\nAttached by the user.')[0].trim()
   const modelName = (m, agent) => Object.keys(m.usage?.[agent] ?? {})[0] ?? m.agents.find(a => a.id === agent)?.model ?? null
 
   /** The plan of a team or a hive, as a table and the one question the person is asked (the page turns the block into a dialog). */
@@ -61,7 +61,11 @@ function create(context, { engine, memory }) {
     const messages = []
     const requests = []
     const pending = []
-    for (const m of missions) {
+    // What was only discussed, at its place among the missions.
+    const talk = [...(c?.chats ?? [])]
+    const talked = upTo => { while (talk.length && talk[0].after <= upTo) { const x = talk.shift(); messages.push({ who: 'user', text: x.ask }, { who: 'orchestrator', text: x.reply }) } }
+    for (const [index, m] of missions.entries()) {
+      talked(index)
       messages.push({ who: 'user', text: clean(m.objective) })
       const name = id => { const model = modelName(m, id); const role = m.agents.find(a => a.id === id)?.role; return ['orch', 'orchestrator', 'chat'].includes(id) || ['chat', 'orchestrator'].includes(role) ? 'orchestrator' : model ? `${id} (${model})` : id }
       for (const t of m.tasks) {
@@ -91,6 +95,7 @@ function create(context, { engine, memory }) {
       requests.push({ at: Date.now(), title: clean(m.objective), mode: m.mode, squad: m.mode === 'squad' ? 'Team' : undefined, squadThread: m.mode === 'squad' ? `team-${m.mission}` : undefined, mission: m.mission,
         tokens: lead.calls ? lead : null, agents, activity: m.agents.map(a => a.doing).filter(Boolean)[0] ?? '', opened: [] })
     }
+    talked(Infinity)
     return { id: c?.id ?? 'none', messages, requests, pending }
   }
 
@@ -244,7 +249,7 @@ function create(context, { engine, memory }) {
     const policy = o.routing ?? (preferred ? 'first' : undefined)
     const routing = policy === 'fixed' && preferred ? { policy, fixed: preferred.id } : policy ? { policy } : undefined
     const given = { budget: setting(vscode, 'budget'), sessions: setting(vscode, 'sessions'), cognition: setting(vscode, 'cognition'), approval: setting(vscode, 'approval'), delegation: setting(vscode, 'delegation') }
-    const body = { op: 'run', canAsk: true, workspace: folder(), mode: o.mode ?? 'agent', ...(overrides.length ? { accesses: overrides } : {}), ...(preferred ? { preferred: preferred.id } : {}), ...(routing ? { routing } : {}),
+    const body = { op: 'run', canAsk: true, chat: true, workspace: folder(), mode: o.mode ?? 'agent', ...(overrides.length ? { accesses: overrides } : {}), ...(preferred ? { preferred: preferred.id } : {}), ...(routing ? { routing } : {}),
       ...Object.fromEntries(Object.entries(given).filter(([, v]) => v && (typeof v !== 'object' || Object.keys(v).length))), ...request }
     running = call(node(), engine(), body, event => {
       if (event.type === 'started') { selected = event.conversation; runningMission = event.mission; refresh() }

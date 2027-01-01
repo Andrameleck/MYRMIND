@@ -8,6 +8,7 @@ Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag n
 - Managed seul. Toute méthode de connexion est acceptée ; un usage facturé à l'usage, ou dont la facturation est inconnue, exige *Allow billed use*. Le mode est affiché avec les quotas. Quota d'abonnement (Claude ou Codex) épuisé : aucun accès payant ne prend le relais.
 - Sessions existantes conservées à leur place. Les anciennes copies de connexion ne sont ni montées ni supprimées ; un prêt interrompu d'une version antérieure est toujours repris au démarrage.
 - Aucun appel réel de modèle n'avait vérifié ce client à la construction.
+- **Discussion sans agents** : quel que soit le mode, le modèle de l'orchestrateur décide d'abord. Une discussion reçoit sa réponse seule, sans mission, agent, tâche ni relecture ; un travail suit le mode choisi. Cela coûte un appel de plus pour un travail.
 - **Relecture** : le relecteur reçoit la réponse écrite de l'auteur. Une livraison sans fichier, comme une réponse de conversation, était jugée sur rien et refusée.
 
 ## 0.6.16

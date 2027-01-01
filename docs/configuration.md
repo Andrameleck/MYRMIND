@@ -47,6 +47,13 @@ asked for by these sections. Their conditions, and where MYRMIND stands:
 
 The same page says the advertised limits of Pro and Max assume ordinary, individual use: a large HIVE may use them fast.
 
+## Discussion and work
+
+In every mode, the orchestrator's model is asked first whether the message is work. A discussion (greeting, general question,
+opinion, unclear request) is answered by it alone and kept in the conversation: no mission, agent, task or review; its usage
+is recorded with the entry but not in the usage view. Anything to change, run, check or read in the project is a mission of
+the chosen mode, at the cost of one call more. A doubtful or failed answer is taken as work.
+
 ## Permissions
 
 MYRMIND carries out every step (the model asks, the engine acts). What it may do without asking is the **permission profile** of the conversation (#149), enforced by the engine at the moment it writes or runs:

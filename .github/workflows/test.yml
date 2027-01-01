@@ -1,11 +1,9 @@
 # Builds the Marketplace package, then checks it on each system, and tests the engine.
 name: test
 on:
-  push:
-    branches: [main, dev]
   pull_request:
   workflow_dispatch:
-  workflow_call:   # publish.yml runs the same checks and publishes the VSIX they tested
+  workflow_call:   # publish.yml runs these checks on every push to dev and main, and publishes the VSIX they tested
 permissions:
   contents: read
 jobs:
@@ -116,6 +114,8 @@ jobs:
           CORE: ${{ needs.core.result }}
         run: test "$PACKAGE/$RECIPE/$CORE" = success/success/success
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the plan compares the version with the previous state of the branch
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -128,7 +128,13 @@ jobs:
           pattern: acceptance-*
           path: acceptance-reports
           merge-multiple: true
+      - id: plan
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: node scripts/publication-plan.mjs
       - name: Decide without publishing
+        env:
+          INTRODUCED: ${{ steps.plan.outputs.introduced }}
         run: |
           VERSION=$(node -p 'require("./vscode/package.json").version')
-          node scripts/publication.mjs dist "$VERSION" "$GITHUB_SHA" acceptance-reports
+          node scripts/publication.mjs dist "$VERSION" "$GITHUB_SHA" acceptance-reports $([[ $INTRODUCED == false ]] && echo --not-introduced)

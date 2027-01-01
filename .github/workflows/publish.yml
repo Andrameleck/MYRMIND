@@ -1,7 +1,10 @@
-# Publishes andrameleck.curia to the VS Code Marketplace. Only by hand: no push, merge or tag starts it.
-# Trusted Publishing (OIDC): no token is stored. docs/publication.md says what to set up and how to run it.
+# Checks every push to dev and main, and publishes andrameleck.curia to the VS Code Marketplace when the push brings an
+# eligible new version and .github/publication.json enables it (it does not: nothing is sent). A run by hand rehearses or
+# asks for one version and commit. Trusted Publishing (OIDC): no token is stored. docs/publication.md says the rules.
 name: publish
 on:
+  push:
+    branches: [dev, main]
   workflow_dispatch:
     inputs:
       version:
@@ -16,24 +19,37 @@ on:
         default: false
 permissions:
   contents: read
-concurrency:
-  group: publish
-  cancel-in-progress: false
 jobs:
-  request:
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      candidate: ${{ steps.plan.outputs.candidate }}
+      send: ${{ steps.plan.outputs.send }}
     steps:
-      - env:
+      - if: github.event_name == 'workflow_dispatch'
+        env:
           WANTED: ${{ inputs.commit }}
         run: |
           [[ $GITHUB_REF == refs/heads/dev || $GITHUB_REF == refs/heads/main ]] || { echo "publish from dev or main, not $GITHUB_REF"; exit 1; }
           [[ $WANTED == "$GITHUB_SHA" ]] || { echo "asked for $WANTED, but the branch is at $GITHUB_SHA"; exit 1; }
-  # Package on one system, package tests on three, typecheck and the whole suite.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: plan
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUBLISH_INPUT: ${{ inputs.publish }}
+        run: node scripts/publication-plan.mjs
+  # Package on one system, package tests on three, typecheck and the whole suite: on every push, published or not.
   checks:
-    needs: request
     uses: ./.github/workflows/test.yml
   verify:
-    needs: checks
+    needs: [plan, checks]
+    if: needs.plan.outputs.candidate == 'true'
     runs-on: ubuntu-latest
     outputs:
       state: ${{ steps.verify.outputs.state }}
@@ -54,13 +70,17 @@ jobs:
           merge-multiple: true
       - id: verify
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || needs.plan.outputs.version }}
         run: node scripts/publication.mjs dist "$VERSION" "$GITHUB_SHA" acceptance-reports
   publish:
-    needs: verify
-    if: inputs.publish && needs.verify.outputs.state == 'new'
+    needs: [plan, checks, verify]
+    if: needs.plan.outputs.send == 'true' && needs.verify.outputs.state == 'new'
     runs-on: ubuntu-latest   # Trusted Publishing needs a runner hosted by GitHub
     environment: marketplace
+    # One sending at a time. A run that waited looks at the Marketplace again before it sends.
+    concurrency:
+      group: marketplace-publish
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -73,8 +93,18 @@ jobs:
         with:
           name: vsix
           path: dist
-      - env:
-          VERSION: ${{ inputs.version }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: acceptance-*
+          path: acceptance-reports
+          merge-multiple: true
+      - id: recheck
+        env:
+          VERSION: ${{ inputs.version || needs.plan.outputs.version }}
+        run: node scripts/publication.mjs dist "$VERSION" "$GITHUB_SHA" acceptance-reports
+      - if: steps.recheck.outputs.state == 'new'
+        env:
+          VERSION: ${{ inputs.version || needs.plan.outputs.version }}
           SHA256: ${{ needs.verify.outputs.sha256 }}
         run: |
           echo "$SHA256  dist/curia-$VERSION.vsix" | sha256sum -c

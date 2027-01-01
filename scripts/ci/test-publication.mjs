@@ -141,14 +141,14 @@ test('settings that are not exactly a switch and a version are refused', () => {
 })
 
 // The activation and the first eligible version are decisions of the owner: a change of either changes this test too.
-test('the committed settings enable publication from 0.6.15: nothing older is sent, and 0.6.15 only as a new version of dev', () => {
+test('the committed settings enable publication from the first eligible version: nothing older is sent, and it only as a new version of dev', () => {
   const settings = readSettings(readFileSync(new URL('../../.github/publication.json', import.meta.url), 'utf8'))
-  assert.deepEqual(settings, { enabled: true, firstVersion: '0.6.15' })
+  assert.deepEqual(settings, { enabled: true, firstVersion: '0.6.16' })
   const merge = (previous, version) => plan({ event: 'push', ref: 'refs/heads/dev', previous, version, settings })
-  assert.equal(merge('0.6.14', '0.6.14').send, false, 'the activation itself publishes nothing')
-  assert.equal(merge('0.6.13', '0.6.14').send, false)
-  assert.equal(merge('0.6.14', '0.6.15').send, true)
-  assert.equal(merge('0.6.15', '0.6.15').send, false)
+  assert.equal(merge('0.6.15', '0.6.15').send, false, 'the activation itself publishes nothing')
+  assert.equal(merge('0.6.14', '0.6.15').send, false, 'older than the first eligible version')
+  assert.equal(merge('0.6.15', '0.6.16').send, true)
+  assert.equal(merge('0.6.16', '0.6.16').send, false)
 })
 
 test('the plan reads the branch as it was before the push, and decides nothing when it can not', () => {

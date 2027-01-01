@@ -1,6 +1,6 @@
 # Publier sur le Marketplace
 
-**La publication est activée** (`.github/publication.json` : `"enabled": true`, `firstVersion: "0.6.15"`). Aucun jeton n'est stocké : GitHub prouve son identité au Marketplace (Trusted Publishing, OIDC).
+**La publication est activée** (`.github/publication.json` : `"enabled": true`, `firstVersion: "0.6.16"`). Aucun jeton n'est stocké : GitHub prouve son identité au Marketplace (Trusted Publishing, OIDC).
 
 ## Ce qui déclenche quoi
 

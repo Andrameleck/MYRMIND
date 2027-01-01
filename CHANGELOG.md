@@ -2,6 +2,13 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.17
+- **Claude par abonnement à nouveau proposé** (#61), par le **Claude Code officiel non modifié** : vous vous connectez dans Claude Code (bouton *Sign in*), et lui seul lit, conserve et renouvelle sa connexion. MYRMIND ne la lit plus, ne la copie plus.
+- Conditions d'Anthropic et écarts restants : `docs/configuration.md`. Écart restant : `apiKeyHelper`, Bedrock, Vertex, Foundry et les variables de jetons ne fonctionnent pas dans le bac à sable.
+- Managed seul. Toute méthode de connexion est acceptée ; un usage facturé à l'usage, ou dont la facturation est inconnue, exige *Allow billed use*. Le mode est affiché avec les quotas. Quota d'abonnement (Claude ou Codex) épuisé : aucun accès payant ne prend le relais.
+- Sessions existantes conservées à leur place. Les anciennes copies de connexion ne sont ni montées ni supprimées ; un prêt interrompu d'une version antérieure est toujours repris au démarrage.
+- Aucun appel réel de modèle n'a vérifié ce client.
+
 ## 0.6.16
 - **Une seule voie d'exécution** (#149) : le modèle demande, MYRMIND agit. Le choix Managed / Hybrid / Native disparaît de l'interface ; les anciennes valeurs sont lues, conservées et ne donnent plus d'outils à un client.
 - **Autorisations** dans le chat : *Plan*, *Ask for confirmation*, *Autonomous in the project*, appliquées par le moteur au moment d'écrire ou de lancer une commande. Une mission garde comme plafond son profil de départ.

@@ -361,10 +361,12 @@ function create(context, { engine, memory }) {
     login: async m => {
       const cfg = (await ask({ op: 'config.get' })).config
       const p = (cfg.providers ?? []).find(x => x.id === m.id)
-      if (!p || p.type !== 'codex' || !p.configDir) return   // no Claude sign-in: see adapters/claude-access.mjs
+      if (!p || !['codex', 'claude'].includes(p.type) || !p.configDir) return
       const dir = p.configDir.replace(/^~(?=\/|$)/, require('os').homedir())
-      const terminal = vscode.window.createTerminal(`MYRMIND: sign in ${p.id}`)
+      // Claude Code's own sign-in, with all the ways it offers: it keeps the login in that folder, MYRMIND never sees it.
+      const terminal = vscode.window.createTerminal({ name: `MYRMIND: sign in ${p.id}`, ...(p.type === 'claude' ? { env: { CLAUDE_CONFIG_DIR: dir } } : {}) })
       terminal.show()
+      if (p.type === 'claude') return terminal.sendText('claude auth login')
       // A login of MYRMIND's own: the folder is named for the client, never the everyday one unless it is the one you gave.
       terminal.sendText(`CODEX_HOME='${dir}' codex -c cli_auth_credentials_store='"file"' login`)
     },

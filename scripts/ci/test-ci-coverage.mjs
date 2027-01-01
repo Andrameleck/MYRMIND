@@ -26,7 +26,7 @@ test('every test file of scripts/ci is named test-*.mjs, so that the pattern fin
 })
 
 // These two import the real backends to test their arguments and their protocol against a local fake server; none reaches a model.
-const WITH_REAL_BACKENDS = new Set(['test-modalities.mjs', 'test-protocols.mjs'])
+const WITH_REAL_BACKENDS = new Set(['test-claude-access.mjs', 'test-modalities.mjs', 'test-protocols.mjs'])
 test('no test calls a real model: real backends are imported only where they face a local fake', () => {
   for (const f of tests) {
     const text = readFileSync(join(here, f), 'utf8')

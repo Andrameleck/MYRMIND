@@ -15,9 +15,9 @@ than another ([evidence for and against](https://github.com/Andrameleck/MYRMIND/
    signed in with a login of MYRMIND's own, or an API: paste the key, it stays on your computer in a file only you can read)
    and a model.
 
-**Claude is available through an Anthropic API key only.** The API is billed separately from a Claude subscription, and an
-API access has no client tools. Access through a Claude subscription was removed in 0.6.15: your configuration and files
-are kept ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)).
+**Claude** works with an Anthropic API key (billed per use) or with your own subscription through the official Claude
+Code, where you sign in yourself and which alone keeps the login: usage counts against your own plan
+([conditions](https://github.com/Andrameleck/MYRMIND/blob/dev/docs/configuration.md)).
 3. Open a project, write what should be done, pick a mode and send. The first time, you are asked where the memory of the
    project lives (in the project, or outside it): nothing is created before your answer.
 
@@ -68,7 +68,7 @@ There is no Hybrid or Native choice any more: client tools are not used ([#149](
 ## Skills, profiles, quotas
 
 The agents can follow [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT; bundled) and yours. You can edit
-the profiles agents are built from, and read the quotas of your Codex subscription without any model call.
+the profiles agents are built from, and read the quotas of your Claude and Codex subscriptions without any model call.
 
 ## What the extension writes
 

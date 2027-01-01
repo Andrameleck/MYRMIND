@@ -111,12 +111,13 @@ const LOST = /no conversation found|no rollout found|session .*(not found|expire
 
 /**
  * @param {{workspace: string, backends: Record<string, {ask(o: any): Promise<any>}>, test?: string|null, backup?: string, backupRisk?: {dir: string}|null,
- *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, exec?: typeof run, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(query?: string): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null, fallback?: boolean, permit?: (action: {kind: 'write', files: string[]} | {kind: 'command', command: string}) => Promise<string | null>}} options
+ *          record?: (name: string, value: string) => void, onEvent?: (e: any) => void, exec?: typeof run, sessions?: Map<string, string>, saveSessions?: () => void, skills?: {catalogue(query?: string): string, text(name: string): string | null} | null, profiles?: {sheet(): string, workRules?(): string} | null, fallback?: boolean, paidAfter?: Record<string, string[]>, permit?: (action: {kind: 'write', files: string[]} | {kind: 'command', command: string}) => Promise<string | null>}} options
  *  fallback: when an access has used up its quota, the others (the ones the user declared and the routing policy allows) may take over; else the mission stops.
+ *  paidAfter: for an access, those billed per use that must not take over when its quota is used up.
  *  backends: by access id. test: a shell command run on a copy of the project, in the sandbox.
  *  permit: asked at the moment of writing or of running a command (#149): null to go on, else why not.
  */
-export function createAgentAdapter({ workspace, backends, test = null, backup, backupRisk = null, record = () => {}, onEvent = () => {}, exec = run, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null, fallback = false, permit = async () => null }) {
+export function createAgentAdapter({ workspace, backends, test = null, backup, backupRisk = null, record = () => {}, onEvent = () => {}, exec = run, sessions = new Map(), saveSessions = () => {}, skills = null, profiles = null, fallback = false, paidAfter = {}, permit = async () => null }) {
   const running = new Map()
   const ended = new Set()
   const finished = []
@@ -593,11 +594,19 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
           const { why, ...result } = /** @type {any} */ (done)
           // After a failure of the access nothing more is asked: repeating it would spend calls for the same answer.
           const access = String(call.configuration?.group ?? call.model)
-          if (why && /** @type {any} */ (done).status === 'limit' && fallback && Object.keys(backends).some(id => id !== access && !state.exhausted.has(id))) {
+          const limited = why && /** @type {any} */ (done).status === 'limit'
+          // A used-up subscription is never replaced by an access billed per use: the person did not ask to pay.
+          const paid = limited ? (paidAfter[access] ?? []).filter(id => id !== access && !state.exhausted.has(id)) : []
+          if (limited && fallback && Object.keys(backends).some(id => id !== access && !state.exhausted.has(id) && !paid.includes(id))) {
             // A quota used up is not a failure of the others: they may be asked, by the routing policy, and the journal says so.
             state.exhausted.add(access)
+            for (const id of paid) state.exhausted.add(id)
             onEvent({ type: 'fallback', activation: call.activation, from: access, why })
-          } else if (why) { state.halted = why; onEvent({ type: 'failure', activation: call.activation, why }) }
+            if (paid.length) onEvent({ type: 'warning', text: `${paid.join(', ')}: billed per use, so not used in place of ${access}` })
+          } else if (why) {
+            state.halted = paid.length ? `${why} — ${paid.join(', ')} is billed per use and was not used instead` : why
+            onEvent({ type: 'failure', activation: call.activation, why: state.halted })
+          }
           running.delete(call.activation)
           ended.add(call.activation)
           finished.push({ activation: call.activation, ...result })

@@ -443,8 +443,8 @@ function renderPicker() {
   const silent = id => state.health?.[id]?.ok === false
   const absent = a => state.clients?.[a.type]?.found === false
   if (changed('picker', [config.agents, [...down], config.agents.map(a => silent(a.id)), state.clients])) {
-    $('model').replaceChildren(el('option', { value: '', textContent: 'Automatic (routing)' }), ...config.agents.filter(a => !a.disabled).map(a => el('option', { value: a.id, disabled: a.type === 'claude' || down.has(a.provider) || absent(a),
-      textContent: `${a.id}${a.type === 'claude' ? ' (Claude subscription not available)' : absent(a) ? ' (client not installed)' : silent(a.id) ? ' (not responding)' : down.has(a.provider) ? ' (not signed in)' : a.cost === 'low' ? ' (light: not advised as orchestrator)' : ''}` })))
+    $('model').replaceChildren(el('option', { value: '', textContent: 'Automatic (routing)' }), ...config.agents.filter(a => !a.disabled).map(a => el('option', { value: a.id, disabled: down.has(a.provider) || absent(a),
+      textContent: `${a.id}${absent(a) ? ' (client not installed)' : silent(a.id) ? ' (not responding)' : down.has(a.provider) ? ' (not signed in)' : a.cost === 'low' ? ' (light: not advised as orchestrator)' : ''}` })))
   }
   $('model').value = config.orchestrator.agent ?? ''
   // The reasoning levels depend on the model; some offer none to choose from.
@@ -796,7 +796,8 @@ function renderQuota() {
     el('div', { className: 'gauge', title: q.error ?? (q.local ?? q.plan ?? '') },
       el('div', { className: 'name', textContent: q.id }),
       el('div', { className: 'tubes' }, ...(q.windows ?? []).map(tube),
-        q.windows?.length ? null : el('div', { className: 'dim state', textContent: q.api ? localState(q.id) : q.windows ? 'no usage reported' : q.closed ? 'subscription not available' : q.signedOut ? '⚠ not signed in' : '⚠ unavailable' }))))))
+        q.access ? el('div', { className: 'dim state', textContent: q.access }) : null,
+        q.windows?.length || q.access ? null : el('div', { className: 'dim state', textContent: q.api ? localState(q.id) : q.windows ? 'no usage reported' : q.signedOut ? '⚠ not signed in' : '⚠ unavailable' }))))))
 }
 
 let wikiOn = false, wikiFor = null
@@ -959,7 +960,7 @@ function providerCard(p) {
   const current = p.type !== 'openai' ? p.type ?? '' : (presets.find(t => t.baseURL && t.baseURL === p.baseURL)?.id ?? 'custom')
   const type = el('label', {}, 'Type', el('select', { onchange: e => {
     const v = e.target.value
-    if (v === 'codex') { p.type = v; delete p.baseURL; delete p.apiKeyEnv; delete p.api; p.configDir ||= '~/.local/share/myrmind/codex-home'; p.id ||= v }
+    if (v === 'claude' || v === 'codex') { p.type = v; delete p.baseURL; delete p.apiKeyEnv; delete p.api; p.configDir ||= v === 'codex' ? '~/.local/share/myrmind/codex-home' : '~/.local/share/myrmind/claude-config'; p.id ||= v }
     else {
       const t = presets.find(x => x.id === v)
       p.type = 'openai'; delete p.configDir
@@ -968,7 +969,7 @@ function providerCard(p) {
     }
     renderSettings()
   } }, el('option', { value: '', textContent: 'Choose…', disabled: true }), ...presets.map(t => el('option', { value: t.id, textContent: t.label })),
-    p.type === 'claude' ? el('option', { value: 'claude', textContent: 'Claude Code (subscription, not available)', disabled: true }) : null, el('option', { value: 'codex', textContent: 'Codex (subscription)' })))
+    el('option', { value: 'claude', textContent: 'Claude Code (subscription)' }), el('option', { value: 'codex', textContent: 'Codex (subscription)' })))
   type.querySelector('select').value = current
   let specific
   if (p.type === 'openai') {
@@ -983,13 +984,14 @@ function providerCard(p) {
       el('div', { className: 'dim', textContent: 'Kept on this computer, in a file only you can read, never in the configuration.' }),
       el('details', {}, el('summary', { className: 'dim', textContent: 'Advanced: variable name' }), field(p, 'apiKeyEnv', 'Environment variable holding the key, if you set it yourself'))]
   } else if (!p.type) specific = []
-  // Nothing to fill in nor to sign in to: what was configured stays as it is.
-  else if (p.type === 'claude') specific = [el('div', { className: 'failure', textContent: 'Claude through a subscription is not available in this version of MYRMIND. To use Claude, add a provider of type “Anthropic (API)” with an API key: the API is billed separately from a Claude subscription. This configuration and your files are kept.' })]
   else {
     const c = state.clients?.[p.type]
-    specific = [c ? el('div', { className: c.found ? 'dim' : 'failure', textContent: c.found ? `This provider needs the ${c.name} client (installed).` : `This provider needs the ${c.name} client, which is not installed. In a terminal: ${c.install}` }) : null,
+    // The conditions that apply to whoever uses a Claude subscription here (adapters/claude-access.mjs holds the same words).
+    specific = [p.type === 'claude' ? el('div', { className: 'dim', textContent: 'You run the unmodified Claude Code and sign in through it with your own Claude account, under your agreement with Anthropic; MYRMIND never collects that sign-in. A claude.ai subscription is used as it is. Anything billed per use, or whose billing is unknown, runs only if you allow it below. Extra usage enabled on your Claude account can not be seen from here.' }) : null,
+      c ? el('div', { className: c.found ? 'dim' : 'failure', textContent: c.found ? `This provider needs the ${c.name} client (installed).` : `This provider needs the ${c.name} client, which is not installed. In a terminal: ${c.install}` }) : null,
       c && !c.found ? el('div', {}, el('a', { href: c.url, textContent: `${c.name} installation page: ${c.url}` })) : null,
-      field(p, 'configDir', 'Account folder (e.g. ~/.codex-work)'),
+      p.type === 'claude' ? check(p.allowBilled === true, on => { if (on) p.allowBilled = true; else delete p.allowBilled }, 'Allow billed use: an API key, or a sign-in whose billing is unknown (then Save)') : null,
+      field(p, 'configDir', p.type === 'claude' ? 'Account folder (e.g. ~/.claude-work)' : 'Account folder (e.g. ~/.codex-work)'),
       el('div', { className: 'row' }, el('button', { className: 'alt', textContent: 'Sign in', onclick: () => vscode.postMessage({ type: 'login', id: p.id }) }))]
   }
   return card(p, p.id || 'New provider', draft.providers, field(p, 'id', 'Name (lowercase and dashes)'), type, ...specific)

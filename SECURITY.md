@@ -4,11 +4,11 @@ MYRMIND is an experimental project maintained by one person. This page says how 
 
 ## Known limit on credentials (issue #61)
 
-**From 0.6.15**, access through a Claude subscription is not offered: MYRMIND no longer starts Claude Code, nor lends it a
-login. Also from 0.6.15, and provisionally,
-Codex runs in Managed only. Its login file is still mounted in the client's sandbox, and Managed has not been checked
-with a real call. What follows applies to earlier versions. Claude through an API key runs no client
-and no tool.
+**From 0.6.17**, a Claude subscription runs the official Claude Code with its own login folder mounted, read and write, in
+its sandbox; the client gets no tool, so nothing a model does there reaches the file, and MYRMIND neither opens nor copies
+it. The client's channel reaches Anthropic's hosts only. Not checked with a real call. A Codex subscription runs in Managed
+only, provisionally (since 0.6.15): its login file is still mounted in its sandbox. Claude through an API key runs no
+client and no tool. What follows applies to versions before 0.6.15.
 
 **Since 0.6.16 (#149)** no client is given tools: MYRMIND carries out every step and the former Hybrid and Native choices are not offered. A Codex subscription still keeps its login inside the client's sandbox. The text below describes earlier versions and the code kept.
 

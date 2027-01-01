@@ -2,7 +2,6 @@
 // orchestrator, the permission level. One file, ~/.config/myrmind/config.json, with no secret in it (a key goes to the key
 // store, app/keys.mjs). The single core reads it as `accesses`. The file of the original extension is read to migrate, never
 // changed or removed.
-import { CLAUDE_SUBSCRIPTION_CLOSED } from '../adapters/claude-access.mjs'
 import { CODEX_TOOLS_OFFERED } from '../adapters/codex-access.mjs'
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -76,7 +75,7 @@ export function validate(config) {
   return config
 }
 
-/** The login folders of the Claude accesses of a configuration: the accesses are closed, but a copy an interrupted call left is still taken back to them. */
+/** The login folders of the Claude accesses of a configuration: a copy an interrupted call of an older version left is taken back to them. */
 export const claudeLogins = config => (config.providers ?? []).filter(p => p.type === 'claude' && p.configDir).map(p => ({ backend: 'claude', loginDir: expand(p.configDir) }))
 
 const isLocal = url => { try { const h = new URL(url).hostname; return h === 'localhost' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) } catch { return false } }
@@ -101,10 +100,9 @@ export function accessesOf(config) {
       accesses.push({ ...common, backend: 'openai', baseURL: p.baseURL, ...(p.api && p.api !== 'openai-completions' ? { api: p.api } : {}), ...(p.api === 'openai-responses' && p.reasoning === 'yes' && ['low', 'medium', 'high'].includes(effort) ? { effort } : {}), ...(p.apiKeyEnv ? { apiKeyEnv: p.apiKeyEnv } : {}), kind: m.cost === 'free' ? 'local' : 'private', dataLeaves: !isLocal(p.baseURL), modalities: ['managed'] })
       continue
     }
-    if (p.type === 'claude') { skipped.push({ id: m.id, why: CLAUDE_SUBSCRIPTION_CLOSED }); continue }
     const dir = expand(p.configDir)
     if (everyday(dir) && p.allowEveryday !== true) { skipped.push({ id: m.id, why: `${p.configDir} is the login you use every day: allow it explicitly for this provider, or sign in with a login of MYRMIND's own` }); continue }
-    accesses.push({ ...common, backend: p.type, loginDir: dir, ...(['low', 'medium', 'high'].includes(effort) || p.type === 'codex' ? { effort: effort ?? 'low' } : {}), ...(p.allowEveryday === true ? { allowEveryday: true } : {}), modalities: p.type === 'codex' && !CODEX_TOOLS_OFFERED ? ['managed'] : modalitiesOf(config.permissions) })
+    accesses.push({ ...common, backend: p.type, loginDir: dir, ...(['low', 'medium', 'high'].includes(effort) || p.type === 'codex' ? { effort: effort ?? 'low' } : {}), ...(p.allowEveryday === true ? { allowEveryday: true } : {}), ...(p.type === 'claude' && p.allowBilled === true ? { allowBilled: true } : {}), modalities: p.type === 'claude' || !CODEX_TOOLS_OFFERED ? ['managed'] : modalitiesOf(config.permissions) })
   }
   return { accesses, skipped }
 }

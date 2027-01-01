@@ -6,7 +6,8 @@ export const SCHEMA = { type: 'object', additionalProperties: false, required: [
 
 export const ASK = `You are the orchestrator of MYRMIND and a person writes to you. Decide what this needs. You have no tool and see no file here.
 - "work": true when they ask to change, create, run or check something, or when a good answer needs reading the project's files. Agents will then do it: leave "reply" empty.
-- "work": false for a greeting, a discussion, a general question or an opinion. Answer them yourself in "reply", in their language. If you can not tell what they want done, "work": false and ask them.`
+- "work": false for a greeting, a discussion, a general question or an opinion. Answer them yourself in "reply", in their language. If you can not tell what they want done, "work": false and ask them.
+- A question about what was just done ("did it work?", "what did you change?") is "work": false: answer from what is recorded below, and say that it is what was reported and that you did not check it again. It is work only when they ask you to verify or to look.`
 
 /** @returns {Promise<{reply: string, access: string, model: string, usage: any} | null>} null: it is work, the organisation takes it.
  *  @param {{accesses: any[], objective: string, signal?: AbortSignal}} o the first access is the orchestrator's */

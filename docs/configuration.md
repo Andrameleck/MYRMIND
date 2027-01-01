@@ -52,7 +52,8 @@ The same page says the advertised limits of Pro and Max assume ordinary, individ
 In every mode, the orchestrator's model is asked first whether the message is work. A discussion (greeting, general question,
 opinion, unclear request) is answered by it alone and kept in the conversation: no mission, agent, task or review; its usage
 is recorded with the entry but not in the usage view. Anything to change, run, check or read in the project is a mission of
-the chosen mode, at the cost of one call more. A doubtful or failed answer is taken as work.
+the chosen mode, at the cost of one call more. A question about what was just done is answered from what was recorded, and said not
+checked again; asking to verify is work. A doubtful or failed answer is taken as work.
 
 ## Permissions
 

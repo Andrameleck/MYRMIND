@@ -19,13 +19,14 @@ déjà présente n'est pas une nouvelle version. Pour suspendre : `enabled: fals
 La comparaison se fait avec l'état de la branche avant le push (un push peut porter plusieurs commits) ; si cet état est
 illisible, l'exécution échoue sans rien décider. La règle est dans `scripts/publication-plan.mjs`.
 
-## À régler avant le premier envoi (par le propriétaire)
+## Réglages externes (par le propriétaire)
 
 1. Sur <https://marketplace.visualstudio.com/manage>, éditeur `Andrameleck` → *Trusted Publishing* → *Create* :
    propriétaire `Andrameleck`, dépôt `MYRMIND`, workflow `publish.yml`, environnement `marketplace`.
-2. Sur GitHub, *Settings → Environments → New environment* `marketplace`, **avant la première version éligible** :
-   *Required reviewers* (le propriétaire), *Prevent self-review* décoché, contournement par les administrateurs
-   décoché, déploiement limité aux branches `dev` et `main`. Chaque publication attend alors une approbation. Un
+2. Sur GitHub, *Settings → Environments* `marketplace` : contournement par les administrateurs décoché, déploiement
+   limité aux branches `dev` et `main`, **sans** *Required reviewers* (retirés par le propriétaire le 2027-01-01, après
+   la première publication). Aucune approbation n'est demandée : **fusionner une nouvelle version éligible la publie**
+   dès que les contrôles réussissent. Remettre *Required reviewers* rétablit une approbation avant chaque envoi. Un
    environnement absent est créé par GitHub **sans aucune protection**.
 3. `publish.yml` doit exister sur `main`, la branche par défaut, pour que GitHub propose son lancement à la main. Le
    déclenchement par push, lui, vaut sur toute branche qui porte le fichier.
@@ -80,4 +81,4 @@ contenu différent, téléchargement impossible ou identité invérifiable donne
 fichiers du paquet (le Marketplace peut changer l'enveloppe ZIP). Le SHA-256 relie en revanche les trois recettes au
 VSIX candidat exact. Une panne de runner doit être diagnostiquée, jamais transformée en contrôle optionnel.
 
-L'issue #143 reste ouverte jusqu'à la validation de l'activation.
+Première publication automatique : 0.6.16, le 2027-01-01, depuis `dev` (`b00faa6`).

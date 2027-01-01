@@ -8,7 +8,7 @@
       "modalities": [
         "managed"
       ],
-      "description": "Models answer and MYRMIND carries out every step, changing only the open project and the folders you allow. Clients such as Claude Code or Codex get no tools of their own. This is the most restrictive choice of execution modality, not a general guarantee of safety.",
+      "description": "Models answer and MYRMIND carries out every step, changing only the open project and the folders you allow. Subscription clients such as Codex get no tools of their own. This is the most restrictive choice of execution modality, not a general guarantee of safety.",
       "consent": null
     },
     {
@@ -18,7 +18,7 @@
         "managed",
         "hybrid"
       ],
-      "description": "Also allows the hybrid execution modality: a Claude or Codex client may read, search and run commands with its own tools in a private, read-only copy of the project. It cannot change your project; MYRMIND applies changes through its own application checks. The client's own approval prompts are off inside MYRMIND's sandbox (MYRMIND's approval setting is separate). The copy is not a full isolation: the client keeps its authorised channel to its provider.",
+      "description": "Also allows the hybrid execution modality: a Codex client may read, search and run commands with its own tools in a private, read-only copy of the project. It cannot change your project; MYRMIND applies changes through its own application checks. The client's own approval prompts are off inside MYRMIND's sandbox (MYRMIND's approval setting is separate). The copy is not a full isolation: the client keeps its authorised channel to its provider.",
       "consent": "Allow the hybrid execution modality? Clients of your subscriptions could then read, search and run commands with their own tools in a private, read-only copy of the project. Changes still go through MYRMIND's application checks. The copy is not a full isolation: the client keeps its authorised channel to its provider."
     },
     {

@@ -4,8 +4,9 @@
 
 - **Node.js 22.13 or later** (the engine uses `node:sqlite`). The extension looks for it on your `PATH` or in the setting
   `myrmind.node`; it never installs it. Without it, the view says so.
-- A client or an API for the models you want: the Codex or Claude command-line client (signed in with a login of MYRMIND's
-  own, see below), or any server that speaks chat/completions.
+- A client or an API for the models you want: the Codex command-line client (signed in with a login of MYRMIND's
+  own, see below), an Anthropic API key for Claude (billed separately from a subscription), or any server that speaks
+  chat/completions.
 - On Linux, `bubblewrap` (`bwrap`) is needed to run a test command or a client with tools in a sandbox. Without it a
   mission can still run, but you validate the result yourself.
 
@@ -32,10 +33,10 @@ A subscription is used through its client, with a login folder **separate from y
 
 ```bash
 CODEX_HOME=~/.local/share/myrmind/codex-home codex login
-CLAUDE_CONFIG_DIR=~/.local/share/myrmind/claude-config claude auth login
 ```
 
-Your everyday login (`~/.codex`, `~/.claude`) is never used unless you allow it explicitly for a provider.
+Your everyday login (`~/.codex`) is never used unless you allow it explicitly for a provider. A Claude subscription is not
+offered: a login folder made for it by an earlier version stays on your disk, unused.
 
 ## Coming from an earlier version
 

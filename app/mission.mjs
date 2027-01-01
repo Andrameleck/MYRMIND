@@ -44,6 +44,7 @@ import { confined } from '../adapters/sandbox.mjs'
 import { openaiBackend } from '../adapters/backends/openai.mjs'
 import { codexBackend } from '../adapters/backends/codex.mjs'
 import { claudeBackend } from '../adapters/backends/claude.mjs'
+import { CLAUDE_SUBSCRIPTION_CLOSED } from '../adapters/claude-access.mjs'
 import { fakeBackend } from '../adapters/backends/fake.mjs'
 import { keepSessions, redact, scrub } from '../core/secrets.mjs'
 import { JOURNAL_FORMAT } from '../core/events.mjs'
@@ -202,6 +203,13 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
   approval = String(approval ?? /** @type {any} */ (project).approval ?? 'costly')
   if (!['costly', 'always', 'never'].includes(approval)) throw new Error('approval: costly, always or never')
   if (modality === 'auto' && project.modality) modality = project.modality
+  // A Claude subscription access is refused, however it was declared; the others go on without it (#61).
+  const closed = accesses.filter(a => a.backend === 'claude')
+  if (closed.length) {
+    accesses = accesses.filter(a => a.backend !== 'claude')
+    if (!accesses.length || (routing?.policy === 'fixed' && closed.some(a => a.id === routing.fixed))) throw new Error(CLAUDE_SUBSCRIPTION_CLOSED)
+    onEvent({ type: 'warning', text: `${closed.map(a => a.id).join(', ')}: ${CLAUDE_SUBSCRIPTION_CLOSED}` })
+  }
   // A modality chosen by hand keeps only the accesses that offer it; 'auto' leaves the router to choose among them.
   if (modality !== 'auto') {
     accesses = accesses.filter(a => (a.modalities ?? ['managed']).includes(modality)).map(a => ({ ...a, modalities: [modality] }))
@@ -244,6 +252,10 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
         writeFileSync(sessionFile, JSON.stringify(kept), { mode: 0o600 })
         chmodSync(sessionFile, 0o600) // the mode of writeFileSync does not change a file that already exists
       } })
+    // A mission begun with a Claude subscription still lists it: it is never chosen again, unless the same name is now another access.
+    const gone = (view().params.resources ?? []).filter(r => r.adapter === 'claude' && !backends[r.group ?? r.id])
+    for (const r of gone) adapter.state.exhausted.add(r.group ?? r.id)
+    if (gone.length) onEvent({ type: 'warning', text: `this mission was started with ${[...new Set(gone.map(r => r.group ?? r.id))].join(', ')}: ${CLAUDE_SUBSCRIPTION_CLOSED} If it can not go on, start a new mission.` })
     // Calls left in flight by a previous run have no process any more.
     for (const a of view().inFlight()) must('engine', 'activation.finish', { activation: a.id, outcome: 'ended', usage: null })
 

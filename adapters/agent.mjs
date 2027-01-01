@@ -476,8 +476,13 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
     }
     if (copy) rmSync(copy, { recursive: true, force: true })
     // Asked when the write is about to happen, whatever was agreed or proposed before; what is not allowed stays a proposal.
-    const changed = proposal.filter(f => !existsSync(join(workspace, f.path)) || readFileSync(join(workspace, f.path), 'utf8') !== f.content)
-    const denied = changed.length && !changed.some(f => refused(workspace, f.path, call.writeSet)) ? await permit({ kind: 'write', files: changed.map(f => f.path) }) : null
+    const onDisk = f => existsSync(join(workspace, f.path)) ? readFileSync(join(workspace, f.path), 'utf8') : null
+    const changed = proposal.filter(f => onDisk(f) !== f.content)
+    const inside = changed.length && !changed.some(f => refused(workspace, f.path, call.writeSet))
+    const asked = inside ? changed.map(onDisk) : []
+    let denied = inside ? await permit({ kind: 'write', files: changed.map(f => f.path) }) : null
+    // What was agreed to is a change of the files as they were: one edited while the question waited is not written over.
+    if (inside && !denied && changed.some((f, i) => onDisk(f) !== asked[i])) denied = 'the files changed while the question was waiting'
     if (denied) {
       record(`${call.activation}-proposal.json`, JSON.stringify(changed, null, 1))
       onEvent({ type: 'warning', text: `not applied (${changed.map(f => f.path).join(', ')}): ${denied}` })

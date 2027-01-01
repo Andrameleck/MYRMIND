@@ -75,6 +75,16 @@ for (const [name, reply, change, written] of [
   assert.equal(content(ws), written ? 'after\n' : 'before\n')
 })
 
+test('Ask: a file edited while the question waits is not written over', async () => {
+  const ws = project()
+  await runMission({ workspace: ws, mode: 'agent', objective: 'x', profile: 'confirm', accesses: [access(() => fix)], onEvent: e => {
+    if (e.type !== 'permission') return
+    writeFileSync(join(ws, 'a.txt'), 'edited by the person\n')
+    answerPermission(ws, e.mission, e.id, true)
+  } })
+  assert.equal(content(ws), 'edited by the person\n')
+})
+
 test('Ask: no answer is a refusal', async () => {
   const ws = project()
   await runMission({ workspace: ws, mode: 'agent', objective: 'x', profile: 'confirm', answerIn: 50, accesses: [access(() => fix)] })

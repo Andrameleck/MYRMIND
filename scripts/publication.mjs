@@ -1,5 +1,6 @@
 // What must hold before a VSIX goes to the Marketplace (.github/workflows/publish.yml). Sends nothing.
-//   node scripts/publication.mjs <folder of the VSIX> <version> <commit> <acceptance reports>
+//   node scripts/publication.mjs <folder of the VSIX> <version> <commit> <acceptance reports> [--not-introduced]
+// --not-introduced: the commit does not change the version. The package is checked, nothing is compared nor to be sent.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -75,7 +76,7 @@ export function differences(a, b) {
 }
 
 const parts = v => v.split('.').map(Number)
-const newer = (a, b) => { const x = parts(a), y = parts(b); const i = x.findIndex((n, k) => n !== y[k]); return i >= 0 && x[i] > y[i] }
+export const newer = (a, b) => { const x = parts(a), y = parts(b); const i = x.findIndex((n, k) => n !== y[k]); return i >= 0 && x[i] > y[i] }
 
 /** 'new': may be published. 'published': the Marketplace already has this very content. Throws otherwise. */
 export function decide(version, published, differing) {
@@ -117,9 +118,9 @@ async function download(version) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [folder, version, commit, reports] = process.argv.slice(2)
-  if (!folder || !version || !commit || !reports)
-    throw new Error('usage: node scripts/publication.mjs <VSIX folder> <version> <commit> <acceptance reports>')
+  const [folder, version, commit, reports, flag] = process.argv.slice(2)
+  if (!folder || !version || !commit || !reports || (flag !== undefined && flag !== '--not-introduced'))
+    throw new Error('usage: node scripts/publication.mjs <VSIX folder> <version> <commit> <acceptance reports> [--not-introduced]')
   const vsix = join(folder, `curia-${version}.vsix`)
   const sha256 = digest(vsix)
   readAcceptance(reports, { version, commit, sha256 })
@@ -130,9 +131,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   })
   if (problems.length) throw new Error(`not publishable:\n- ${problems.join('\n- ')}`)
   const published = await publishedVersions()
-  const before = published.includes(version) ? unzip(await download(version)) : null
-  const state = decide(version, published, () => differences(dir, before))
-  console.log(`${version} from ${commit}: ${state === 'new' ? 'may be published' : 'already published with the same content, nothing to do'} (sha256 ${sha256}; published: ${published.join(', ')})`)
+  // A later commit under a published version differs from it (engine/build.json names the commit): that is no conflict.
+  const before = !flag && published.includes(version) ? unzip(await download(version)) : null
+  const state = flag ? 'unchanged' : decide(version, published, () => differences(dir, before))
+  const said = { new: 'may be published', published: 'already published with the same content, nothing to do',
+    unchanged: `not a new version of this commit, checks only (${published.includes(version) ? 'already' : 'not'} on the Marketplace)` }
+  console.log(`${version} from ${commit}: ${said[state]} (sha256 ${sha256}; published: ${published.join(', ')})`)
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `state=${state}\nsha256=${sha256}\n`)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
     '### Marketplace candidate verification', '',

@@ -6,8 +6,9 @@ Ces règles valent pour **tout agent et tout contributeur**, quel que soit le mo
 - Branches par issue (`<numéro>-<sujet>`, créées depuis `dev`), commits qui décrivent la modification, PR vers `dev` liées à l'issue, revue et validation avant fusion. `main` n'est modifiée qu'à la demande explicite.
 - Jalons GitHub = versions cibles.
 - **Pas de numéro de version intermédiaire** dans les noms de branches, messages de commit ou titres de PR ; **pas de tag ni de release** par version intermédiaire.
-- Publication Marketplace : uniquement par `.github/workflows/publish.yml`, déclenché à la main sur autorisation explicite (`docs/publication.md`) ; jamais de publication automatique.
-- Un tag `vX.Y.0` désigne un jalon terminé et validé. Releases publiques et Marketplace : **seulement sur autorisation explicite**.
+- Publication Marketplace : uniquement par `.github/workflows/publish.yml` (`docs/publication.md`). **Tant que `.github/publication.json` porte `"enabled": false`, rien n'est envoyé.** Passer à `true` et choisir `firstVersion` exigent l'autorisation explicite du propriétaire.
+- Une fois cette activation approuvée, intégrer une nouvelle version éligible (`dev` : `X.Y.n`, `n > 0` ; `main` : jalon `X.Y.0` terminé et validé ; au moins `firstVersion`) **vaut autorisation de la publier**, après réussite de tous les contrôles du commit fusionné : une telle fusion se décide comme une publication. Version inchangée : aucun envoi.
+- Un tag `vX.Y.0` désigne un jalon terminé et validé. Releases publiques : **seulement sur autorisation explicite**. Marketplace : règle ci-dessus.
 - Aucune mention d'assistant (`Co-Authored-By`, « Generated with … ») dans les commits et les PR.
 
 ## Version

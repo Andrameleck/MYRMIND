@@ -1,4 +1,5 @@
-// What a publication refuses (scripts/publication.mjs), and that nothing but a person starts one. No network.
+// What a publication refuses (scripts/publication.mjs), which commit may be published (scripts/publication-plan.mjs) and
+// what the workflows let through. No network.
 // Run: node --test scripts/ci/test-publication.mjs
 import './core/isolate.mjs'
 import test from 'node:test'
@@ -7,7 +8,9 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { ACCEPTANCE_CHECKS, ACCEPTANCE_PLATFORMS, decide, differences, inspect, readAcceptance, validateAcceptance } from '../publication.mjs'
+import { plan, readSettings } from '../publication-plan.mjs'
 
 const asked = { version: '1.2.3', commit: 'abc', skills: 'def', changelog: '# Changelog\n\n## 1.2.3\n- x\n' }
 const candidate = { version: '1.2.3', commit: 'a'.repeat(40), sha256: 'b'.repeat(64) }
@@ -100,14 +103,64 @@ test('a published version is never published again, and another content under it
   assert.equal(decide('1.2.10', ['1.2.9', '0.4.1'], () => []), 'new')
 })
 
-test('publication starts by hand only, tries by default, and only its last job may ask for a token', () => {
-  const yml = readFileSync(new URL('../../.github/workflows/publish.yml', import.meta.url), 'utf8')
-  assert.match(yml, /^on:\n  workflow_dispatch:\n    inputs:/m)
-  assert.doesNotMatch(yml, /^  (push|pull_request|schedule|release|workflow_run):/m)
-  assert.match(yml, /type: boolean\n        default: false/)
-  assert.equal(yml.match(/id-token: write/g).length, 1)
-  assert.ok(yml.indexOf('id-token: write') > yml.indexOf('\n  publish:\n'))
-  assert.doesNotMatch(yml, /VSCE_PAT|--pat|--skip-duplicate|git tag/)
+const on = { enabled: true, firstVersion: '1.2.3' }
+const pushed = { event: 'push', ref: 'refs/heads/dev', version: '1.2.4', previous: '1.2.3', settings: on }
+
+test('a push publishes only an eligible new version of its branch', () => {
+  assert.deepEqual(plan(pushed), { introduced: true, candidate: true, send: true, reason: 'new eligible version' })
+  assert.equal(plan({ ...pushed, ref: 'refs/heads/main', version: '1.3.0' }).send, true)
+  assert.equal(plan({ ...pushed, version: '1.2.3', previous: '1.2.2' }).send, true, 'the first eligible version itself')
+  for (const [change, why] of [
+    [{ version: '1.2.3' }, /no new version/], [{ version: '1.2.2' }, /no new version/],
+    [{ version: '1.3.0' }, /from main/], [{ ref: 'refs/heads/main' }, /milestone versions only/],
+    [{ settings: { enabled: true, firstVersion: null } }, /no first eligible version/],
+    [{ settings: { enabled: true, firstVersion: '1.2.5' } }, /older than the first/],
+    [{ ref: 'refs/heads/some-branch' }, /only dev and main/], [{ ref: 'refs/pull/1/merge', event: 'pull_request' }, /only dev and main/],
+    [{ event: 'pull_request' }, /only dev and main/], [{ event: 'schedule' }, /only dev and main/]
+  ]) {
+    const out = plan({ ...pushed, ...change })
+    assert.equal(out.candidate, false, JSON.stringify(change))
+    assert.equal(out.send, false, JSON.stringify(change))
+    assert.match(out.reason, why)
+  }
+  for (const version of ['1.2', '1.2.4-beta', '', undefined]) assert.throws(() => plan({ ...pushed, version }), /not a version/)
+})
+
+test('disabled publication sends nothing, automatically or by hand', () => {
+  const settings = { enabled: false, firstVersion: '1.2.3' }
+  assert.deepEqual(plan({ ...pushed, settings }), { introduced: true, candidate: true, send: false, reason: 'publication is disabled' })
+  assert.equal(plan({ ...pushed, settings, event: 'workflow_dispatch', publishInput: true }).send, false)
+  assert.equal(plan({ ...pushed, event: 'workflow_dispatch' }).send, false, 'a run by hand rehearses unless asked')
+  assert.equal(plan({ ...pushed, event: 'workflow_dispatch', publishInput: true }).send, true)
+})
+
+test('settings that are not exactly a switch and a version are refused', () => {
+  assert.deepEqual(readSettings('{"enabled":false,"firstVersion":null}'), { enabled: false, firstVersion: null })
+  for (const text of ['', 'null', '{}', '{"enabled":"true","firstVersion":null}', '{"enabled":true}', '{"enabled":true,"firstVersion":"1.2"}', '{"enabled":true,"firstVersion":null,"force":true}'])
+    assert.throws(() => readSettings(text), undefined, text)
+})
+
+// The activation is a decision of the owner: it changes this test in the same pull request.
+test('the committed settings keep publication disabled, with no first version chosen', () => {
+  assert.deepEqual(readSettings(readFileSync(new URL('../../.github/publication.json', import.meta.url), 'utf8')), { enabled: false, firstVersion: null })
+})
+
+test('the plan reads the branch as it was before the push, and decides nothing when it can not', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'plan-'))
+  const git = (...args) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
+  const commit = version => { writeFileSync(join(dir, 'vscode/package.json'), JSON.stringify({ version })); git('add', '-A'); git('commit', '-qm', version, '--allow-empty'); return git('rev-parse', 'HEAD') }
+  mkdirSync(join(dir, 'vscode')); mkdirSync(join(dir, '.github'))
+  writeFileSync(join(dir, '.github/publication.json'), JSON.stringify(on))
+  git('init', '-q')
+  const before = commit('1.2.3'); commit('1.2.4'); commit('1.2.4')
+  const run = env => {
+    const output = join(mkdtempSync(join(tmpdir(), 'out-')), 'o')
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('../publication-plan.mjs', import.meta.url))], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_REF: 'refs/heads/dev', GITHUB_EVENT_NAME: 'push', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '', ...env } })
+    return { status: r.status, out: r.status === 0 ? readFileSync(output, 'utf8') : r.stderr }
+  }
+  assert.match(run({ PUSH_BEFORE: before }).out, /version=1\.2\.4\nintroduced=true\ncandidate=true\nsend=true/, 'the version came before the head commit of the push')
+  assert.match(run({ GITHUB_EVENT_NAME: 'pull_request' }).out, /introduced=false\ncandidate=false\nsend=false/)
+  for (const PUSH_BEFORE of ['', '0'.repeat(40), 'f'.repeat(40)]) assert.notEqual(run({ PUSH_BEFORE }).status, 0, PUSH_BEFORE)
 })
 
 const workflow = name => readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')
@@ -158,12 +211,27 @@ test('both decisions consume acceptance reports and only the validated artifact 
   }
   const publication = workflow('publish')
   assert.match(job(publication, 'checks'), /uses:\s*\.\/\.github\/workflows\/test\.yml/)
-  assert.match(job(publication, 'verify'), /needs:\s*checks/)
+  assert.match(job(publication, 'verify'), /needs:\s*\[plan, checks\]/)
   const send = job(publication, 'publish')
-  assert.match(send, /needs:\s*verify/)
-  assert.match(send, /if:\s*inputs\.publish\s*&&\s*needs\.verify\.outputs\.state\s*==\s*'new'/)
+  assert.match(send, /needs:\s*\[plan, checks, verify\]/)
+  // No status function: GitHub then requires every job before it to have succeeded.
+  assert.match(send, /if:\s*needs\.plan\.outputs\.send\s*==\s*'true'\s*&&\s*needs\.verify\.outputs\.state\s*==\s*'new'\n/)
+  assert.match(send, /group:\s*marketplace-publish\n\s*cancel-in-progress:\s*false/)
+  assert.match(send, /id:\s*recheck[\s\S]+if:\s*steps\.recheck\.outputs\.state\s*==\s*'new'[\s\S]+vsce publish/)
   assert.match(send, /needs\.verify\.outputs\.sha256/)
   assert.match(send, /sha256sum\s+-c/)
   assert.match(send, /vsce publish --oidc --packagePath/)
   assert.doesNotMatch(workflow('test'), /id-token:\s*write|vsce publish/)
+})
+
+test('dev and main are checked by the publication workflow, once, and only its sending job may ask for a token', () => {
+  const publication = workflow('publish'), checks = workflow('test')
+  assert.match(publication, /^on:\n  push:\n    branches: \[dev, main\]\n  workflow_dispatch:/m)
+  assert.doesNotMatch(checks, /^  push:/m, 'a second run on push would build a second VSIX')
+  assert.doesNotMatch(publication, /^  (pull_request|schedule|release|workflow_run):/m)
+  assert.match(publication, /type: boolean\n        default: false/)
+  assert.equal(publication.match(/id-token: write/g).length, 1)
+  assert.match(job(publication, 'publish'), /id-token: write/)
+  assert.doesNotMatch(job(publication, 'checks'), /needs:|if:/, 'the checks run on every push, whatever the plan says')
+  assert.doesNotMatch(publication, /VSCE_PAT|--pat|--skip-duplicate|git tag|continue-on-error|always\(\)/)
 })

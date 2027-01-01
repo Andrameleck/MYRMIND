@@ -129,9 +129,16 @@ test('the workspace of a client is its copy: writable for a native client, read-
 
 test('provisionally, the Codex backend refuses a call with tools before it starts anything', { skip: !confined() }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'codex-closed-'))
-  const backend = codexBackend({ model: 'gpt-6.1-sol', loginDir: home, homeDir: join(home, 'client'), test: { upstream: 'http://127.0.0.1:9' } })
-  for (const modality of ['hybrid', 'native']) await assert.rejects(backend.ask({ prompt: 'p', schema: {}, modality }), { message: CODEX_TOOLS_CLOSED })
-  assert.equal(existsSync(join(home, 'client')), false)
+  // A stand-in `codex`: the backend asks its version and its models before it exists; no client is installed or started.
+  const bin = join(home, 'bin'); mkdirSync(bin)
+  writeFileSync(join(bin, 'codex'), `#!/bin/sh\nif [ "$1" = --version ]; then echo '${VERIFIED}'; else echo '{"models":[{"slug":"stand-in"}]}'; fi\n`, { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  try {
+    const backend = codexBackend({ model: 'stand-in', loginDir: home, homeDir: join(home, 'client'), test: { upstream: 'http://127.0.0.1:9' } })
+    for (const modality of ['hybrid', 'native']) await assert.rejects(backend.ask({ prompt: 'p', schema: {}, modality }), { message: CODEX_TOOLS_CLOSED })
+    assert.equal(existsSync(join(home, 'client')), false)
+  } finally { process.env.PATH = path }
 })
 
 test('the Codex client against a local provider: managed, no tool offered, session kept and resumed', { skip: !confined() || (() => { try { return execFileSync('codex', ['--version'], { encoding: 'utf8' }).trim() !== VERIFIED } catch { return true } })() }, async () => {

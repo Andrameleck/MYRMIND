@@ -7,7 +7,8 @@ Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag n
 - Conditions d'Anthropic et écarts restants : `docs/configuration.md`. Écart restant : `apiKeyHelper`, Bedrock, Vertex, Foundry et les variables de jetons ne fonctionnent pas dans le bac à sable.
 - Managed seul. Toute méthode de connexion est acceptée ; un usage facturé à l'usage, ou dont la facturation est inconnue, exige *Allow billed use*. Le mode est affiché avec les quotas. Quota d'abonnement (Claude ou Codex) épuisé : aucun accès payant ne prend le relais.
 - Sessions existantes conservées à leur place. Les anciennes copies de connexion ne sont ni montées ni supprimées ; un prêt interrompu d'une version antérieure est toujours repris au démarrage.
-- Aucun appel réel de modèle n'a vérifié ce client.
+- Aucun appel réel de modèle n'avait vérifié ce client à la construction.
+- **Relecture** : le relecteur reçoit la réponse écrite de l'auteur. Une livraison sans fichier, comme une réponse de conversation, était jugée sur rien et refusée.
 
 ## 0.6.16
 - **Une seule voie d'exécution** (#149) : le modèle demande, MYRMIND agit. Le choix Managed / Hybrid / Native disparaît de l'interface ; les anciennes valeurs sont lues, conservées et ne donnent plus d'outils à un client.

@@ -226,6 +226,8 @@ export function createRuntime({ engine, adapter, policy, mission, capabilities, 
     // Whether anyone has already answered about this task.
     call.advised = !!(task && engine.db.prepare("SELECT 1 FROM messages WHERE mission = ? AND task = ? AND intent = 'INFORM'").get(mission, task.id))
     call.writeSet = task?.writeSet ?? []
+    // What was delivered in words, for whoever judges it: a delivery that changes no file is nothing but this.
+    if (request.action === 'verify') call.report = task?.result?.report ?? ''
     // The order of the blocks of the prompt, as the mission asked (off: the historical order). The adapter does the rest; nothing here knows how.
     call.contextOrder = adaptiveModes(view().params).context
     // What the code of the call shows, by the information need of the action (independent of the order). The adapter does the rest.

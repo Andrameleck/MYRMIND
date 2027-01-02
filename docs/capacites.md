@@ -23,7 +23,7 @@ Une tâche déclare les **opérations** dont elle a besoin (`requirements.operat
 | Lecture de fichiers (`read`) | E | N | N | gérée : les fichiers que l'agent nomme lui sont donnés, dans le périmètre de lecture |
 | Modification de fichiers (`write`) | E | E | E | toujours dans le jeu de fichiers de la tâche |
 | Recherche dans le projet (`search`) | — | N | N | en gérée, l'agent lit la liste des fichiers et nomme ce qu'il veut |
-| Exécution de tests (`check`) | E | E (+N) | E (+N) | une commande proposée par l'agent, lancée par le moteur sur une copie, sans réseau |
+| Exécution de tests (`check`) | E | E (+N) | E (+N) | une commande proposée par l'agent, lancée par le moteur sur une copie, sans réseau. Les fichiers qu'elle est annoncée produire (`outputs`) sont ensuite rapportés dans le projet, et eux seuls |
 | Exécution de commandes (`shell`) | — | N | N | bac à sable, sans réseau |
 | Accès réseau (`network`) | — | — | — | jamais offert comme capacité à l'outil : l'enceinte n'a pas d'accès direct au réseau externe ; seul subsiste le canal autorisé vers le fournisseur de l'abonnement, par lequel des données peuvent encore transiter |
 | Lecture de connaissances (`knowledge.read`) | E | E | E | le wiki est mis dans le contexte par le moteur |
@@ -31,6 +31,12 @@ Une tâche déclare les **opérations** dont elle a besoin (`requirements.operat
 | Outils externes (`external`) | — | — | — | jamais offert |
 
 Aucune exigence n'est supprimée pour rendre une tâche admissible : un besoin qu'aucune configuration n'offre reste dans la tâche et la rend **impossible à placer**.
+
+## Fichiers produits par une commande
+Une tâche qui a besoin d'un fichier généré (construction, conversion) l'annonce avec sa commande. La commande ne tourne jamais dans le projet : elle tourne sur la copie isolée, sans réseau, sous Linux seulement (ailleurs elle n'est pas lancée et la tâche le dit). Après réussite, les fichiers annoncés sont rapportés s'ils sont tous présents, ordinaires (aucun lien), dans le jeu de fichiers de la tâche, hors fichiers pouvant contenir des secrets, et sous les limites de taille (5 Mo par fichier, 20 Mo et 200 fichiers au total). Sinon rien n'est rapporté. En profil **Planifier** aucune commande ne part ; en **Demander confirmation** la commande puis l'écriture sont demandées ; en **Autonome** l'écriture suit les règles habituelles.
+
+## Mission qui n'aboutit pas
+Le chat indique ce qui a été fait, ce qui manque (avec le motif enregistré) et propose de terminer ce qui manque, de relever d'abord la limite si elle a été atteinte, ou d'en rester là. Rien n'est relancé sans ce choix.
 
 ## Tâche impossible à placer
 Quand une tâche prête ne peut être faite par aucune configuration déclarée (`task.unplaceable`) : le moteur journalise **une fois** la tâche, ses exigences et le motif de rejet de chaque ressource ; la tâche passe en attente (la mission se ferme `BLOCKED` si rien d'autre n'avance) ; aucun appel supplémentaire n'est dépensé ; aucun droit n'est élargi ; le routage fixe est respecté (pas de repli). La reformulation ou la découpe d'une telle tâche reste à décider par une personne ou par un nouveau plan.

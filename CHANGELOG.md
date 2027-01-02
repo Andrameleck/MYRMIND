@@ -2,6 +2,9 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.18
+- **Lectures et contrôles** (#149) : un agent sait quand sa lecture est la dernière ; s’il n’a rien livré, la tâche est dite bloquée avec ce qu’il cherchait encore, au lieu de « même résultat rendu ». Un fichier absent, un fichier retiré pour secret et un dossier non lu sont distingués. Les fichiers qu’un contrôle écrit dans sa copie, jetée ensuite, sont nommés à l’agent et à vous.
+
 ## 0.6.17
 - **Claude par abonnement à nouveau proposé** (#61), par le **Claude Code officiel non modifié** : vous vous connectez dans Claude Code (bouton *Sign in*), et lui seul lit, conserve et renouvelle sa connexion. MYRMIND ne la lit plus, ne la copie plus.
 - Conditions d'Anthropic et écarts restants : `docs/configuration.md`. Écart restant : `apiKeyHelper`, Bedrock, Vertex, Foundry et les variables de jetons ne fonctionnent pas dans le bac à sable.

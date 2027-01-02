@@ -27,6 +27,9 @@ const MAX_LISTED = 800
 /** What the configuration offers, in a line a planner can use: no need to ask for what is given, no use asking for what is not. */
 const offered = modality => { const { given, missing } = describeFor(modality); return `Operations offered in this configuration: ${given.join(', ')}. Not offered: ${missing.join(', ')}. Plan only work that fits.` }
 const ROUNDS = 3
+const LAST_READING = 'This was your last reading: no other request to read will be served. Answer now with what you deliver, or say in `blocked` what you are missing.'
+/** What a check writes is looked for everywhere but here: these are not products of the project's own commands. */
+const NOT_PRODUCTS = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__']
 /** The most a wait for the end of a call may last, in milliseconds (the runtime never asks for more than 40 000). */
 const MAX_WAIT = 60000
 
@@ -64,8 +67,25 @@ export function refused(workspace, path, writeSet) {
 /** The files of the project a model may be shown, by name. */
 export const listing = workspace => [...snapshot(workspace, IGNORED).entries()].filter(([p, h]) => !PRIVATE.test(p) && !h.startsWith('link:')).map(([p]) => p).sort()
 
+/** Why a file that was asked for is not shown. A file that does not exist is never said to be forbidden, nor the reverse. */
+function unshown(workspace, name, generated) {
+  const plain = typeof name === 'string' && name && name === posix.normalize(name) && !name.startsWith('/') && name !== '..' && !name.startsWith('../')
+  if (!plain) return 'not a plain path of the project'
+  if (PRIVATE.test(name)) return 'withheld: a file that may hold secrets is never shown'
+  if (generated?.has(name) && !existsSync(join(workspace, name))) return 'does not exist in the project: a check generates it in its own copy, which is discarded'
+  let at = workspace
+  for (const part of name.split('/')) {
+    at = join(at, part)
+    let stat
+    try { stat = lstatSync(at) } catch { return 'no such file: it does not exist in the project' }
+    if (stat.isSymbolicLink()) return 'not shown: reached through a link'
+  }
+  if (name.split('/').some(part => IGNORED.includes(part))) return `not shown: it is in a folder that is not read (${IGNORED.join(', ')})`
+  return 'not a readable file of the project'
+}
+
 /** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] @param {Map<string, string> | null} [refs] The entries are chosen in the order given (the room is spent in that order); `text` writes them in that order, `sortedText` writes the same entries in alphabetical order. `refs` (path → sha256): a chosen file whose bytes have that hash is written as a reference, and spends its room all the same, so that the choice of the files never depends on it. */
-function show(workspace, names, room, skills = null, refs = null) {
+function show(workspace, names, room, skills = null, refs = null, generated = null) {
   const known = new Set(listing(workspace))
   const parts = []   // [name, text]
   const files = []   // the files whose content is in the text: {name, chars}
@@ -78,7 +98,7 @@ function show(workspace, names, room, skills = null, refs = null) {
       else { room -= body.length; parts.push([name, `--- ${name}\n${body}`]) }
       continue
     }
-    if (!known.has(name)) { parts.push([name, `--- ${name}\n(not a readable file of the project)`]); continue }
+    if (!known.has(name)) { parts.push([name, `--- ${name}\n(${unshown(workspace, name, generated)})`]); continue }
     const size = statSync(join(workspace, name)).size
     if (size > MAX_FILE || size > room) { parts.push([name, `--- ${name}\n(too large to be shown: ${size} bytes)`]); continue }
     const content = readFileSync(join(workspace, name))
@@ -156,6 +176,10 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
     saveSessions()
   }
 
+  /** Files a check wrote in its copy and that the project does not have that way. */
+  const generated = new Set()
+  const told = new Set()
+
   async function tests(label, command = String(test)) {
     if (holdsSecret(command)) throw Object.assign(new Error('refused: a secret in the command; it was not run'), { refused: true })
     const denied = await permit({ kind: 'command', command })
@@ -164,13 +188,23 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
     const startedAt = Date.now()
     try {
       cpSync(workspace, copy, { recursive: true, verbatimSymlinks: true, filter: from => !['.git', '.myrmind'].includes(from.split('/').at(-1) ?? '') && !PRIVATE.test(from.slice(workspace.length + 1)) })
+      const start = snapshot(copy, NOT_PRODUCTS)
       const done = await exec(testsArgs(copy, ['/usr/bin/bash', '-c', command]), { timeoutMs: 300000, onStart: kill => running.set(label, { abort: kill }) })
+      // The copy is discarded with what the command wrote in it: said, so that nobody takes those files for part of the project.
+      const wrote = changes(start, snapshot(copy, NOT_PRODUCTS))
+      const lost = [...wrote.created, ...wrote.modified, ...wrote.moved.map(([, to]) => to)].filter(p => !PRIVATE.test(p)).sort()
+      for (const p of lost) generated.add(p)
+      const lostText = lost.length ? `${lost.slice(0, 8).join(', ')}${lost.length > 8 ? ` and ${lost.length - 8} more` : ''}` : ''
+      if (lostText && !told.has(lostText)) {
+        told.add(lostText)
+        onEvent({ type: 'warning', text: `the check wrote files in its own copy that are not kept in your project: ${lostText}` })
+      }
       const output = `${done.stdout}${done.stderr}`.slice(-4000)
       record(`${label}-tests.txt`, output)
       const pass = done.code === 0 && !done.timedOut
       // what the repairing agent is told: the real output and its context, and where the fault seems to be (environment or product)
       const failure = pass ? null : describeFailure({ command, code: done.code, output, timedOut: done.timedOut, ms: Date.now() - startedAt })
-      return { pass, output, code: done.code, ms: Date.now() - startedAt, origin: failure?.d?.origin ?? null, certainty: failure?.d?.certainty ?? null, signals: failure?.d?.signals.map(x => x.code) ?? [], told: failure?.text ?? '', signature: pass ? null : signature(output), measure: measure(output) }
+      return { pass, output, lost: lostText, code: done.code, ms: Date.now() - startedAt, origin: failure?.d?.origin ?? null, certainty: failure?.d?.certainty ?? null, signals: failure?.d?.signals.map(x => x.code) ?? [], told: failure?.text ?? '', signature: pass ? null : signature(output), measure: measure(output) }
     } finally { rmSync(copy, { recursive: true, force: true }) }
   }
 
@@ -433,13 +467,14 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
       // After the restoration the call holds all its code: a file asked for again is not sent a second time, it is said to be there.
       const again = reduced && !restore ? asked.filter(n => given.has(n)) : []
       if (restore) chosen.restored = true
-      const more = show(workspace, restore ? [...new Set([...toShow, ...asked])] : asked.filter(n => !again.includes(n)), restore ? MAX_SHOWN : room, skills)
+      const more = show(workspace, restore ? [...new Set([...toShow, ...asked])] : asked.filter(n => !again.includes(n)), restore ? MAX_SHOWN : room, skills, null, generated)
       if (reduced) for (const f of more.files) given.add(f.name)
       lastRead = more.files
       if (again.length) more.text = [more.text, ...again.map(n => `--- ${n}\n(already shown above)`)].filter(Boolean).join('\n')
       room = more.room
       prompt = `${prompt}\n\nThe files you asked for:\n${more.text}`
       pieces.push(['code', `The files you asked for:\n${more.text}`])
+      if (round === ROUNDS - 2) { prompt = `${prompt}\n\n${LAST_READING}`; pieces.push(['engine', LAST_READING]) }
     }
     usage.promptChars = prompt.length
     onEvent({ type: 'answer', activation: call.activation, action: call.action, task: call.task ?? null, summary: String(answer?.summary ?? answer?.text ?? answer?.reasons ?? '').slice(0, 600) })
@@ -452,6 +487,10 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
       return operations.length ? { requirements: { operations, ...(native.length ? { capabilities: ['tools'] } : {}) } } : {}
     }
     const planned = (answer.tasks ?? []).map(t => ({ task: t.task, title: t.title, writeSet: t.writeSet ?? [], deps: t.deps ?? [], ...requirementsOf(t) }))
+
+    // Out of readings with nothing delivered: said as such. Handed on as a delivery, it would pass for the same result given twice.
+    if ((call.action === 'produce' || call.action === 'repair') && call.writeSet?.length && answer.read?.length && !answer.files?.length && !answer.tasks?.length && !answer.blocked && modality === 'managed')
+      answer.blocked = `it used its ${ROUNDS} answers reading and delivered nothing; it still asked for: ${answer.read.slice(0, 8).join(', ')}`
 
     if (kind === 'verify') {
       if (answer.verdict === 'fail') refusals.set(call.task, String(answer.reasons).slice(0, 2000))
@@ -530,7 +569,8 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
         if (done.pass) refusals.delete(call.task); else refusals.set(call.task, done.told || done.output)
         onEvent({ type: 'tests', activation: call.activation, task: call.task, pass: done.pass, output: done.output.slice(-800), command: wanted, origin: done.origin ?? null, signals: done.signals ?? [] })
         checks.push({ command: wanted, source: 'author', pass: !!done.pass, code: done.code ?? null, trivial: trivialCheck(wanted, exists), ...(done.origin ? { origin: done.origin, certainty: done.certainty, signals: done.signals } : {}), signature: done.signature ?? null, measure: done.measure ?? null, ms: done.ms ?? null })
-        report = `${report}\n[Check run by the engine: \`${wanted}\` ${done.pass ? 'passed' : `failed (exit ${done.code}${done.origin === 'environment' ? '; looks like an environment limit' : ''})`}.]`.slice(0, 2400)
+        const notKept = done.lost ? ` Files it wrote that are NOT in the project: ${done.lost.replaceAll(']', ')')}.` : ''
+        report = `${report}\n[Check run by the engine: \`${wanted}\` ${done.pass ? 'passed' : `failed (exit ${done.code}${done.origin === 'environment' ? '; looks like an environment limit' : ''})`}.${notKept}]`.slice(0, 2400)
       }
     }
     return { status: 'ok', usage, output: { artifacts: artifacts.length ? artifacts : [`report:${call.activation}`], fingerprint: JSON.stringify(artifacts.length ? artifacts : scrub(report)), report,

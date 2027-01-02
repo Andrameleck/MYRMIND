@@ -135,7 +135,7 @@ test('the first reading of a call that had its code withheld gives all of it bac
   assert.equal(hasCode(twice.prompts[2]), hasCode(twice.prompts[1]), 'a file asked for again is not sent a second time: the code is in the call once')
   assert.match(twice.prompts[2], /--- z\.js\n\(already shown above\)/)
   const other = await replyCall({ selection: 'on', answers: [{ ...empty, read: ['a.js'] }, { ...empty, read: ['README.md'] }, { ...empty, text: 'ok' }] })
-  assert.match(other.prompts[2], /--- README\.md\n\(not a readable file of the project\)/, 'a file that was not given is handled as always')
+  assert.match(other.prompts[2], /--- README\.md\n\(no such file: it does not exist in the project\)/, 'a file that was not given is handled as always')
   assert.ok(off.prompts[0].length > 0)
 })
 

@@ -27,7 +27,8 @@ const MAX_LISTED = 800
 /** What the configuration offers, in a line a planner can use: no need to ask for what is given, no use asking for what is not. */
 const offered = modality => { const { given, missing } = describeFor(modality); return `Operations offered in this configuration: ${given.join(', ')}. Not offered: ${missing.join(', ')}. Plan only work that fits.` }
 const ROUNDS = 3
-const LAST_READING = 'This was your last reading: no other request to read will be served. Answer now with what you deliver, or say in `blocked` what you are missing.'
+const LAST_READING = 'This was your last reading: no other request to read will be served. Answer now.'
+const OR_BLOCKED = ' If you can not deliver, say in `blocked` what you are missing.'
 /** What a check writes is looked for everywhere but here: these are not products of the project's own commands. */
 const NOT_PRODUCTS = ['.git', '.myrmind', 'node_modules', '.venv', '__pycache__']
 /** The most a wait for the end of a call may last, in milliseconds (the runtime never asks for more than 40 000). */
@@ -474,7 +475,7 @@ export function createAgentAdapter({ workspace, backends, test = null, backup, b
       room = more.room
       prompt = `${prompt}\n\nThe files you asked for:\n${more.text}`
       pieces.push(['code', `The files you asked for:\n${more.text}`])
-      if (round === ROUNDS - 2) { prompt = `${prompt}\n\n${LAST_READING}`; pieces.push(['engine', LAST_READING]) }
+      if (round === ROUNDS - 2) { const last = kind === 'work' ? LAST_READING + OR_BLOCKED : LAST_READING; prompt = `${prompt}\n\n${last}`; pieces.push(['engine', last]) }
     }
     usage.promptChars = prompt.length
     onEvent({ type: 'answer', activation: call.activation, action: call.action, task: call.task ?? null, summary: String(answer?.summary ?? answer?.text ?? answer?.reasons ?? '').slice(0, 600) })

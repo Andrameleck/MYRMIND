@@ -149,7 +149,7 @@ exports.run = async function () {
       await until(() => frame.evaluate(() => {
         for (const card of document.querySelectorAll('#providers details')) card.open = true
         const text = document.querySelector('#providers').innerText
-        return text.includes('You run the unmodified Claude Code') && text.includes('MYRMIND never collects your login') && text.includes('Claude through the API needs an Anthropic API key')
+        return text.includes('You run the unmodified Claude Code') && text.includes('MYRMIND never collects that sign-in') && text.includes('Claude through the API needs an Anthropic API key')
       }), 'the subscription conditions and the API billing are said in settings')
       checks.settingsAfterReload = true
       console.log('acceptance: result, history and settings readable after complete VS Code restart')

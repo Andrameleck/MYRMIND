@@ -228,6 +228,10 @@ test('no code path of a call reads or lends a login, and the interface states th
   assert.doesNotMatch(read('adapters/backends/claude.mjs'), /login-loan|readFileSync|cpSync|copyFileSync|\.credentials/)
   assert.match(read('vscode/panel.js'), /sendText\('claude auth login'\)/)
   assert.ok(read('vscode/media/main.js').includes(CLAUDE_NOTICE), 'the same conditions in the settings view')
+  // The installed-extension recipe looks for these words: a reworded notice is caught here, not only in CI.
+  const looked = [...read('scripts/acceptance/host.cjs').matchAll(/text\.includes\('((?:You run|MYRMIND never)[^']*)'\)/g)].map(m => m[1])
+  assert.equal(looked.length, 2)
+  for (const words of looked) assert.ok(CLAUDE_NOTICE.includes(words), words)
 })
 
 test('provisionally, a Codex subscription is offered in Managed only, whatever the level, and the level is kept', () => {

@@ -236,7 +236,19 @@ function create(context, { engine, memory }) {
     for (const n of notes) log.appendLine(n)
   }
 
-  const run = singleFlight(runMission)
+  const single = singleFlight(runMission)
+  // Once the run is over (and only then: one at a time), what was kept meanwhile is sent.
+  const run = async request => {
+    await single(request)
+    const next = held.shift()
+    if (next) await handlers.send(next)
+  }
+  run.busy = single.busy
+  // Typed while no mission can take a comment yet (its first call is still being made, or it is only a discussion):
+  // kept, then sent as the next message. Nothing typed is ever dropped.
+  let held = []
+  const holdBack = m => { held.push(m); vscode.window.showInformationMessage('MYRMIND: your message will be sent when this one is done.') }
+
   async function runMission(request) {
     if (running) throw new Error('A mission is already running.')
     if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace first: a mission writes files in your project.')
@@ -262,7 +274,9 @@ function create(context, { engine, memory }) {
     })
     // A resumed mission says nothing when it starts: it is known from the request, so that it is no longer presented as suspended.
     if (request.mission) { runningMission = request.mission; phase = { mission: request.mission, step: 'starting' } }
-    post({ type: 'state', ...lastStatus, busy: true })
+    // What was asked is on screen at once: the engine first has to decide whether it is work, which takes a model call.
+    const shown = lastStatus.session
+    post({ type: 'state', ...lastStatus, busy: true, ...(request.objective ? { session: { id: shown?.id ?? 'none', requests: [], pending: [], ...shown, messages: [...shown?.messages ?? [], { who: 'user', text: clean(request.objective) }] } } : {}) })
     try {
       const result = await running.done
       if (result.halted && result.halted !== 'paused') vscode.window.showWarningMessage(`MYRMIND: ${result.halted}`)
@@ -323,6 +337,7 @@ function create(context, { engine, memory }) {
       await refresh()
     },
     send: async m => {
+      if (run.busy()) return holdBack(m)
       // A plan waits for the person: the answer to its question decides; anything else replaces it.
       const waiting = selected && await awaiting()
       if (waiting) {
@@ -335,9 +350,13 @@ function create(context, { engine, memory }) {
       }
       return run({ objective: m.text, ...(selected ? { conversation: selected } : {}), ...(m.files?.length ? { attach: m.files } : {}) }).catch(fail)
     },
-    steer: async m => { if (runningMission) await ask({ op: 'steer', mission: runningMission, text: m.text }) },
-    stop: () => running?.stop(),
-    pause: () => running?.pause(),
+    steer: async m => {
+      if (runningMission) return ask({ op: 'steer', mission: runningMission, text: m.text })
+      if (!running && !resumer.busy()) return handlers.send(m)   // nothing runs after all: an ordinary message
+      holdBack(m)
+    },
+    stop: () => { held = []; running?.stop() },
+    pause: () => { held = []; running?.pause() },
     orchestrator: m => changeConfig(c => { c.orchestrator = { ...c.orchestrator, agent: m.agent, effort: m.effort, mode: m.mode }; return c }),
     execution: m => changeConfig(c => { c.orchestrator = { ...c.orchestrator, ...(m.routing !== undefined ? { routing: m.routing || undefined } : {}) }; return c }),
     // The choice holds for the conversation on screen and for the next new ones. A level shown is a level in force: shown once saved.

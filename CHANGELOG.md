@@ -10,6 +10,7 @@ Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag n
 - Aucun appel réel de modèle n'avait vérifié ce client à la construction.
 - **Discussion sans agents** : quel que soit le mode, le modèle de l'orchestrateur décide d'abord. Une discussion reçoit sa réponse seule, sans mission, agent, tâche ni relecture ; un travail suit le mode choisi. Cela coûte un appel de plus pour un travail. Une question sur ce qui vient d'être fait reçoit sa réponse d'après le compte rendu, dite non revérifiée.
 - **Relecture** : le relecteur reçoit la réponse écrite de l'auteur. Une livraison sans fichier, comme une réponse de conversation, était jugée sur rien et refusée.
+- **Panneau** : votre message s’affiche dès l’envoi, et ce que vous tapez avant que la mission puisse le recevoir est envoyé ensuite, jamais perdu.
 
 ## 0.6.16
 - **Une seule voie d'exécution** (#149) : le modèle demande, MYRMIND agit. Le choix Managed / Hybrid / Native disparaît de l'interface ; les anciennes valeurs sont lues, conservées et ne donnent plus d'outils à un client.

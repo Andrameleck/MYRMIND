@@ -2,6 +2,11 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.19
+
+- Une commande peut maintenant produire des fichiers du projet (construction, conversion). Elle tourne sur une copie isolée ; seuls les fichiers annoncés sont rapportés, après accord selon le menu Autorisations (#149).
+- Quand une mission n'aboutit pas, le chat dit ce qui a été fait, ce qui manque et propose quoi faire (#149).
+
 ## 0.6.18
 - **Lectures et contrôles** (#149) : un agent sait quand sa lecture est la dernière ; s’il n’a rien livré, la tâche est dite bloquée avec ce qu’il cherchait encore, au lieu de « même résultat rendu ». Un fichier absent, un fichier retiré pour secret et un dossier non lu sont distingués. Les fichiers qu’un contrôle écrit dans sa copie, jetée ensuite, sont nommés à l’agent et à vous.
 

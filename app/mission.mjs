@@ -1,6 +1,6 @@
 // A real mission on a project of the user: the one entry point of the new core for the command line and the extension.
 // Everything is in <project>/.myrmind: one journal for all missions, so that established knowledge carries over.
-import { renameSync, mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync } from 'node:fs'
+import { renameSync, mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createEngine } from '../core/engine.mjs'
 import { createRuntime } from '../core/runtime.mjs'
@@ -157,6 +157,24 @@ export function answerPermission(workspace, mission, id, allow) {
   return { answered: id }
 }
 
+/** Why the mission's calls stopped (a time limit, a client that failed), kept so that it can still be said once the run is over. */
+const haltFile = (workspace, mission) => join(stateDir(workspace), 'runs', mission, 'halted.json')
+function haltOf(workspace, mission) {
+  try { return String(JSON.parse(readFileSync(haltFile(workspace, mission), 'utf8')).why) } catch { return null }
+}
+
+/** The last thing the journal says about why a task did not go through, or null. */
+function obstacle(events, task) {
+  const last = events.findLast(e => e.payload.task === task && ['task.delivered', 'task.blocked', 'task.refused', 'task.unplaceable', 'task.unverifiable', 'user.notified'].includes(e.type))
+  if (!last || last.type === 'task.delivered') return null
+  const { reason, evidence } = last.payload
+  return String(reason ?? (Array.isArray(evidence) ? evidence.join(' ') : '')).slice(0, 500) || null
+}
+
+/** The files the calls of a task really wrote, whether or not the task was delivered. */
+const writtenFor = (view, events, task) => [...new Set(events.filter(e => e.type === 'changes.recorded' && view.activations.find(a => a.id === e.payload.activation)?.task === task)
+  .flatMap(e => [...e.payload.changes?.created ?? [], ...e.payload.changes?.modified ?? []]))]
+
 const ASKED = { shell: 'run commands', search: 'search the project' }
 
 /** Why no access this mission recorded can take this task on, in words for the person, or null. Nothing is guessed: it is read from the task and the accesses. */
@@ -187,6 +205,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
     // the person is not unfinished work.
     tasks: view.tasks.map(t => ({ id: t.id, title: t.title, state: t.state, revision: t.revision, producer: t.producer, writeSet: t.writeSet,
       delivery: { delivered: ['review', 'done'].includes(t.state) || !!t.result?.artifacts?.length, internalChecks: checksOf(t.result), internalValidation: validationOf(t), proof: proofOf(t, events), accepted: t.state === 'done', awaitingPerson: t.state === 'review' },
+      why: t.state === 'done' ? null : obstacle(events, t.id), files: writtenFor(view, events, t.id),
       report: t.result?.report ?? null, blocked: ['SUCCESS', 'CANCELLED'].includes(view.status) ? null : blockedBy(view.params.resources ?? [], t), artifacts: t.result?.artifacts ?? [], question: t.state === 'waiting' ? asked(t.id) : null,
       notice: t.state === 'waiting' ? events.findLast(e => e.type === 'user.notified' && e.payload.task === t.id)?.payload.reason ?? null : null })),
     ...monitor(engine, view, events),
@@ -195,6 +214,7 @@ export function describe(workspace, mission, engine = open(workspace)) {
       evidence: engine.db.prepare('SELECT id, type, ref, author, judged FROM evidence WHERE claim = ? AND revision = ? ORDER BY id').all(c.id, c.revision).map(e => ({ ...e, extent: extentOf(e) })) })),
     measures: report(events),
     approval: approvalOf(workspace, mission),
+    stopped: view.status === 'SUCCESS' ? null : haltOf(workspace, mission),
   }
 }
 
@@ -393,6 +413,8 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     }
     const result = signal?.aborted && !view().tasks.length ? { status: 'SUSPENDED', cause: 'interrupted' } : view().tasks.length ? await runtime.drive() : { status: 'FAILED' }
     observeFiles(engine, workspace, mission)
+    const why = adapter.state.halted && !signal?.aborted ? scrub(String(adapter.state.halted)) : null
+    if (why) record('halted.json', JSON.stringify({ why })); else rmSync(haltFile(workspace, mission), { force: true })
     // A pause leaves the mission open, to be taken up again; a stop closes it.
     const paused = signal?.aborted && signal.reason === 'pause'
     if (signal?.aborted && !paused && !view().status) user(engine, mission)('mission.close', { status: 'CANCELLED' })

@@ -213,6 +213,38 @@ test('the view: the extension activates, the page asks, and the engine answers (
       await running(() => !last('state').busy && last('state').session?.messages.length === 4)
       assert.deepEqual(last('state').session.messages.map(m => m.text), ['hello there', 'first', 'typed too soon', 'second'])
     } finally { slow.close() }
+    // A mission that can not go on says what is missing and asks; the choice is acted on (#149).
+    let calls = 0, stuck = true
+    const blocker = http.createServer((req, res) => {
+      let body = ''
+      req.on('data', d => { body += d }); req.on('end', () => {
+        calls++
+        const prompt = JSON.parse(body).messages[0].content
+        const answer = prompt.includes('To change files') ? { read: [], files: [], tasks: [], summary: 's', lesson: '', blocked: stuck ? 'which colour?' : '', check: '' } : { work: true, read: [], text: 'ok' }
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }))
+      })
+    })
+    await new Promise(done => blocker.listen(0, '127.0.0.1', done))
+    try {
+      await send({ type: 'save', config: { version: 1, orchestrator: {}, permissions: 'project', profile: 'autonomous', providers: [{ id: 'local', type: 'openai', baseURL: `http://127.0.0.1:${blocker.address().port}/v1` }], models: [model1] } })
+      await send({ type: 'reset' })
+      const said = () => last('state').session?.messages ?? []
+      await send({ type: 'send', text: 'paint the shed' })
+      await running(() => !last('state').busy && /\*\*Missing\*\*/.test(said().at(-1)?.text ?? ''))
+      assert.match(said().at(-1).text, /which colour\?[\s\S]*```ask\n.*Finish what is missing.*Leave it there/)
+      stuck = false
+      await send({ type: 'send', text: '1. How do you want to go on? → Finish what is missing' })
+      await running(() => !last('state').busy && said().filter(m => m.who === 'user').length === 2)
+      assert.match(said().filter(m => m.who === 'user')[1].text, /^Finish what the previous request left undone[\s\S]*which colour\?/)
+      stuck = true
+      await send({ type: 'reset' })
+      await send({ type: 'send', text: 'paint the fence' })
+      await running(() => !last('state').busy && /\*\*Missing\*\*/.test(said().at(-1)?.text ?? ''))
+      const before = calls
+      await send({ type: 'send', text: '1. How do you want to go on? → Leave it there' })
+      assert.equal(calls, before, 'leaving it there asks no model')
+    } finally { blocker.close() }
     await send({ type: 'reset' })
     // no technical field and no engine diagnostics in what the person is shown
     const page = readFileSync(join(root, 'vscode', 'media', 'index.html'), 'utf8') + readFileSync(join(root, 'vscode', 'media', 'main.js'), 'utf8')

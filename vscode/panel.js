@@ -8,6 +8,7 @@ const fs = require('fs')
 const path = require('path')
 const { findNode, accessesOf, call, setting } = require('./engine')
 const { suspensionText, resumeAction, resumable, createResumer, terminalLabel, singleFlight } = require('./suspension')
+const { standing, standingText, FINISH, RAISE, LEAVE } = require('./standing')
 const { wikiexport } = { wikiexport: () => require('./wikiexport.js') }
 
 const TYPES = { INFORM: 'INFO', ASK: 'QUESTION', REQUEST: 'TASK', WARN: 'BLOCKED', PROPOSE: 'PROPOSAL', CHALLENGE: 'OBJECTION', REFUTE: 'OBJECTION', CONCLUDE: 'DECISION' }
@@ -76,7 +77,10 @@ function create(context, { engine, memory }) {
       for (const x of m.messages) messages.push({ who: 'agent', type: TYPES[x.intent] ?? 'INFO', author: name(x.from), to: x.to === 'user' ? 'you' : name(x.to), text: x.content, time: '', thread: x.thread, mission: m.mission })
       const lines = m.tasks.map(t => `- **${t.id}** — ${t.state}${t.blocked ? `: ${t.blocked}` : t.report ? `: ${String(t.report).split('\n')[0].slice(0, 300)}` : ''}`)
       if (m.approval?.state === 'waiting' && !m.status) messages.push({ who: 'orchestrator', text: planText(m.approval) })
-      if (m.status || m.tasks.some(t => t.report || t.blocked)) messages.push({ who: 'orchestrator', text: `${m.status ? `**${terminalLabel(m.status)}**\n\n` : ''}${lines.join('\n')}` })
+      // A mission that did not get through says what was done, what is missing and asks what to do next.
+      const card = m.mission === runningMission ? null : standing(m)
+      if (card) messages.push({ who: 'orchestrator', text: `${m.status ? `**${terminalLabel(m.status)}**\n\n` : ''}${standingText(card)}` })
+      else if (m.status || m.tasks.some(t => t.report || t.blocked)) messages.push({ who: 'orchestrator', text: `${m.status ? `**${terminalLabel(m.status)}**\n\n` : ''}${lines.join('\n')}` })
       // Left open by the engine for inactivity: not finished, not running, resumable. Shown for every such mission; the action is offered for the latest one only, and never during a run.
       if (m.suspended && !m.status && m.mission !== runningMission) messages.push({ who: 'orchestrator', suspendedMission: m.mission, text: suspensionText(m.suspended), ...(complete && !running && !resumer.busy() && resumable(missions, { running: false }) === m.mission ? { action: resumeAction(c?.id, m.mission) } : {}) })
       if (!m.status) for (const t of m.tasks) {
@@ -291,12 +295,33 @@ function create(context, { engine, memory }) {
   }
   const resumer = createResumer({ read: missionsOf, selected: () => selected, busy: () => !!running || run.busy(), launch: r => run(r) })
 
-  /** The mission of the conversation on screen that waits for the approval of its plan, if any. */
-  async function awaiting() {
+  /** The last mission of the conversation on screen, if any. */
+  async function lastMission() {
     const conv = await ask({ op: 'conversations.get', id: selected }).catch(() => null)
     const last = conv?.missions?.at(-1)
-    const m = last ? await ask({ op: 'show', mission: last }).catch(() => null) : null
-    return m?.approval?.state === 'waiting' && !m.status ? m : null
+    return last ? await ask({ op: 'show', mission: last }).catch(() => null) : null
+  }
+
+  /** The answer to the choice offered for a mission that did not get through: true when it was one, and has been acted on. */
+  async function chose(m, text) {
+    const card = standing(m)
+    if (!card) return false
+    const say = String(text).split('→').pop().trim()
+    // Only the reply of the dialog, or the words of a choice, answers it: anything else typed is a new request.
+    const answered = String(text).includes(`${card.ask.question} →`)
+    if (say === RAISE) { await vscode.commands.executeCommand('workbench.action.openSettings', 'myrmind.budget'); return true }
+    if (say === LEAVE) { if (!m.status) await ask({ op: 'decide', mission: m.mission, decision: { action: 'stop' } }); await refresh(); return true }
+    if (say === FINISH) {
+      if (!m.status) await ask({ op: 'decide', mission: m.mission, decision: { action: 'stop' } })
+      await run({ objective: card.followUp, conversation: selected }).catch(fail)
+      return true
+    }
+    if (card.question && answered && say !== 'no preference') {
+      await ask({ op: 'decide', mission: m.mission, decision: { action: 'answer', task: card.question.task, note: say } })
+      await run({ mission: m.mission, conversation: selected }).catch(fail)
+      return true
+    }
+    return false
   }
 
   const attached = async files => post({ type: 'attached', files: (await ask({ op: 'attachments.save', files })).map(f => f.name) })
@@ -339,7 +364,9 @@ function create(context, { engine, memory }) {
     send: async m => {
       if (run.busy()) return holdBack(m)
       // A plan waits for the person: the answer to its question decides; anything else replaces it.
-      const waiting = selected && await awaiting()
+      const last = selected ? await lastMission() : null
+      const waiting = last?.approval?.state === 'waiting' && !last.status ? last : null
+      if (last && !waiting && await chose(last, m.text)) return
       if (waiting) {
         // The page answers "n. question → option"; a message typed by hand is read the same way, by its last words.
         const say = String(m.text).split('→').pop().trim()

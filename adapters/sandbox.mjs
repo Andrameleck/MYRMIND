@@ -39,11 +39,14 @@ export function clientArgs({ home, socket, binds = [], env = {}, command, args =
     '--chdir', '/sandbox/ws', '/usr/bin/sh', '-c', start, 'client', ...args]
 }
 
-/** One confined process, killed with all its children at the deadline.
- *  @param {string[]} args @param {{input?: string, timeoutMs?: number, onStart?: (kill: () => void) => void}} [options] */
-export function run(args, { input = '', timeoutMs = 60000, onStart } = {}) {
+/** One confined process, killed with all its children at the deadline. env: variables the process is to receive that must not
+ *  appear in its command line (a key); nothing else of the host's environment reaches it.
+ *  @param {string[]} args @param {{input?: string, timeoutMs?: number, onStart?: (kill: () => void) => void, env?: Record<string, string>}} [options] */
+export function run(args, { input = '', timeoutMs = 60000, onStart, env } = {}) {
   return new Promise(resolve => {
-    const child = spawn('/usr/bin/bwrap', args, { detached: true, env: {} })
+    // bwrap is started with nothing but `env`, so keeping it (no --clearenv) passes exactly that.
+    const clear = env && Object.keys(env).length ? args.indexOf('--clearenv') : -1
+    const child = spawn('/usr/bin/bwrap', args.filter((_, i) => i !== clear || clear < 0), { detached: true, env: env ?? {} })
     let stdout = ''
     let stderr = ''
     let timedOut = false

@@ -108,10 +108,9 @@ test('the arguments given to the clients', () => {
   assert.deepEqual(native.slice(0, 3), ['exec', 'resume', 'abc'])
   assert.ok(native.includes('--dangerously-bypass-approvals-and-sandbox') && native.includes('multi_agent') && !native.includes('shell_tool'))
   assert.ok(!native.some(a => /api/i.test(a)))
-  const c = claudeArgs({ model: 'm', modality: 'managed', schema: {} })
+  const c = claudeArgs({ model: 'm', schema: {}, session: { resume: true, provider: 'u' } })
   assert.deepEqual(c.slice(c.indexOf('--tools'), c.indexOf('--tools') + 2), ['--tools', ''])
-  const n = claudeArgs({ model: 'm', modality: 'native', schema: {}, session: { resume: true, provider: 'u' } })
-  assert.ok(n.includes('--resume') && n.includes('--disallowedTools') && !n.includes('--tools'))
+  assert.ok(c.includes('--resume') && !c.includes('--permission-mode') && !c.includes('--fallback-model'))
 })
 
 test('the workspace of a client is its copy: writable for a native client, read-only for a hybrid one, and nothing else of the host', { skip: !confined() }, async () => {

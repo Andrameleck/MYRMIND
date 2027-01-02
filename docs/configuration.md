@@ -12,14 +12,48 @@ in Git:
 
 ## Providers and models
 
-A **provider** is an account or a server: `codex` (a subscription, through its client; give the account
+A **provider** is an account or a server: `claude` or `codex` (a subscription, through its official client; give the account
 folder, a login of MYRMIND's own), or `openai` (any server that speaks chat/completions: OpenAI, a compatible API, a local
 server). A **model** belongs to a provider; each declared model becomes an access the agents can use. A key typed in the
 form goes to `keys.env`; the configuration and the view only ever show its name. Four protocols are implemented for an API provider (`openai-completions`, `openai-responses`, `anthropic-messages`, `google-generative-ai`; the form of a provider offers the choice); an API call is text only, with no tool and no session resume. They are checked against stand-in servers, not against a real provider (see [capacites.md](capacites.md)).
 
-**Claude** is used through an API provider (`anthropic-messages`) with an Anthropic API key, billed separately from a
-Claude subscription; such an access has no client tools. A `claude` (subscription) provider from an earlier version is
-kept in the configuration but refused, and its quota is not asked (since 0.6.15, [#61](https://github.com/Andrameleck/MYRMIND/issues/61)).
+**Claude** can be used two ways: through an API provider (`anthropic-messages`) with an Anthropic API key, or through the
+official, unmodified Claude Code (`claude` provider, since 0.6.17). *Sign in* opens `claude auth login` in a terminal with
+the provider's folder, and Claude Code alone reads, keeps and renews that sign-in
+([#61](https://github.com/Andrameleck/MYRMIND/issues/61)). The client gets no tool (Managed). Needs Linux with bubblewrap.
+
+**How a call is paid.** Before each call MYRMIND asks `claude auth status`. A `claude.ai` sign-in that names its plan is a
+subscription and is used as it is. Anything else (API key, third-party provider, or a sign-in whose billing can not be told)
+sends nothing unless the provider says `allowBilled` (*Allow billed use*), and is then said in the mission. The quota view
+shows the access and how it is billed when it can be verified. An `ANTHROPIC_API_KEY` of the environment reaches the client
+only if billed use is allowed and the folder has no sign-in of its own. Extra usage enabled on a Claude account can not be
+seen from here. When a subscription's quota is used up, no access billed per use takes over.
+
+### Conditions that apply
+
+Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance) (read 2027-01-01), sections *Can customers
+offer Claude Code in their products?* and *Authentication and credential use*, read together: Claude Code may run inside a
+product, where each end user signs in to the unmodified binary with their own subscription. No individual approval is
+asked for by these sections. Their conditions, and where MYRMIND stands:
+
+| Condition | MYRMIND |
+|---|---|
+| The publisher agrees to the [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) | **open**, the publisher's: the terms take effect on electronic consent or first access to the services, whichever is earlier; no individual agreement or form is asked for. Neither the page nor the terms say which act counts for a product that only runs Claude Code |
+| The binary is not modified | met: run as installed, mounted read-only in MYRMIND's sandbox |
+| No built-in authentication method is removed, disabled or restricted (claude.ai account, own API key, third-party provider) | sign-in offers every method; claude.ai and Console sign-ins and `ANTHROPIC_API_KEY` work (billed ones once allowed). **Gap**: `apiKeyHelper` (user settings are not loaded), Bedrock, Vertex and Foundry (their variables, credential files and hosts do not reach the sandbox), and the `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` variables (MYRMIND passes no token) |
+| No payment, resale or intermediation of usage; each user authenticates with their own credentials, billed to them | met |
+| No collection, storage or intermediation of Claude.ai credentials or session tokens; sign-in through Anthropic's flow | met for calls and sign-in. **Open**: the recovery of loans left by versions up to 0.6.14 still reads that copy, and *Set aside an old Claude login copy* moves one; `lend` remains in the code, used by tests only |
+| The Claude Code and Anthropic names are used in plain text only, never as part of the product or suggesting endorsement | met |
+
+The same page says the advertised limits of Pro and Max assume ordinary, individual use: a large HIVE may use them fast.
+
+## Discussion and work
+
+In every mode, the orchestrator's model is asked first whether the message is work. A discussion (greeting, general question,
+opinion, unclear request) is answered by it alone and kept in the conversation: no mission, agent, task or review; its usage
+is recorded with the entry but not in the usage view. Anything to change, run, check or read in the project is a mission of
+the chosen mode, at the cost of one call more. A question about what was just done is answered from what was recorded, and said not
+checked again; asking to verify is work. A doubtful or failed answer is taken as work.
 
 ## Permissions
 

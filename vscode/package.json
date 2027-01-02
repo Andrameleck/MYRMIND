@@ -7,7 +7,7 @@
     "AI",
     "Other"
   ],
-  "version": "0.6.16",
+  "version": "0.6.17",
   "publisher": "Andrameleck",
   "preview": true,
   "license": "AGPL-3.0-only",
@@ -120,7 +120,7 @@
               }
             }
           },
-          "markdownDescription": "Optional: model accesses declared by hand, which take the place of those of the configuration (MYRMIND view → Settings). Leave empty to use the providers and models you configured there. A `claude` (subscription) access is refused: use an Anthropic API access, billed separately."
+          "markdownDescription": "Optional: model accesses declared by hand, which take the place of those of the configuration (MYRMIND view → Settings). Leave empty to use the providers and models you configured there. A `claude` (subscription) access runs the official Claude Code in Managed only; the conditions that apply are shown in the settings view."
         },
         "myrmind.routing": {
           "type": "object",

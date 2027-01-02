@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { open, stateDir } from './mission.mjs'
 import { PROFILES } from '../core/autonomy.mjs'
+import { scrub } from '../core/secrets.mjs'
 
 export const VERSION = 1
 const MAX_TITLE = 100
@@ -65,13 +66,15 @@ export const list = (workspace, { archived = false } = {}) => read(workspace).it
 export const get = (workspace, id) => read(workspace).items.find(c => c.id === id) ?? null
 
 /** Records a mission in a conversation (a new one when none is named) and returns its id. */
-export function record(workspace, { conversation = null, mission, title = '', profile = /** @type {string | null} */ (null) }) {
+export function record(workspace, { conversation = null, mission = /** @type {string | null} */ (null), title = '', profile = /** @type {string | null} */ (null), chat = /** @type {{ask: string, reply: string, access?: string, model?: string, usage?: any} | null} */ (null) }) {
   return locked(workspace, () => {
     const data = read(workspace)
     let c = conversation ? data.items.find(i => i.id === conversation) : null
     if (conversation && !c) throw new Error(`conversations: unknown: ${conversation}`)
     if (!c) { c = { id: `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, title: clean(title).slice(0, MAX_TITLE) || 'Untitled', at: Date.now(), missions: [], archived: false }; data.items.unshift(c) }
-    if (!c.missions.includes(mission)) c.missions.push(mission)
+    if (mission && !c.missions.includes(mission)) c.missions.push(mission)
+    // A discussion is kept beside the missions, with its place among them; it is not one.
+    if (chat) c.chats = [...(c.chats ?? []), { ...chat, ask: scrub(String(chat.ask)).slice(0, 8000), reply: scrub(String(chat.reply)).slice(0, 8000), at: Date.now(), after: c.missions.length }].slice(-MAX_ITEMS)
     // The conversation keeps its permission profile whatever model answers (#149).
     if (profile && !c.profile) c.profile = profile
     c.at = Date.now()
@@ -139,13 +142,15 @@ export function followUp(workspace, id, request) {
   if (!c) throw new Error(`conversations: unknown: ${id}`)
   const ask = clean(request)
   if (!ask) throw new Error('conversations: an empty request')
-  if (!c.missions.length) return ask
+  const talk = (c.chats ?? []).slice(-4).map(x => `- They said "${clean(x.ask).slice(0, 300)}" and you answered "${clean(x.reply).slice(0, 500)}"`)
+  const said = talk.length ? `\n\nDiscussed in this conversation:\n${talk.join('\n')}` : ''
+  if (!c.missions.length) return `${ask}${said}`
   const engine = open(workspace)
   try {
     const before = c.missions.slice(-3).map(m => { const v = engine.view(m); return v ? `- "${clean(v.objective.split('\n\nEarlier in this conversation:')[0]).slice(0, 160)}" → ${v.status ?? 'in progress'}` : '' }).filter(Boolean)
-    if (!before.length) return ask
+    if (!before.length) return `${ask}${said}`
     const last = engine.view(c.missions.at(-1))
-    return `${ask}\n\nEarlier in this conversation:\n${before.join('\n')}${last ? `\n${carried(engine, last)}` : ''}`
+    return `${ask}\n\nEarlier in this conversation:\n${before.join('\n')}${last ? `\n${carried(engine, last)}` : ''}${said}`
   } finally { engine.close() }
 }
 

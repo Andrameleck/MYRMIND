@@ -2,6 +2,16 @@
 
 Convention de version : `AGENTS.md`. Les versions intermédiaires n'ont ni tag ni release.
 
+## 0.6.17
+- **Claude par abonnement à nouveau proposé** (#61), par le **Claude Code officiel non modifié** : vous vous connectez dans Claude Code (bouton *Sign in*), et lui seul lit, conserve et renouvelle sa connexion. MYRMIND ne la lit plus, ne la copie plus.
+- Conditions d'Anthropic et écarts restants : `docs/configuration.md`. Écart restant : `apiKeyHelper`, Bedrock, Vertex, Foundry et les variables de jetons ne fonctionnent pas dans le bac à sable.
+- Managed seul. Toute méthode de connexion est acceptée ; un usage facturé à l'usage, ou dont la facturation est inconnue, exige *Allow billed use*. Le mode est affiché avec les quotas. Quota d'abonnement (Claude ou Codex) épuisé : aucun accès payant ne prend le relais.
+- Sessions existantes conservées à leur place. Les anciennes copies de connexion ne sont ni montées ni supprimées ; un prêt interrompu d'une version antérieure est toujours repris au démarrage.
+- Aucun appel réel de modèle n'avait vérifié ce client à la construction.
+- **Discussion sans agents** : quel que soit le mode, le modèle de l'orchestrateur décide d'abord. Une discussion reçoit sa réponse seule, sans mission, agent, tâche ni relecture ; un travail suit le mode choisi. Cela coûte un appel de plus pour un travail. Une question sur ce qui vient d'être fait reçoit sa réponse d'après le compte rendu, dite non revérifiée.
+- **Relecture** : le relecteur reçoit la réponse écrite de l'auteur. Une livraison sans fichier, comme une réponse de conversation, était jugée sur rien et refusée.
+- **Panneau** : votre message s’affiche dès l’envoi, et ce que vous tapez avant que la mission puisse le recevoir est envoyé ensuite, jamais perdu.
+
 ## 0.6.16
 - **Une seule voie d'exécution** (#149) : le modèle demande, MYRMIND agit. Le choix Managed / Hybrid / Native disparaît de l'interface ; les anciennes valeurs sont lues, conservées et ne donnent plus d'outils à un client.
 - **Autorisations** dans le chat : *Plan*, *Ask for confirmation*, *Autonomous in the project*, appliquées par le moteur au moment d'écrire ou de lancer une commande. Une mission garde comme plafond son profil de départ.

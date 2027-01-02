@@ -52,7 +52,7 @@ scripts/install-extension.sh      # packages and installs the extension, then re
 ```
 
 Then open the view, **Settings**, and declare a provider and a model (a subscription client signed in with a login of
-MYRMIND's own, or an API). Claude is available through an Anthropic API key only, billed separately from a subscription. Details: [docs/installation.md](docs/installation.md), [docs/configuration.md](docs/configuration.md).
+MYRMIND's own, or an API). Claude works with an API key, or with your own subscription through the official Claude Code ([conditions](docs/configuration.md)). Details: [docs/installation.md](docs/installation.md), [docs/configuration.md](docs/configuration.md).
 
 ## Usage
 
@@ -98,7 +98,8 @@ yours ([configuration.md](docs/configuration.md#your-own-skills)).
 - No measured benefit, on quality or tokens.
 - Native clients (Codex) work in a private copy of the project; what they changed is compared with the original and only what a task may write is kept.
 - The API backend speaks four protocols (chat completions, OpenAI responses, Anthropic messages, Google generative AI); the key is read from the environment and sent in a header, never in an address.
-- A subscription's login stays in a directory MYRMIND manages and is copied into the private home of the client while it runs, inside the sandbox. Experiments with a stand-in client (not the real clients) showed that, in the current architecture, a tool running in that sandbox could reach it by several routes (file, environment, process information, the allowed destination); a prototype separation closed the routes it tested but is not part of MYRMIND. How the real clients behave is not yet evaluated ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)). No guarantee of isolation is claimed. API keys stay outside the repository and the project (`~/.config/myrmind/keys.env`).
+- Claude Code reads and renews its own login, in a folder mounted in its sandbox; it gets no tool. MYRMIND never opens that file.
+- A Codex subscription's login stays in a directory MYRMIND manages and is copied into the private home of the client while it runs, inside the sandbox. Experiments with a stand-in client (not the real clients) showed that, in the current architecture, a tool running in that sandbox could reach it by several routes (file, environment, process information, the allowed destination); a prototype separation closed the routes it tested but is not part of MYRMIND. How the real clients behave is not yet evaluated ([#61](https://github.com/Andrameleck/MYRMIND/issues/61)). No guarantee of isolation is claimed. API keys stay outside the repository and the project (`~/.config/myrmind/keys.env`).
 - Confinement of the clients needs Linux and bubblewrap; elsewhere the clients do not start. Remaining operational limits are tracked in [#18](https://github.com/Andrameleck/MYRMIND/issues/18) and [#61](https://github.com/Andrameleck/MYRMIND/issues/61).
 - The view has been exercised against a stand-in for VS Code and two real runs of the adapter; it is young.
 

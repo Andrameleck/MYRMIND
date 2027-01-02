@@ -1,3 +1,6 @@
+// NO CALL LENDS A LOGIN ANY MORE (#61): Claude Code uses its own login folder (backends/claude.mjs). What is left here takes
+// back the copies older versions may have left, at start (`recover`); `lend` stays only to build those states in tests.
+//
 // A login lent to a client for the length of one call (issue #131, invariant I1 of the #18/#61 design note):
 // the client gets a copy to work with, and the copy is gone when the last call using it ends. Only the sessions stay.
 // A token the client renewed goes back to the login folder it came from, so a rotation does not lose the login.

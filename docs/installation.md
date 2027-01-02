@@ -35,8 +35,11 @@ A subscription is used through its client, with a login folder **separate from y
 CODEX_HOME=~/.local/share/myrmind/codex-home codex login
 ```
 
-Your everyday login (`~/.codex`) is never used unless you allow it explicitly for a provider. A Claude subscription is not
-offered: a login folder made for it by an earlier version stays on your disk, unused.
+For Claude Code, install it, add a `claude` provider and press *Sign in* (or run `claude auth login` with
+`CLAUDE_CONFIG_DIR` set to the provider's folder). Your usage is counted against your own plan;
+the conditions that apply are in [configuration.md](configuration.md).
+
+Your everyday login (`~/.codex`, `~/.claude`) is never used unless you allow it explicitly for a provider.
 
 ## Coming from an earlier version
 

@@ -141,7 +141,8 @@ test('quotas are read from the clients themselves, without any model call and wi
   const { quotas, clientStatus } = await import('../../app/quota.mjs')
   const bin = mkdtempSync(join(tmpdir(), 'myrmind-bin-'))
   const log = join(bin, 'calls.log')
-  // a stand-in of the Codex app server; a Claude subscription is closed (test-claude-closed.mjs)
+  // a stand-in of the Codex app server, and of a Claude Code nobody signed in to (the signed-in case: test-claude-access.mjs)
+  writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho \'{"loggedIn":false}\'\n'); chmodSync(join(bin, 'claude'), 0o755)
   writeFileSync(join(bin, 'codex'), `#!/usr/bin/env node
 const fs = require('fs'); fs.appendFileSync(${JSON.stringify(log)}, 'codex ' + process.argv.slice(2).join(' ') + ' home=' + process.env.CODEX_HOME + '\\n')
 require('readline').createInterface({ input: process.stdin }).on('line', l => { const m = JSON.parse(l)
@@ -155,7 +156,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', l => { 
     const out = await quotas([{ id: 'c', type: 'codex', configDir: login }, { id: 'k', type: 'claude', configDir: login }, { id: 'api', type: 'openai', baseURL: 'http://x/v1' }, { id: 'gone', type: 'codex', configDir: join(login, 'nope') }])
     assert.deepEqual(out[0].windows.map(w => [w.label, w.used]), [['5 h', 12], ['week', 83]])
     assert.equal(out[0].plan, 'plus')
-    assert.equal(out[1].closed, true)
+    assert.equal(out[1].signedOut, true)
     assert.deepEqual(out[2], { id: 'api', api: true, local: 'http://x/v1' })
     assert.equal(out[3].signedOut, true)
     assert.ok(!existsSync(join(login, 'nope')), 'a missing login folder is not created')

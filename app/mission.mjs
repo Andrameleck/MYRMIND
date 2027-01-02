@@ -45,8 +45,7 @@ import { missingOperations, operationsFor } from '../core/operations.mjs'
 import { judge, narrowest } from '../core/autonomy.mjs'
 import { openaiBackend } from '../adapters/backends/openai.mjs'
 import { codexBackend } from '../adapters/backends/codex.mjs'
-import { claudeBackend } from '../adapters/backends/claude.mjs'
-import { CLAUDE_SUBSCRIPTION_CLOSED } from '../adapters/claude-access.mjs'
+import { claudeBackend, claudeUnavailable } from '../adapters/backends/claude.mjs'
 import { CODEX_TOOLS_OFFERED, CODEX_TOOLS_CLOSED } from '../adapters/codex-access.mjs'
 import { fakeBackend } from '../adapters/backends/fake.mjs'
 import { keepSessions, redact, scrub } from '../core/secrets.mjs'
@@ -62,6 +61,13 @@ const ESTIMATE = 8000
  *            maxParallel?: number, price?: any, dataLeaves?: boolean} & Record<string, any>} Access
  * One way of reaching a model, as the user describes it. The first one that is admissible is used.
  */
+
+/** For each subscription access, the accesses billed per use (an API with a key that is not on this machine or network, or a
+ *  Claude access allowed to bill): when its quota is used up they are not used instead of it. */
+export function paidAfter(accesses) {
+  const paid = accesses.filter(a => (a.backend === 'openai' && a.apiKeyEnv && (a.dataLeaves ?? true)) || (a.backend === 'claude' && a.allowBilled)).map(a => a.id)
+  return Object.fromEntries(accesses.filter(a => CLIENTS.includes(a.backend)).map(a => [a.id, paid.filter(id => id !== a.id)]))
+}
 
 /** The registry the router reads, from the accesses the user declared. Backend settings stay out of it. */
 export function registryOf(accesses) {
@@ -157,7 +163,7 @@ const ASKED = { shell: 'run commands', search: 'search the project' }
 function blockedBy(resources, task) {
   if (!['ready', 'waiting'].includes(task.state) || !resources.length) return null
   const need = task.requirements ?? {}
-  const usable = resources.filter(r => r.adapter !== 'claude').map(commonTools)
+  const usable = resources.map(commonTools)
   const why = !CODEX_TOOLS_OFFERED && resources.some(r => r.adapter === 'codex') ? ` ${CODEX_TOOLS_CLOSED}` : ''
   if (!usable.length) return `No access this mission was started with can be used in this version. Your history and files are kept: send the request again in this conversation to start a new mission.${why}`
   if (usable.some(r => (need.capabilities ?? []).every(c => r.capabilities.includes(c)) && !missingOperations(need.operations ?? [], r).length)) return null
@@ -261,12 +267,13 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
   approval = String(approval ?? /** @type {any} */ (project).approval ?? 'costly')
   if (!['costly', 'always', 'never'].includes(approval)) throw new Error('approval: costly, always or never')
   if (modality === 'auto' && project.modality) modality = project.modality
-  // A Claude subscription access is refused, however it was declared; the others go on without it (#61).
-  const closed = accesses.filter(a => a.backend === 'claude')
-  if (closed.length) {
+  // Where Claude Code can not run, the other accesses go on without it.
+  const unavailable = accesses.some(a => a.backend === 'claude') ? claudeUnavailable() : null
+  if (unavailable) {
+    const closed = accesses.filter(a => a.backend === 'claude')
     accesses = accesses.filter(a => a.backend !== 'claude')
-    if (!accesses.length || (routing?.policy === 'fixed' && closed.some(a => a.id === routing.fixed))) throw new Error(CLAUDE_SUBSCRIPTION_CLOSED)
-    onEvent({ type: 'warning', text: `${closed.map(a => a.id).join(', ')}: ${CLAUDE_SUBSCRIPTION_CLOSED}` })
+    if (!accesses.length || (routing?.policy === 'fixed' && closed.some(a => a.id === routing.fixed))) throw new Error(unavailable)
+    onEvent({ type: 'warning', text: `${closed.map(a => a.id).join(', ')}: ${unavailable}` })
   }
   // A Codex access declared with tools runs in Managed, which is narrower than what was asked, never wider (#61, provisional).
   const codex = accesses.filter(a => a.backend === 'codex')
@@ -319,16 +326,16 @@ export async function runMissionUnguarded({ workspace, mission = `m${Date.now().
     // A session that holds a secret is not usable in this run either: it is left out as it is read.
     const sessions_ = new Map(Object.entries(keepSessions(loaded).kept))
     const adapter = createAgentAdapter({ workspace, backends, test, permit: action => permit({ workspace, mission, action, ceiling, onEvent, answerIn, signal }), backup: join(stateDir(workspace), 'backup', mission), backupRisk: { dir: join(stateDir(workspace), 'backup-risk', mission) }, record, onEvent,
-      skills, profiles, fallback: accesses.length > 1 && (routing?.policy ?? 'first') !== 'fixed', sessions: sessions_, saveSessions: () => {
+      skills, profiles, fallback: accesses.length > 1 && (routing?.policy ?? 'first') !== 'fixed', paidAfter: paidAfter(accesses), sessions: sessions_, saveSessions: () => {
         const { kept, dropped } = keepSessions(sessions_)
         if (dropped) onEvent({ type: 'warning', text: 'a session holds a secret: it is not saved and will not resume' })
         writeFileSync(sessionFile, JSON.stringify(kept), { mode: 0o600 })
         chmodSync(sessionFile, 0o600) // the mode of writeFileSync does not change a file that already exists
       } })
-    // A mission begun with a Claude subscription still lists it: it is never chosen again, unless the same name is now another access.
+    // A mission may list a Claude access that is not there any more: it is not chosen, unless the same name is now another access.
     const gone = (view().params.resources ?? []).filter(r => r.adapter === 'claude' && !backends[r.group ?? r.id])
     for (const r of gone) adapter.state.exhausted.add(r.group ?? r.id)
-    if (gone.length) onEvent({ type: 'warning', text: `this mission was started with ${[...new Set(gone.map(r => r.group ?? r.id))].join(', ')}: ${CLAUDE_SUBSCRIPTION_CLOSED} If it can not go on, start a new mission.` })
+    if (gone.length) onEvent({ type: 'warning', text: `this mission was started with ${[...new Set(gone.map(r => r.group ?? r.id))].join(', ')}, which can not be used now. If it can not go on, start a new mission.` })
     // Nor is a Codex variant with tools that a mission recorded: its Managed variant goes on.
     const armed = CODEX_TOOLS_OFFERED || unified ? [] : (view().params.resources ?? []).filter(r => r.adapter === 'codex' && r.modality !== 'managed')
     for (const r of armed) adapter.state.exhausted.add(r.id)

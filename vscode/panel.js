@@ -46,7 +46,7 @@ function create(context, { engine, memory }) {
   const sure = (text, ...buttons) => vscode.window.showWarningMessage(text, { modal: true }, ...buttons)
 
   // ---- what the page is shown ----
-  const clean = text => String(text ?? '').split('\n\nEarlier in this conversation:')[0].split('\n\nAttached by the user.')[0].trim()
+  const clean = text => String(text ?? '').split('\n\nDiscussed in this conversation:')[0].split('\n\nEarlier in this conversation:')[0].split('\n\nAttached by the user.')[0].trim()
   const modelName = (m, agent) => Object.keys(m.usage?.[agent] ?? {})[0] ?? m.agents.find(a => a.id === agent)?.model ?? null
 
   /** The plan of a team or a hive, as a table and the one question the person is asked (the page turns the block into a dialog). */
@@ -61,7 +61,11 @@ function create(context, { engine, memory }) {
     const messages = []
     const requests = []
     const pending = []
-    for (const m of missions) {
+    // What was only discussed, at its place among the missions.
+    const talk = [...(c?.chats ?? [])]
+    const talked = upTo => { while (talk.length && talk[0].after <= upTo) { const x = talk.shift(); messages.push({ who: 'user', text: x.ask }, { who: 'orchestrator', text: x.reply }) } }
+    for (const [index, m] of missions.entries()) {
+      talked(index)
       messages.push({ who: 'user', text: clean(m.objective) })
       const name = id => { const model = modelName(m, id); const role = m.agents.find(a => a.id === id)?.role; return ['orch', 'orchestrator', 'chat'].includes(id) || ['chat', 'orchestrator'].includes(role) ? 'orchestrator' : model ? `${id} (${model})` : id }
       for (const t of m.tasks) {
@@ -91,6 +95,7 @@ function create(context, { engine, memory }) {
       requests.push({ at: Date.now(), title: clean(m.objective), mode: m.mode, squad: m.mode === 'squad' ? 'Team' : undefined, squadThread: m.mode === 'squad' ? `team-${m.mission}` : undefined, mission: m.mission,
         tokens: lead.calls ? lead : null, agents, activity: m.agents.map(a => a.doing).filter(Boolean)[0] ?? '', opened: [] })
     }
+    talked(Infinity)
     return { id: c?.id ?? 'none', messages, requests, pending }
   }
 
@@ -231,7 +236,19 @@ function create(context, { engine, memory }) {
     for (const n of notes) log.appendLine(n)
   }
 
-  const run = singleFlight(runMission)
+  const single = singleFlight(runMission)
+  // Once the run is over (and only then: one at a time), what was kept meanwhile is sent.
+  const run = async request => {
+    await single(request)
+    const next = held.shift()
+    if (next) await handlers.send(next)
+  }
+  run.busy = single.busy
+  // Typed while no mission can take a comment yet (its first call is still being made, or it is only a discussion):
+  // kept, then sent as the next message. Nothing typed is ever dropped.
+  let held = []
+  const holdBack = m => { held.push(m); vscode.window.showInformationMessage('MYRMIND: your message will be sent when this one is done.') }
+
   async function runMission(request) {
     if (running) throw new Error('A mission is already running.')
     if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace first: a mission writes files in your project.')
@@ -244,7 +261,7 @@ function create(context, { engine, memory }) {
     const policy = o.routing ?? (preferred ? 'first' : undefined)
     const routing = policy === 'fixed' && preferred ? { policy, fixed: preferred.id } : policy ? { policy } : undefined
     const given = { budget: setting(vscode, 'budget'), sessions: setting(vscode, 'sessions'), cognition: setting(vscode, 'cognition'), approval: setting(vscode, 'approval'), delegation: setting(vscode, 'delegation') }
-    const body = { op: 'run', canAsk: true, workspace: folder(), mode: o.mode ?? 'agent', ...(overrides.length ? { accesses: overrides } : {}), ...(preferred ? { preferred: preferred.id } : {}), ...(routing ? { routing } : {}),
+    const body = { op: 'run', canAsk: true, chat: true, workspace: folder(), mode: o.mode ?? 'agent', ...(overrides.length ? { accesses: overrides } : {}), ...(preferred ? { preferred: preferred.id } : {}), ...(routing ? { routing } : {}),
       ...Object.fromEntries(Object.entries(given).filter(([, v]) => v && (typeof v !== 'object' || Object.keys(v).length))), ...request }
     running = call(node(), engine(), body, event => {
       if (event.type === 'started') { selected = event.conversation; runningMission = event.mission; refresh() }
@@ -257,7 +274,9 @@ function create(context, { engine, memory }) {
     })
     // A resumed mission says nothing when it starts: it is known from the request, so that it is no longer presented as suspended.
     if (request.mission) { runningMission = request.mission; phase = { mission: request.mission, step: 'starting' } }
-    post({ type: 'state', ...lastStatus, busy: true })
+    // What was asked is on screen at once: the engine first has to decide whether it is work, which takes a model call.
+    const shown = lastStatus.session
+    post({ type: 'state', ...lastStatus, busy: true, ...(request.objective ? { session: { id: shown?.id ?? 'none', requests: [], pending: [], ...shown, messages: [...shown?.messages ?? [], { who: 'user', text: clean(request.objective) }] } } : {}) })
     try {
       const result = await running.done
       if (result.halted && result.halted !== 'paused') vscode.window.showWarningMessage(`MYRMIND: ${result.halted}`)
@@ -318,6 +337,7 @@ function create(context, { engine, memory }) {
       await refresh()
     },
     send: async m => {
+      if (run.busy()) return holdBack(m)
       // A plan waits for the person: the answer to its question decides; anything else replaces it.
       const waiting = selected && await awaiting()
       if (waiting) {
@@ -330,9 +350,13 @@ function create(context, { engine, memory }) {
       }
       return run({ objective: m.text, ...(selected ? { conversation: selected } : {}), ...(m.files?.length ? { attach: m.files } : {}) }).catch(fail)
     },
-    steer: async m => { if (runningMission) await ask({ op: 'steer', mission: runningMission, text: m.text }) },
-    stop: () => running?.stop(),
-    pause: () => running?.pause(),
+    steer: async m => {
+      if (runningMission) return ask({ op: 'steer', mission: runningMission, text: m.text })
+      if (!running && !resumer.busy()) return handlers.send(m)   // nothing runs after all: an ordinary message
+      holdBack(m)
+    },
+    stop: () => { held = []; running?.stop() },
+    pause: () => { held = []; running?.pause() },
     orchestrator: m => changeConfig(c => { c.orchestrator = { ...c.orchestrator, agent: m.agent, effort: m.effort, mode: m.mode }; return c }),
     execution: m => changeConfig(c => { c.orchestrator = { ...c.orchestrator, ...(m.routing !== undefined ? { routing: m.routing || undefined } : {}) }; return c }),
     // The choice holds for the conversation on screen and for the next new ones. A level shown is a level in force: shown once saved.
@@ -361,10 +385,12 @@ function create(context, { engine, memory }) {
     login: async m => {
       const cfg = (await ask({ op: 'config.get' })).config
       const p = (cfg.providers ?? []).find(x => x.id === m.id)
-      if (!p || p.type !== 'codex' || !p.configDir) return   // no Claude sign-in: see adapters/claude-access.mjs
+      if (!p || !['codex', 'claude'].includes(p.type) || !p.configDir) return
       const dir = p.configDir.replace(/^~(?=\/|$)/, require('os').homedir())
-      const terminal = vscode.window.createTerminal(`MYRMIND: sign in ${p.id}`)
+      // Claude Code's own sign-in, with all the ways it offers: it keeps the login in that folder, MYRMIND never sees it.
+      const terminal = vscode.window.createTerminal({ name: `MYRMIND: sign in ${p.id}`, ...(p.type === 'claude' ? { env: { CLAUDE_CONFIG_DIR: dir } } : {}) })
       terminal.show()
+      if (p.type === 'claude') return terminal.sendText('claude auth login')
       // A login of MYRMIND's own: the folder is named for the client, never the everyday one unless it is the one you gave.
       terminal.sendText(`CODEX_HOME='${dir}' codex -c cli_auth_credentials_store='"file"' login`)
     },

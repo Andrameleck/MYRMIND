@@ -188,12 +188,32 @@ test('the view: the extension activates, the page asks, and the engine answers (
     const earlier = last('state').history.findIndex(h => h.title === 'Earlier talk')
     await send({ type: 'attachData', files: [{ name: 'n.txt', data: Buffer.from('hi').toString('base64') }] })
     assert.deepEqual(last('attached').files, ['n.txt'])
-    await send({ type: 'steer', text: 'nothing runs' })
     await send({ type: 'historyView', index: earlier })
     assert.equal(last('historyView').state.messages[0].text, 'hello')
     await send({ type: 'historyResume', index: earlier })
     assert.equal(last('state').session.messages[0].text, 'hello')
     await send({ type: 'unknown-message' })
+    // Nothing typed is lost: a page that still believes something runs, then a comment typed before any mission can take it.
+    const slow = http.createServer((req, res) => {
+      let body = ''
+      req.on('data', d => { body += d }); req.on('end', () => setTimeout(() => {
+        const ask = JSON.parse(body).messages[0].content
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ work: false, reply: ask.includes('typed too soon') ? 'second' : 'first' }) } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }))
+      }, 1500))
+    })
+    await new Promise(done => slow.listen(0, '127.0.0.1', done))
+    try {
+      await send({ type: 'save', config: { version: 1, orchestrator: {}, permissions: 'project', profile: 'autonomous', providers: [{ id: 'local', type: 'openai', baseURL: `http://127.0.0.1:${slow.address().port}/v1` }], models: [model1] } })
+      await send({ type: 'reset' })
+      const first = handlers.message({ type: 'steer', text: 'hello there' })
+      await running(() => last('state').busy && last('state').session?.messages.some(m => m.text === 'hello there'))
+      await send({ type: 'steer', text: 'typed too soon' })
+      await first
+      await running(() => !last('state').busy && last('state').session?.messages.length === 4)
+      assert.deepEqual(last('state').session.messages.map(m => m.text), ['hello there', 'first', 'typed too soon', 'second'])
+    } finally { slow.close() }
+    await send({ type: 'reset' })
     // no technical field and no engine diagnostics in what the person is shown
     const page = readFileSync(join(root, 'vscode', 'media', 'index.html'), 'utf8') + readFileSync(join(root, 'vscode', 'media', 'main.js'), 'utf8')
     assert.doesNotMatch(page, /Test command|testCommand/i)

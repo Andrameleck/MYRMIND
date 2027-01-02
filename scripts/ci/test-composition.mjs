@@ -121,7 +121,8 @@ test('several rounds of reading: every request is counted, the final prompt is t
   assert.equal(INPUT_CLASSES.reduce((n, c) => n + k.resentByClass[c], 0) + k.resentSeparators, k.resentChars, 'and so for what was sent again')
   assert.ok(k.resentByClass.engine > 0 && k.resentByClass.objective > 0, 'the instructions and the objective travelled again each time')
   assert.ok(k.resentByClass.code > 0, 'and so did the files, with the ones asked for in between')
-  assert.equal(k.sentByClass.engine, k.chars.engine * 3, 'the engine block went in the three requests')
+  const last = seen[2].prompt.slice(seen[2].prompt.lastIndexOf('This was your last reading'))   // said in the last request only
+  assert.equal(k.sentByClass.engine, (k.chars.engine - last.length) * 3 + last.length, 'the engine block went in the three requests')
   assert.ok(k.chars.code > seen[0].prompt.length - k.chars.engine - k.chars.objective, 'the final prompt holds the files asked for')
   assert.equal(done.status, 'ok')
 })

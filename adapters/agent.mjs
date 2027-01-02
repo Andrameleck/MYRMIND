@@ -84,7 +84,7 @@ function unshown(workspace, name, generated) {
   return 'not a readable file of the project'
 }
 
-/** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] @param {Map<string, string> | null} [refs] The entries are chosen in the order given (the room is spent in that order); `text` writes them in that order, `sortedText` writes the same entries in alphabetical order. `refs` (path → sha256): a chosen file whose bytes have that hash is written as a reference, and spends its room all the same, so that the choice of the files never depends on it. */
+/** @param {string} workspace @param {string[]} names @param {number} room @param {{text(name: string): string | null} | null} [skills] @param {Map<string, string> | null} [refs] @param {Set<string> | null} [generated] The entries are chosen in the order given (the room is spent in that order); `text` writes them in that order, `sortedText` writes the same entries in alphabetical order. `refs` (path → sha256): a chosen file whose bytes have that hash is written as a reference, and spends its room all the same, so that the choice of the files never depends on it. */
 function show(workspace, names, room, skills = null, refs = null, generated = null) {
   const known = new Set(listing(workspace))
   const parts = []   // [name, text]
